@@ -6,12 +6,14 @@ uniform mat4 model;
 uniform mat4 view;
 uniform mat4 projection;
 
-out vec2 vUV;
+uniform vec3 aNormal;
 
-uniform mat4 uMVP;
+out vec2 vUV;
+out vec3 vNormal;
 
 void main()
 {
     vUV = aUV;
+    vNormal = mat3(model) * aNormal;
     gl_Position = projection * view * model * vec4(aPos, 1.0);
 }
