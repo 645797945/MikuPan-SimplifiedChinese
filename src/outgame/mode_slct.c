@@ -5,6 +5,7 @@
 #include "mode_slct.h"
 
 #include "mikupan/mikupan_memory.h"
+#include "mikupan/ui/mikupan_rml_options.h"
 
 #include <string.h>
 
@@ -144,6 +145,7 @@ void ModeSlctCtrl(u_char mode)
                 StartOptionModeInit(1);
                 dsp_ms.csr[2] = 0;
                 dsp_ms.opt_mode = 7;
+                MikuPan_RmlOptionsOpen();
             }
             else if (mode == 1)
             {
@@ -722,8 +724,9 @@ char ModeSlctPad(u_char mode)
         cribo.costume = dsp_ms.bm_slct[0];
     break;
     case 3:
-        if (MenuOptionPad(&dsp_ms.csr[2], &dsp_ms.opt_mode))
+        if (MikuPan_RmlOptionsConsumeExitRequest())
         {
+            MikuPan_RmlOptionsClose();
             SeStartFix(SE_CANCEL, 0, 0x1000, 0x1000, 0);
             EAdpcmFadeOut(0x3c);
             dsp_ms.next_mode = dsp_ms.end_mode;
@@ -982,9 +985,12 @@ void ModeSlctDspChr(u_char alp, u_char mode)
             DspBattleMode(alp, flsh);
         break;
         case 3:
-            SetSprFile(MikuPan_GetHostAddress(PL_STTS_PK2_ADDRESS));
-            SetSprFile(MikuPan_GetHostAddress(PL_OPTI_PK2_ADDRESS));
-            DspOptCtrl(dsp_ms.csr[2], dsp_ms.opt_mode, alp, 0x0);
+            /* RmlUi owns the PC options menu. Keep the mode-select
+             * background/frame, but do not draw the original PS2 option page.
+             */
+            //SetSprFile(MikuPan_GetHostAddress(PL_STTS_PK2_ADDRESS));
+            //SetSprFile(MikuPan_GetHostAddress(PL_OPTI_PK2_ADDRESS));
+            //DspOptCtrl(dsp_ms.csr[2], dsp_ms.opt_mode, alp, 0x0);
         break;
         case 4:
             SoundTestForModeSlectDisp(alp, flsh);
