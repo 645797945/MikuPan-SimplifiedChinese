@@ -13,6 +13,7 @@
 #include "mikupan/io/mikupan_controller.h"
 #include "mikupan/io/mikupan_file.h"
 #include "mikupan/mikupan_memory.h"
+#include "mikupan/rendering/mikupan_font_textures.h"
 #include "os/eeiop/eese.h"
 #include "typedefs.h"
 #include <algorithm>
@@ -51,6 +52,70 @@ static MenuScrollbarDrag album_scroll_drag;
 static FLSH_CORE flsh[6];
 static constexpr int jp_album_list_menu_x = 510;
 static constexpr int jp_album_list_menu_y = 64;
+static constexpr int album_choice_spacing = 110;
+static constexpr int album_controls_y = 422;
+static constexpr MenuMouseArea album_confirm_control{282, album_controls_y, 82, 25};
+static constexpr MenuMouseArea album_options_control{371, album_controls_y, 82, 25};
+static constexpr MenuMouseArea album_back_control{460, album_controls_y, 82, 25};
+
+static bool UsesJapaneseAlbumControls()
+{
+    return MikuPan_IsJapaneseGameData() && MikuPanFonts::UsesChineseGlyphGrid();
+}
+
+static MenuMouseArea AlbumDeleteChoice(int choice)
+{
+    if (!UsesJapaneseAlbumControls())
+        return {229.0f + choice * 110, 202, 72, 56};
+    const int center = 320 + (choice * 2 - 1) * album_choice_spacing / 2;
+    return {static_cast<float>(center - 43), 202, 86, 29};
+}
+
+static void DrawJapaneseAlbumControls(u_char mode, u_char alpha)
+{
+    constexpr int priority = 0x5000;
+    const bool has_photos = pfile_wrk.pic_num != 0;
+    const bool menu = ig_menu_wrk.csr[5] != 0xff;
+    const bool confirm = has_photos && (menu || mode == ALBM_MODE_BIG);
+    const bool yes_no = ig_menu_wrk.csr[5] == NRM_ALBM_CMD_DEL && ig_menu_wrk.csr_bak[0] != 0xff;
+
+    const auto action = [&](const MenuMouseArea& control, int button, int label) {
+        DrawBoundButton(priority, button, control.x, control.y, alpha);
+        DrawChineseMenuCaption(label, control.x + 26, control.y + 3, alpha, priority);
+    };
+    if (has_photos)
+    {
+        if (yes_no || (!menu && mode == ALBM_MODE_BIG))
+            DrawBoundDirectionPad(priority, 160, album_controls_y - 6, alpha, false);
+        else
+            DrawBoundDirections(priority, 115, album_controls_y, alpha);
+        DrawChineseMenuCaption(MNU_GRB_CAP_SELECT, 213, album_controls_y + 3, alpha, priority);
+
+        if (confirm)
+        {
+            DrawBoundButton(priority, MIKUPAN_CONTROLLER_CROSS, album_confirm_control.x,
+                            album_confirm_control.y, alpha);
+            if (menu)
+            {
+                u_char text[] = {0xf1, 0xa1, 0xf1, 0xda, 0xff}; // 确认
+                STR_DAT style{text, 308, album_controls_y + 3, 0, 0x80, 0x80, 0x80, alpha, priority};
+                DISP_STR draw;
+                CopyStrDToStr(&draw, &style);
+                SetMessageV2(&draw);
+            }
+            else
+            {
+                DrawChineseMenuCaption(MNU_GRB_CAP_MENU, 308, album_controls_y + 3, alpha, priority);
+            }
+        }
+        else
+        {
+            action(album_confirm_control, MIKUPAN_CONTROLLER_CROSS, MNU_GRB_CAP_ENLARGE);
+            action(album_options_control, MIKUPAN_CONTROLLER_SQUARE, MNU_GRB_CAP_MENU);
+        }
+    }
+    action(album_back_control, MIKUPAN_CONTROLLER_TRIANGLE, MNU_GRB_CAP_EXIT);
+}
 
 void NewgameMenuAlbumInit()
 {
@@ -106,6 +171,24 @@ static void AlbumMouseInput()
     auto& secondary = ig_menu_wrk.csr_bak[0];
     const auto mode = ig_menu_wrk.csr[2];
     const int count = pfile_wrk.pic_num;
+    if (mouse.left_pressed && UsesJapaneseAlbumControls())
+    {
+        if (album_back_control.Hit())
+        {
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
+            return;
+        }
+        if (count != 0 && album_confirm_control.Hit())
+        {
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
+            return;
+        }
+        if (count != 0 && command == 0xff && mode != ALBM_MODE_BIG && album_options_control.Hit())
+        {
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_SQUARE);
+            return;
+        }
+    }
     if (mouse.right_pressed && (command != 0xff || mode == ALBM_MODE_BIG || count == 0))
     {
         MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
@@ -120,10 +203,14 @@ static void AlbumMouseInput()
         {
             for (int i = 0; i < 2; ++i)
             {
-                if (!MikuPan_LegacyMouseHit(229 + i * 110, 202, 72, 56))
+                if (!AlbumDeleteChoice(i).Hit())
                     continue;
                 if (mouse.moved || mouse.left_pressed)
+                {
+                    if (secondary != i)
+                        SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 1);
                     secondary = i;
+                }
                 if (mouse.left_pressed)
                     MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
                 return;
@@ -171,22 +258,25 @@ static void AlbumMouseInput()
 
     const int x = yw2d.io_x[4];
     const int y = yw2d.io_y[4];
+    const int list_x = x - (MikuPan_IsJapaneseGameData() && albm_wrk.mmenu_tmr != 0 ? 44 : 0);
     if (mode == ALBM_MODE_LST && MenuScrollbarMouse(album_scroll_drag, mouse,
             top, count, 6, 149, PHT_SCRBAR_PICK_U, PHT_SCR_TRIANGLE_U,
-            PHT_SCR_TRIANGLE_D, x, y, y, y))
+            PHT_SCR_TRIANGLE_D, list_x, y, y, y))
     {
         photo = std::clamp<int>(photo, top, std::min(count - 1, top + 5));
         return;
     }
 
-    if (mode == ALBM_MODE_BIG && mouse.left_pressed)
+    if (mode == ALBM_MODE_BIG && mouse.left_pressed && count > 1)
     {
-        if (MenuSpriteMouseHit(PHT_ZOOM_TRIANGLE_LFT, x, y))
+        if (MenuSpriteMouseHit(PHT_ZOOM_TRIANGLE_LFT, x, y)
+            || MikuPan_LegacyMouseHit(x + 46, y + 185, 56, 40))
         {
             MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_DPAD_LEFT);
             return;
         }
-        if (MenuSpriteMouseHit(PHT_ZOOM_TRIANGLE_RGT, x, y))
+        if (MenuSpriteMouseHit(PHT_ZOOM_TRIANGLE_RGT, x, y)
+            || MikuPan_LegacyMouseHit(x + 542, y + 185, 56, 40))
         {
             MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_DPAD_RIGHT);
             return;
@@ -210,7 +300,7 @@ static void AlbumMouseInput()
             const bool hit = mode == ALBM_MODE_ALL
                 ? MikuPan_LegacyMouseHit(grid_x, grid_y, 68, 54)
                 : mode == ALBM_MODE_LST && row >= 0 && row < 6
-                    && MikuPan_LegacyMouseHit(yw2d.io_x[4] + 44,
+                    && MikuPan_LegacyMouseHit(list_x + 44,
                                              yw2d.io_y[4] + 93 + 24 * row, 572, 24);
             if (!hit)
                 continue;
@@ -224,6 +314,9 @@ static void AlbumMouseInput()
         }
         if (!hit_photo && mouse.right_pressed)
             MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
+        else if (!hit_photo && mouse.left_pressed && mode != ALBM_MODE_BIG
+                 && MikuPan_LegacyMouseHit(x + 76, y + 272, 216, 144))
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
     }
     if (photo != next)
     {
@@ -1244,7 +1337,8 @@ static void IngameAlbumMenuDsp(u_char *csr0, u_char *csr1, u_char *pic, u_char *
                     PutStringYW(IGMSG_MENU_ALBUM, 1, 48, 179, 0x808080, 0x80, 0x5000, 0);
                 }
 
-                if (PutChineseChoiceMessageYW(IGMSG_MENU_ALBUM, 4, *csr1, 48, 205, 0x80, 0x5000))
+                if (PutChineseChoiceMessageYW(IGMSG_MENU_ALBUM, 4, *csr1, 48, 205, 0x80, 0x5000,
+                                              album_choice_spacing))
                     return;
 
                 PutStringYW(IGMSG_MENU_ALBUM, 4, japanese ? 64 : 48, 205, 0x808080, 0x80, 0x5000, 0);
@@ -1329,7 +1423,8 @@ static void IngameAlbumMenuDsp(u_char *csr0, u_char *csr1, u_char *pic, u_char *
                 PutStringYW(IGMSG_MENU_ALBUM, 1, 48, 179, 0x808080, 0x80, 0x5000, 0);
             }
 
-            if (PutChineseChoiceMessageYW(IGMSG_MENU_ALBUM, 4, *csr1, 48, 205, 0x80, 0x5000))
+            if (PutChineseChoiceMessageYW(IGMSG_MENU_ALBUM, 4, *csr1, 48, 205, 0x80, 0x5000,
+                                          album_choice_spacing))
                 return;
 
             PutStringYW(IGMSG_MENU_ALBUM, 4, japanese ? 64 : 48, 205, 0x808080, 0x80, 0x5000, 0);
@@ -1380,7 +1475,8 @@ void IngameAlbumDisp(u_char csr, u_char csr_top, u_char mode, char is_outgame)
     {
         DrawAlbum(csr, csr_top, mode, 0);
 
-        DispCaption(mode == ALBM_MODE_BIG ? 11 : 10, yw2d.io_a[4]);
+        if (!UsesJapaneseAlbumControls())
+            DispCaption(mode == ALBM_MODE_BIG ? 11 : 10, yw2d.io_a[4]);
     }
     else
     {
@@ -1429,6 +1525,8 @@ void IngameAlbumDisp(u_char csr, u_char csr_top, u_char mode, char is_outgame)
         }
     }
 
+    if (UsesJapaneseAlbumControls() && yw2d.inn_mode_cnt != 10)
+        DrawJapaneseAlbumControls(mode, yw2d.io_a[4]);
     AlbmCntRenew();
 }
 

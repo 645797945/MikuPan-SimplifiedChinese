@@ -23,6 +23,7 @@
 #include "mikupan/io/mikupan_controller.h"
 #include "mikupan/io/mikupan_file.h"
 #include "mikupan/rendering/mikupan_font_textures.h"
+#include "mikupan/rendering/mikupan_renderer.h"
 #include "os/eeiop/eese.h"
 
 #include <algorithm>
@@ -35,8 +36,113 @@ static DSP_MEM_ALBM dm_albm;
 static constexpr short album_photo_x[] = {57, 176, 57, 176, 354, 473, 354, 473};
 static constexpr short album_photo_y[] = {100, 133, 229, 262, 100, 133, 229, 262};
 static MenuMouseArea album_arrows[2];
+static MenuMouseArea album_side_tab;
 static bool album_arrows_large;
 static int album_controls_y = -1;
+
+static constexpr MenuMouseArea album_large_photo{128, 73, 383, 255};
+static constexpr MenuMouseArea album_large_neighbors[] = {{54, 258, 55, 39}, {534, 258, 55, 39}};
+static constexpr int album_footer_y = 425;
+static constexpr int album_menu_x = 247;
+static constexpr int album_move_x = 332;
+static constexpr int album_confirm_x = 430;
+static constexpr int album_back_x = 520;
+
+static bool AlbumChoiceIsOpen()
+{
+    return dm_albm.exit_realy || dm_albm.yes_no || dm_albm.pst_yes_no;
+}
+
+static int AlbumActivePhotoCount()
+{
+    return dm_albm.csr_mode == 2 ? dm_albm.mem : dm_albm.pht_max[dm_albm.side];
+}
+
+static bool AlbumHasSelectedPhoto()
+{
+    return (dm_albm.csr_mode == 2 ? dm_albm.csr[2] : dm_albm.csr[dm_albm.side])
+        < AlbumActivePhotoCount();
+}
+
+static bool AlbumCanMoveSelection()
+{
+    return AlbumHasSelectedPhoto() && (dm_albm.csr_mode == 2 || SamePhotoChk() == 0);
+}
+
+static bool JapaneseAlbumFooterUsesNativeText()
+{
+    return MikuPan_IsJapaneseGameData() && MikuPanFonts::UsesChineseGlyphGrid();
+}
+
+static void DrawJapaneseAlbumFooter(u_char alpha)
+{
+    if (!JapaneseAlbumFooterUsesNativeText() || alpha == 0)
+        return;
+
+    constexpr int priority = 0x0f00;
+    const bool choice = AlbumChoiceIsOpen();
+    const bool enlarged = dm_albm.mode == 1;
+    const bool commands = dm_albm.csr_mode == 1 || dm_albm.csr_mode == 3;
+    MikuPan_BeginLate2DOverlayQueue();
+    PolySquareYW(18, album_footer_y, 604, 23, 0x1e1711, alpha, 1.0f, 1.0f, priority + 2, 0, 0, 0);
+    if (choice || ((enlarged || dm_albm.csr_mode == 2) && AlbumActivePhotoCount() > 1))
+    {
+        DrawBoundButton(priority, MIKUPAN_CONTROLLER_DPAD_LEFT, 32, album_footer_y - 1, alpha);
+        DrawBoundButton(priority, MIKUPAN_CONTROLLER_DPAD_RIGHT, 56, album_footer_y - 1, alpha);
+        DrawChineseMenuCaption(MNU_GRB_CAP_SELECT, 86, album_footer_y + 3, alpha, priority);
+    }
+    else if (commands)
+    {
+        DrawBoundButton(priority, MIKUPAN_CONTROLLER_DPAD_UP, 32, album_footer_y - 1, alpha);
+        DrawBoundButton(priority, MIKUPAN_CONTROLLER_DPAD_DOWN, 56, album_footer_y - 1, alpha);
+        DrawChineseMenuCaption(MNU_GRB_CAP_SELECT, 86, album_footer_y + 3, alpha, priority);
+    }
+    else if (!enlarged && dm_albm.csr_mode != 2)
+    {
+        DrawBoundDirections(priority, 32, album_footer_y - 1, alpha);
+        DrawChineseMenuCaption(MNU_GRB_CAP_SELECT, 134, album_footer_y + 3, alpha, priority);
+    }
+
+    if (!choice && !enlarged && !commands && !dm_albm.buf_set)
+    {
+        DrawBoundButton(priority, MIKUPAN_CONTROLLER_SQUARE, album_menu_x, album_footer_y - 1, alpha);
+        DrawChineseMenuCaption(MNU_GRB_CAP_MENU, album_menu_x + 28, album_footer_y + 3, alpha, priority);
+        if (AlbumCanMoveSelection())
+        {
+            DrawBoundButton(priority, MIKUPAN_CONTROLLER_CIRCLE, album_move_x, album_footer_y - 1, alpha);
+            DrawChineseMenuCaption(MNU_GRB_CAP_MOVE, album_move_x + 28, album_footer_y + 3, alpha, priority);
+        }
+    }
+
+    if (enlarged || choice || commands || dm_albm.buf_set || AlbumHasSelectedPhoto())
+    {
+        DrawBoundButton(priority, MIKUPAN_CONTROLLER_CROSS, album_confirm_x, album_footer_y - 1, alpha);
+        if (enlarged)
+        {
+            DrawChineseMenuCaption(MNU_GRB_CAP_EXIT, album_confirm_x + 28,
+                                   album_footer_y + 3, alpha, priority);
+        }
+        else if (choice || commands || dm_albm.buf_set)
+        {
+            u_char label[] = {0xf1, 0xa1, 0xf1, 0xda, 0xff}; // Confirm in the Japanese disc's Chinese atlas.
+            STR_DAT style{label, album_confirm_x + 28, album_footer_y + 3, 0,
+                          0x80, 0x80, 0x80, alpha, priority};
+            DISP_STR draw;
+            CopyStrDToStr(&draw, &style);
+            SetMessageV2(&draw);
+        }
+        else
+        {
+            DrawChineseMenuCaption(MNU_GRB_CAP_ENLARGE, album_confirm_x + 28,
+                                   album_footer_y + 3, alpha, priority);
+        }
+    }
+    const int back = !choice && !enlarged && !commands && dm_albm.csr_mode == 2
+        ? MIKUPAN_CONTROLLER_DPAD_UP : MIKUPAN_CONTROLLER_TRIANGLE;
+    DrawBoundButton(priority, back, album_back_x, album_footer_y - 1, alpha);
+    DrawChineseMenuCaption(MNU_GRB_CAP_EXIT, album_back_x + 28, album_footer_y + 3, alpha, priority);
+    MikuPan_EndLate2DOverlayQueue();
+}
 
 void MemAlbmInit(
     u_char h_type, u_char src_pht_max, u_char cpy_pht_max, u_char src_cl_type,
@@ -214,6 +320,7 @@ char SweetMemories(u_char mode, u_char alp)
         dm_albm.mode_chng--;
     }
     
+    album_side_tab = {};
     switch (dm_albm.mode)
     {
     case 0:
@@ -313,6 +420,8 @@ char SweetMemories(u_char mode, u_char alp)
             }
         }
     }
+
+    DrawJapaneseAlbumFooter(rtrn);
     
     if (InKeyTamusi() == 0)
     {
@@ -510,21 +619,35 @@ void DspPhotInTopPage(u_char alp)
     DrawSPhotoFromSmallPhotoArea(0, 4096, 0, 0, 0, 0);
 }
 
+static bool AlbumFooterHit(int x)
+{
+    return JapaneseAlbumFooterUsesNativeText()
+        && MikuPan_LegacyMouseHit(x, album_footer_y, 72, 23);
+}
+
 static void TopAlbumMouseInput(int last_slot)
 {
     MikuPan_LegacyMouseState mouse;
     if (dm_albm.io_mode != 0 || dm_albm.mode_chng || dm_albm.side_chng_wait
         || dm_albm.copy_wait || dm_albm.paste_wait || !MikuPan_LegacyMouseGetState(&mouse))
         return;
-    const bool dialog_open = dm_albm.exit_realy || dm_albm.yes_no || dm_albm.pst_mode;
-    if (mouse.right_pressed && (dialog_open || dm_albm.csr_mode == 1 || dm_albm.csr_mode == 3))
+    const bool dialog_open = AlbumChoiceIsOpen();
+    const bool commands = dm_albm.csr_mode == 1 || dm_albm.csr_mode == 3;
+    const bool use_back = mouse.left_pressed && AlbumFooterHit(album_back_x);
+    if ((use_back || mouse.right_pressed) && (dialog_open || commands))
     {
         MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
         return;
     }
+    if (mouse.left_pressed && AlbumFooterHit(album_confirm_x)
+        && (dialog_open || commands || dm_albm.buf_set || AlbumHasSelectedPhoto()))
+    {
+        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
+        return;
+    }
     if (dialog_open)
     {
-        if (!MikuPanFonts::UsesChineseGlyphGrid())
+        if (!JapaneseAlbumFooterUsesNativeText())
             return;
         const int top = (dm_albm.pst_mode && dm_albm.pst_yes_no)
             || dm_albm.yes_no == 2 ? 396 : 381;
@@ -540,10 +663,16 @@ static void TopAlbumMouseInput(int last_slot)
         }
         return;
     }
-    if (dm_albm.csr_mode == 1 || dm_albm.csr_mode == 3)
+    if (commands)
     {
         if (dm_albm.menu_alp != dm_albm.all_alp)
             return;
+        if (mouse.wheel_y)
+        {
+            MikuPan_QueueLegacyControllerButton(mouse.wheel_y > 0
+                ? MIKUPAN_CONTROLLER_DPAD_UP : MIKUPAN_CONTROLLER_DPAD_DOWN);
+            return;
+        }
         const int x = (dm_albm.csr[dm_albm.side] & 7) < 4 ? 512 : 37;
         const int rows = dm_albm.csr_mode == 3 ? 3 : 6;
         for (int i = 0; i < rows; ++i)
@@ -564,16 +693,37 @@ static void TopAlbumMouseInput(int last_slot)
         }
         return;
     }
+    if (use_back)
+    {
+        MikuPan_QueueLegacyControllerButton(dm_albm.csr_mode == 2
+            ? MIKUPAN_CONTROLLER_DPAD_UP : MIKUPAN_CONTROLLER_TRIANGLE);
+        return;
+    }
+    if (mouse.left_pressed && !dm_albm.buf_set)
+    {
+        if (AlbumFooterHit(album_menu_x))
+        {
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_SQUARE);
+            return;
+        }
+        if (AlbumFooterHit(album_move_x) && AlbumCanMoveSelection())
+        {
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CIRCLE);
+            return;
+        }
+    }
 
-    if (dm_albm.mem)
+    if (dm_albm.mem && !dm_albm.buf_set)
     {
         for (int i = 0; i < dm_albm.mem; ++i)
         {
             if (!MikuPan_LegacyMouseHit(137 + 58 * i, 384, 54, 38))
                 continue;
             const int next = dm_albm.mem - 1 - i;
-            if (mouse.left_pressed || mouse.right_pressed || (dm_albm.csr_mode == 2 && mouse.moved))
+            if (mouse.left_pressed || mouse.right_pressed || mouse.moved)
             {
+                if (dm_albm.csr_mode != 2 || dm_albm.csr[2] != next)
+                    SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 0);
                 dm_albm.csr_mode = 2;
                 dm_albm.csr[2] = next;
             }
@@ -584,10 +734,11 @@ static void TopAlbumMouseInput(int last_slot)
             return;
         }
     }
-    if (dm_albm.csr_mode)
+    if (mouse.left_pressed && album_side_tab.Hit())
     {
-        if (mouse.right_pressed)
-            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_DPAD_UP);
+        dm_albm.csr_mode = 0;
+        MikuPan_QueueLegacyControllerButton(dm_albm.side == 0
+            ? MIKUPAN_CONTROLLER_R1 : MIKUPAN_CONTROLLER_L1);
         return;
     }
 
@@ -609,11 +760,18 @@ static void TopAlbumMouseInput(int last_slot)
     }
     int next = selected;
     if (mouse.left_pressed && !album_arrows_large && album_arrows[0].Hit())
+    {
+        dm_albm.csr_mode = 0;
         next = std::clamp<int>(selected - 8, 0, last_slot);
+    }
     else if (mouse.left_pressed && !album_arrows_large && album_arrows[1].Hit())
+    {
+        dm_albm.csr_mode = 0;
         next = std::clamp<int>(selected + 8, 0, last_slot);
+    }
     else if (mouse.wheel_y && MikuPan_LegacyMouseHit(45, 87, 554, 260))
     {
+        dm_albm.csr_mode = 0;
         next = std::clamp<int>(selected - (mouse.wheel_y > 0 ? 8 : -8), 0, last_slot);
     }
     else if (mouse.moved || mouse.left_pressed || mouse.right_pressed)
@@ -623,6 +781,7 @@ static void TopAlbumMouseInput(int last_slot)
         {
             if (!MikuPan_LegacyMouseHit(album_photo_x[i], album_photo_y[i], 112, 76))
                 continue;
+            dm_albm.csr_mode = 0;
             next = first + i;
             if (mouse.right_pressed && next < dm_albm.pht_max[dm_albm.side] && !dm_albm.buf_set)
             {
@@ -636,7 +795,8 @@ static void TopAlbumMouseInput(int last_slot)
         }
     }
     if (mouse.right_pressed)
-        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
+        MikuPan_QueueLegacyControllerButton(dm_albm.csr_mode == 2
+            ? MIKUPAN_CONTROLLER_DPAD_UP : MIKUPAN_CONTROLLER_TRIANGLE);
     if (next != selected)
     {
         selected = next;
@@ -1169,14 +1329,18 @@ char AbnPadInBigPage(u_char alp)
     MikuPan_LegacyMouseState mouse;
     if (!dm_albm.mode_chng && MikuPan_LegacyMouseGetState(&mouse))
     {
-        if (mouse.right_pressed)
+        if (mouse.right_pressed || (mouse.left_pressed && AlbumFooterHit(album_back_x)))
             MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
-        else if (mouse.wheel_y || (mouse.left_pressed && album_arrows_large
-                 && (album_arrows[0].Hit() || album_arrows[1].Hit())))
+        else if (AlbumActivePhotoCount() > 1
+                 && (mouse.wheel_y
+                 || (mouse.left_pressed && album_arrows_large
+                     && (album_arrows[0].Hit() || album_arrows[1].Hit()
+                         || album_large_neighbors[0].Hit() || album_large_neighbors[1].Hit()))))
             MikuPan_QueueLegacyControllerButton(
-                mouse.wheel_y > 0 || (!mouse.wheel_y && album_arrows[0].Hit())
+                mouse.wheel_y > 0 || (!mouse.wheel_y
+                    && (album_arrows[0].Hit() || album_large_neighbors[0].Hit()))
                     ? MIKUPAN_CONTROLLER_DPAD_LEFT : MIKUPAN_CONTROLLER_DPAD_RIGHT);
-        else if (mouse.left_pressed && MikuPan_LegacyMouseHit(100, 82, 440, 288))
+        else if (mouse.left_pressed && (album_large_photo.Hit() || AlbumFooterHit(album_confirm_x)))
             MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
     }
 
@@ -2580,6 +2744,8 @@ static void DrawJapaneseAlbumSidePrompt(int sprite, int x, int y, int priority, 
     auto arrow = spr_dat[sprite];
     arrow.x += x;
     arrow.y += y;
+    album_side_tab = {static_cast<float>(arrow.x), static_cast<float>(arrow.y),
+                      static_cast<float>(arrow.w), static_cast<float>(arrow.h)};
     const int button_x = arrow.x + (arrow.w - arrow_width - button_width) / 2
         + (previous ? arrow_width : 0);
     const int button_y = arrow.y + (arrow.h - button_width) / 2;
@@ -3328,7 +3494,7 @@ void BtnExt(u_char mode, u_char alp)
     album_controls_y = -1;
     if (MikuPan_IsJapaneseGameData())
     {
-        if (dm_albm.buf_set != 0 || mode > 1)
+        if (JapaneseAlbumFooterUsesNativeText() || dm_albm.buf_set != 0 || mode > 1)
         {
             return;
         }
