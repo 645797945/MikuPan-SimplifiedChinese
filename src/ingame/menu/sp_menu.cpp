@@ -36,7 +36,8 @@
 
 
 static u_char SaveConte();
-static void WarningMsg(u_char msg, u_char csr0, u_char alp, u_char ha);
+static void WarningMsg(u_char msg, u_char csr0, u_char alp, u_char ha,
+                       MenuMouseArea* two_choice_areas);
 static void GetSvpNo(u_char *no);
 static void DspSavePoint(u_char csr1, u_char csr2, u_char alp, u_char type);
 static void DspSpLenz(u_char dsp_no, u_char alp);
@@ -1617,7 +1618,7 @@ static u_char SaveConte()
 
 void DspMemSavePoint(u_char msk, u_char msg, u_char fdt, u_char svp, u_char alt,
                      u_char csr0, u_char csr1, u_char csr2, u_char yes_no,
-                     u_char alp_max, u_char type)
+                     u_char alp_max, u_char type, MenuMouseArea* two_choice_areas)
 {
     int i;
     char num;
@@ -1821,7 +1822,8 @@ void DspMemSavePoint(u_char msk, u_char msg, u_char fdt, u_char svp, u_char alt,
     {
         const bool aligned_choice = csr0 != 0xff
             && PutChineseChoiceMessageYW(IGMSG_SV_PNT_MSG, msg, csr0, 48, 356,
-                                         sv_dsp_sw.msg_alp / 100.0f, 0xf000);
+                                         sv_dsp_sw.msg_alp / 100.0f, 0xf000,
+                                         176, two_choice_areas);
         if (csr0 != 0xff && !aligned_choice)
         {
             if (mc_ctrl.step == 2)
@@ -1920,7 +1922,7 @@ void DspMemSavePoint(u_char msk, u_char msg, u_char fdt, u_char svp, u_char alt,
     }
 
     WarningMsg(alt, csr0, sv_dsp_sw.alt_alp / 100.0f,
-               sv_dsp_sw.yno_alp / 100.0f);
+               sv_dsp_sw.yno_alp / 100.0f, two_choice_areas);
 
     if (!MikuPan_IsJapaneseGameData())
     {
@@ -1929,7 +1931,8 @@ void DspMemSavePoint(u_char msk, u_char msg, u_char fdt, u_char svp, u_char alt,
     }
 }
 
-static void WarningMsg(u_char msg, u_char csr0, u_char alp, u_char ha)
+static void WarningMsg(u_char msg, u_char csr0, u_char alp, u_char ha,
+                       MenuMouseArea* two_choice_areas)
 {
     float pos_y;
     u_char alpha;
@@ -1979,7 +1982,8 @@ static void WarningMsg(u_char msg, u_char csr0, u_char alp, u_char ha)
 #endif
 
         const bool aligned_choice = ha != 0
-            && PutChineseChoiceMessageYW(IGMSG_SV_PNT_MSG, msg, csr0, 48, 211, alp, 0x1000);
+            && PutChineseChoiceMessageYW(IGMSG_SV_PNT_MSG, msg, csr0, 48, 211, alp, 0x1000,
+                                         176, two_choice_areas);
 
         if (msg == 12)
         {

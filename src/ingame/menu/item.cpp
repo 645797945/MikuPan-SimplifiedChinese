@@ -1912,7 +1912,7 @@ void PutStringYW(u_char msg_knd, u_char msg_no, short int pos_x, short int pos_y
 
 bool PutChineseChoiceMessageYW(u_char kind, u_char message, u_char selected,
                               short x, short y, u_char alpha, int priority,
-                              int two_choice_spacing)
+                              int two_choice_spacing, MenuMouseArea* two_choice_areas)
 {
     if (!MikuPanFonts::UsesChineseGlyphGrid())
         return false;
@@ -2016,9 +2016,15 @@ bool PutChineseChoiceMessageYW(u_char kind, u_char message, u_char selected,
     {
         const int width = GetStrWidth(labels[label].data());
         const int center = 320 + (label * 2 - count + 1) * spacing / 2;
+        const int box_width = std::max(70, width + 22);
+        if (two_choice_areas && count == 2)
+        {
+            two_choice_areas[label] = {static_cast<float>(center - box_width / 2),
+                                      static_cast<float>(row_y - 3),
+                                      static_cast<float>(box_width), 29};
+        }
         if (label == selected)
         {
-            const int box_width = std::max(70, width + 22);
             CmnCursol(center - box_width / 2, row_y - 3, box_width, 29,
                       128.0f, alpha, priority + 1);
         }

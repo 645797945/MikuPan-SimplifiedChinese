@@ -3,6 +3,8 @@
 
 #include "typedefs.h"
 
+struct MenuMouseArea;
+
 typedef struct
 {// 0x7
     /* 0x0 */ u_char mode;
@@ -91,7 +93,7 @@ void SavePointMenuAlbum();
 void SavePointMenuSave();
 void DspMemSavePoint(u_char msk, u_char msg, u_char fdt, u_char svp, u_char alt,
                      u_char csr0, u_char csr1, u_char csr2, u_char yes_no,
-                     u_char alp_max, u_char type);
+                     u_char alp_max, u_char type, MenuMouseArea* two_choice_areas = nullptr);
 char SaveCamChk();
 char AlbmSlct(u_char csr3, u_char step, u_char alp_max, u_char ini);
 void AlbumModeInGameOverInit();

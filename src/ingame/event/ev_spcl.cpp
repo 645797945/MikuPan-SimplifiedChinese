@@ -609,6 +609,12 @@ static char order_no;
 static u_char butsuzo_alpha[3];
 static u_char zushi_alpha[3];
 
+static struct {
+    int x;
+    int y;
+    u_char alpha;
+} next_button_prompt;
+
 #define PI 3.1415927f
 #define DEG2RAD(x) ((float)(x)*PI/180.0f)
 
@@ -623,7 +629,16 @@ void SpecialEventInit(u_char spev_no)
 
 void SpecialEventMain()
 {
+    next_button_prompt.alpha = 0;
     SpecialEventMainTbl[spev_wrk.no]();
+    if (next_button_prompt.alpha != 0)
+    {
+        // The message box itself is queued during the event's draw call.
+        MikuPan_BeginLate2DOverlayQueue();
+        DrawBoundButton(0x1000, MIKUPAN_CONTROLLER_CROSS,
+                        next_button_prompt.x, next_button_prompt.y, next_button_prompt.alpha);
+        MikuPan_EndLate2DOverlayQueue();
+    }
 
     if (spev_wrk.ret != 0)
     {
@@ -978,16 +993,16 @@ static int spev_alp_cnt = 0;
 
 int ButtonMarkNext(int x_off, int y_off, int se_flg)
 {
-    u_char alp;
-
-    alp = (SgCosf(DEG2RAD(spev_alp_cnt * 6.0f)) + 1.0f) * 64.0f;
-
-    if (alp == 0)
+    const int x = x_off + 550;
+    const int y = y_off + 386;
+    const float pulse = SgCosf(DEG2RAD(spev_alp_cnt * 6.0f)) + 1.0f;
+    if (MikuPan_IsJapaneseGameData())
+        next_button_prompt = {x, y, static_cast<u_char>(80.0f + pulse * 24.0f)};
+    else
     {
-        alp = 1;
+        const auto alpha = static_cast<u_char>(pulse * 64.0f);
+        DrawButtonTex(0x1000, 3, x, y, alpha ? alpha : 1);
     }
-
-    DrawButtonTex(0x1000, 3, x_off + 550, y_off + 386, alp);
 
     if (++spev_alp_cnt > 0xfffffff0)
     {
@@ -998,7 +1013,7 @@ int ButtonMarkNext(int x_off, int y_off, int se_flg)
     {
         MikuPan_LegacyMouseState mouse;
         if (MikuPan_LegacyMouseGetState(&mouse) && mouse.left_pressed
-            && MikuPan_LegacyMouseHit(x_off + 550, y_off + 386, 24, 24))
+            && MikuPan_LegacyMouseHit(x, y, 24, 24))
             MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
     }
 

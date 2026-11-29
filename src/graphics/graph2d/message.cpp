@@ -2626,6 +2626,34 @@ static void DrawPromptRectangle(u_int pri, int x, int y, int w, int h,
     DispSqrD(&rectangle);
 }
 
+static void DrawScaledPromptRectangle(u_int pri, float x, float y, float scale,
+                                      int left, int top, int width, int height,
+                                      u_char color, u_char alpha)
+{
+    const int x1 = std::lround(x + left * scale);
+    const int y1 = std::lround(y + top * scale);
+    const int x2 = std::lround(x + (left + width) * scale);
+    const int y2 = std::lround(y + (top + height) * scale);
+    DrawPromptRectangle(pri, x1, y1, std::max(1, x2 - x1),
+                        std::max(1, y2 - y1), color, alpha);
+}
+
+static void DrawPromptFrame(u_int pri, float x, float y, float scale,
+                            int inset, int height, u_char alpha)
+{
+    constexpr u_char border = 0xb8;
+    const int width = 22 - inset * 2;
+    const auto part = [&](int left, int top, int w, int h, u_char color) {
+        DrawScaledPromptRectangle(pri, x, y, scale, 1 + inset + left, 3 + top,
+                                  w, h, color, alpha);
+    };
+    part(2, 2, width - 4, height - 4, 0x26);
+    part(0, 0, width, 2, border);
+    part(0, 2, 2, height - 4, border);
+    part(width - 2, 2, 2, height - 4, border);
+    part(0, height - 2, width, 2, border);
+}
+
 static void DrawButtonPromptText(u_int pri, float x, float y, u_char alp,
                                  const MikuPan_ButtonPrompt& prompt, bool no_depth_write,
                                  float size_scale)
@@ -2647,19 +2675,14 @@ static void DrawButtonPromptText(u_int pri, float x, float y, u_char alp,
         arrow = Arrow::Right;
     const bool round = prompt.shape == MIKUPAN_PROMPT_FACE || prompt.shape == MIKUPAN_PROMPT_STICK;
     const auto box = [&](int left, int top, int w, int h, u_char color, u_int priority_offset = 1) {
-        const int pixel_left = std::lround(x + (left + 1) * size_scale);
-        const int pixel_top = std::lround(y + (top + 3) * size_scale);
-        const int pixel_right = std::lround(x + (left + 1 + w) * size_scale);
-        const int pixel_bottom = std::lround(y + (top + 3 + h) * size_scale);
-        DrawPromptRectangle(pri + priority_offset, pixel_left, pixel_top,
-                            std::max(1, pixel_right - pixel_left),
-                            std::max(1, pixel_bottom - pixel_top), color, alp);
+        DrawScaledPromptRectangle(pri + priority_offset, x, y, size_scale,
+                                  left + 1, top + 3, w, h, color, alp);
     };
 
     if (prompt.shape == MIKUPAN_PROMPT_STICK)
     {
         box(3, 1, 16, 12, 0xb8);
-        box(4, 2, 14, 10, 0x26);
+        box(5, 3, 12, 8, 0x26);
         box(9, 13, 4, 3, 0xb8);
         box(6, 16, 10, 2, 0xb8);
     }
@@ -2667,17 +2690,15 @@ static void DrawButtonPromptText(u_int pri, float x, float y, u_char alp,
     {
         box(5, 0, 12, 18, 0xb8);
         box(2, 3, 18, 12, 0xb8);
-        box(6, 1, 10, 16, 0x26);
-        box(3, 4, 16, 10, 0x26);
+        box(7, 2, 8, 14, 0x26);
+        box(4, 5, 14, 8, 0x26);
     }
     else
     {
         const bool trigger = prompt.shape == MIKUPAN_PROMPT_TRIGGER;
         const bool shoulder = prompt.shape == MIKUPAN_PROMPT_SHOULDER;
         const int inset = trigger ? 3 : 0;
-        const int height = shoulder ? 15 : 18;
-        box(inset, 0, 22 - inset * 2, height, 0xb8);
-        box(inset + 1, 1, 20 - inset * 2, height - 3, 0x26);
+        DrawPromptFrame(pri + 1, x, y, size_scale, inset, shoulder ? 15 : 18, alp);
     }
 
     if (arrow != Arrow::None)
@@ -2749,6 +2770,14 @@ static void DrawButtonGlyph(u_int pri, const MikuPan_ButtonPrompt& prompt, float
         return;
     }
 
+    // Keep a silhouette behind the original PlayStation symbol texture.
+    const auto rim = [&](int left, int top, int w, int h) {
+        DrawScaledPromptRectangle(pri + 1, x, y, size_scale, left, top, w, h, 0x98, alp);
+    };
+    rim(7, 1, 10, 22);
+    rim(4, 3, 16, 18);
+    rim(1, 7, 22, 10);
+
     DISP_SPRT ds;
     CopySprDToSpr(&ds, &btntex[sprite]);
     ds.tex0 = effdat[0].tex0;
@@ -2762,8 +2791,6 @@ static void DrawButtonGlyph(u_int pri, const MikuPan_ButtonPrompt& prompt, float
     ds.y = y;
     if (size_scale != 1.0f)
     {
-        // The late sprite queue accepts linearly filtered sprites.
-        ds.tex1 = SCE_GS_SET_TEX1_1(1, 0, SCE_GS_LINEAR, SCE_GS_LINEAR_MIPMAP_LINEAR, 0, 0, 0);
         ds.scw = ds.sch = size_scale;
         ds.csx = x;
         ds.csy = y;

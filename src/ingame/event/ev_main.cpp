@@ -3,6 +3,7 @@
 #include "typedefs.h"
 #include "ev_main.h"
 
+#include "mikupan/io/mikupan_file.h"
 #include "mikupan/mikupan_config.h"
 #include "mikupan/mikupan_textoverride.h"
 #include "mikupan/mikupan_memory.h"
@@ -1115,9 +1116,19 @@ bool IsPhotoClueComplete(u_char trigger, unsigned subject)
     if (table < 8 || table > entry->size || entry->size - table < event_count * sizeof(u_int))
         return false;
 
+    // The first-night nameplate script registers event 65 only. The unused
+    // event 194 has the same photo subject, so count it only if registered.
+    constexpr unsigned nameplate_subject = 11;
+    constexpr unsigned unused_nameplate_event = 194;
+    const bool ignore_unused_nameplate_event = ingame_wrk.msn_no == 1 && trigger == PHT_2D
+        && subject == nameplate_subject && MikuPan_IsJapaneseGameData()
+        && memchr(ev_wrk.pht_ev, unused_nameplate_event, sizeof(ev_wrk.pht_ev)) == nullptr;
+
     bool completed = false;
     for (unsigned event = 0; event < event_count; ++event)
     {
+        if (ignore_unused_nameplate_event && event == unused_nameplate_event)
+            continue;
         u_int condition;
         memcpy(&condition, script + table + event * sizeof(condition), sizeof(condition));
         if (condition < 8 || condition > entry->size - 8)

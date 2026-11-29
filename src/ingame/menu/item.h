@@ -5,6 +5,8 @@
 
 #include "ingame/menu/ig_camra.h"
 
+struct MenuMouseArea;
+
 typedef struct {
 	float io_x[7];
 	float io_y[7];
@@ -113,7 +115,7 @@ void RGBtoCLR(int rgb, u_char *r, u_char *g, u_char *b);
 void PutStringYW(u_char msg_knd, u_char msg_no, short int pos_x, short int pos_y, int rgb, u_char alpha, int pri, u_char type);
 bool PutChineseChoiceMessageYW(u_char kind, u_char message, u_char selected,
                               short x, short y, u_char alpha, int priority,
-                              int two_choice_spacing = 176);
+                              int two_choice_spacing = 176, MenuMouseArea* two_choice_areas = nullptr);
 void RstMessageYW();
 u_char PutMessageYW(u_char msg_knd, u_char msg_no, short int pos_x, short int pos_y, int rgb, u_char alpha, int pri);
 char ChkChrNumYW(u_char msg_knd, u_char msg_no);
