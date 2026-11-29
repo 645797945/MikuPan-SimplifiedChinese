@@ -385,7 +385,7 @@ void MikuPan_SetMirrorReflectionPass(int active);
 void MikuPan_Setup3D();
 
 void MikuPan_Shutdown();
-void MikuPan_EndFrame();
+void MikuPan_EndFrame(bool wait_for_swapchain = true);
 void MikuPan_SetModelTransformMatrix(sceVu0FVECTOR* m);
 void MikuPan_RenderMeshType0x32(SGDPROCUNITHEADER *pVUVN, SGDPROCUNITHEADER *pPUHead);
 void MikuPan_RenderMeshType0x82(unsigned int* pVUVN, unsigned int *pPUHead);

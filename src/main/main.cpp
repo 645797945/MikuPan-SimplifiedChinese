@@ -205,12 +205,22 @@ SDL_AppResult SDL_AppIterate(void *appstate)
         }
     }
     
+    bool wait_for_swapchain = true;
     if (!SoftResetChk())
     {
         if (!PlayMpegEvent())
         {
             EiMain();
+            const bool active_gameplay = sys_wrk.game_mode == GAME_MODE_INGAME
+                && ingame_wrk.mode == INGAME_MODE_NOMAL
+                && !(ingame_wrk.stts & INGAME_STTS_GAMEPLAY_LOCK);
             GameMain();
+            if (active_gameplay && sys_wrk.game_mode == GAME_MODE_INGAME
+                && ingame_wrk.mode == INGAME_MODE_NOMAL
+                && !(ingame_wrk.stts & INGAME_STTS_GAMEPLAY_LOCK))
+            {
+                wait_for_swapchain = false;
+            }
             CheckDMATrans();
             sceGsSyncPath(0, 0);
             vfunc();
@@ -235,7 +245,7 @@ SDL_AppResult SDL_AppIterate(void *appstate)
      * menu, soft reset, etc.). */
     MikuPan_FinderMouseUpdate();
 
-    MikuPan_EndFrame();
+    MikuPan_EndFrame(wait_for_swapchain);
 
     MikuPan_FrameLimiter_Wait(&frame_limiter);
 

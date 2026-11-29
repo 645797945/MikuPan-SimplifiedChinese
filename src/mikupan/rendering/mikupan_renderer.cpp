@@ -1820,7 +1820,7 @@ static void MikuPan_ConvertPs2RectToRenderTextureUv(float *out,
     out[3] = (1.0f - br[1]) * 0.5f;
 }
 
-void MikuPan_EndFrame()
+void MikuPan_EndFrame(bool wait_for_swapchain)
 {
     MikuPan_DrawQueuedGusObjects();
     MikuPan_GPUFlushRenderPass();
@@ -1863,7 +1863,7 @@ void MikuPan_EndFrame()
         offset_output[0], offset_output[1],
         offset_output[2], offset_output[3]
         );
-    MikuPan_GPUSetTarget(MIKUPAN_GPU_TARGET_WINDOW, 1);
+    MikuPan_GPUSetPresentTarget(wait_for_swapchain);
 
     MikuPan_BindTexture2DCached(render_back_msaa.texture.id);
 

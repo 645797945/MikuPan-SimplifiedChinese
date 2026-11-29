@@ -113,6 +113,7 @@ static SDL_Window* g_window = NULL;
 static SDL_GPUCommandBuffer* g_cmd = NULL;
 static SDL_GPURenderPass* g_pass = NULL;
 static SDL_GPUTexture* g_swapchain = NULL;
+static bool g_swapchain_acquisition_attempted = false;
 static SDL_GPUTextureFormat g_swapchain_format = SDL_GPU_TEXTUREFORMAT_INVALID;
 static int g_swapchain_vsync = 1;
 static int g_swapchain_hdr_requested = 0;
@@ -1005,6 +1006,7 @@ void MikuPan_GPUBeginFrame(void)
     g_scene_resolve_requested = 0;
     g_scene_resolve_preserve_msaa = 1;
     g_swapchain = NULL;
+    g_swapchain_acquisition_attempted = false;
     g_target_initialized = 0;
     g_gpu_frame++;
     TrimUploadTransferPool();
@@ -3591,7 +3593,7 @@ void MikuPan_GPUClearDepth(void)
     g_target_clear_depth = 1;
 }
 
-void MikuPan_GPUSetTarget(MikuPan_GPUTarget target, int clear)
+static void SetTarget(MikuPan_GPUTarget target, int clear, bool wait_for_swapchain)
 {
     MikuPan_GPUFlushRenderPass();
     g_target = target;
@@ -3618,15 +3620,18 @@ void MikuPan_GPUSetTarget(MikuPan_GPUTarget target, int clear)
             return;
         }
 
-        if (g_swapchain == NULL)
+        if (!g_swapchain_acquisition_attempted)
         {
-            if (!SDL_WaitAndAcquireGPUSwapchainTexture(g_cmd, g_window,
-                                                       &g_swapchain,
-                                                       &swapchain_width,
-                    &swapchain_height))
+            // Overlay passes must not reacquire a back buffer for a skipped frame.
+            g_swapchain_acquisition_attempted = true;
+            const bool acquired = wait_for_swapchain
+                ? SDL_WaitAndAcquireGPUSwapchainTexture(g_cmd, g_window, &g_swapchain,
+                                                       &swapchain_width, &swapchain_height)
+                : SDL_AcquireGPUSwapchainTexture(g_cmd, g_window, &g_swapchain,
+                                                &swapchain_width, &swapchain_height);
+            if (!acquired)
             {
-                info_log("SDL_WaitAndAcquireGPUSwapchainTexture failed: %s",
-                         SDL_GetError());
+                info_log("Could not acquire a GPU swapchain texture: %s", SDL_GetError());
                 return;
             }
         }
@@ -3671,6 +3676,16 @@ void MikuPan_GPUSetTarget(MikuPan_GPUTarget target, int clear)
         g_target_height = resolve ? resolve->height : 1;
         g_target_has_depth = 1;
     }
+}
+
+void MikuPan_GPUSetTarget(MikuPan_GPUTarget target, int clear)
+{
+    SetTarget(target, clear, true);
+}
+
+void MikuPan_GPUSetPresentTarget(bool wait_for_swapchain)
+{
+    SetTarget(MIKUPAN_GPU_TARGET_WINDOW, 1, wait_for_swapchain);
 }
 
 void MikuPan_GPUSetShadowTarget(unsigned int texture_id, int size, int clear)

@@ -261,6 +261,7 @@ void MikuPan_GPUDisableScissor(void);
 void MikuPan_GPUClearDepth(void);
 
 void MikuPan_GPUSetTarget(MikuPan_GPUTarget target, int clear);
+void MikuPan_GPUSetPresentTarget(bool wait_for_swapchain);
 void MikuPan_GPUSetShadowTarget(unsigned int texture_id, int size,
                                 int clear);
 void MikuPan_GPUSetScreenCopyTarget(unsigned int texture_id, int width,
