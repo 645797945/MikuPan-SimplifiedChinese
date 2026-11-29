@@ -19,15 +19,20 @@
 #include "main/glob.h"
 #include "mc/mc_exec.h"
 #include "mc/mc_main.h"
+#include "mikupan/io/mikupan_controller.h"
 #include "mikupan/io/mikupan_file.h"
+#include "mikupan/rendering/mikupan_font_textures.h"
 #include "os/eeiop/eese.h"
 
+#include <algorithm>
 #include <mikupan/mikupan_memory.h>
 
 MC_ALBUM_SAVE mc_album_save = {0};
 MC_ALBUM_SAVE album_save_dat[2] = {0};
 char is_newdata_albmside = 0;
 static DSP_MEM_ALBM dm_albm;
+static constexpr short album_photo_x[] = {57, 176, 57, 176, 354, 473, 354, 473};
+static constexpr short album_photo_y[] = {100, 133, 229, 262, 100, 133, 229, 262};
 
 void MemAlbmInit(
     u_char h_type, u_char src_pht_max, u_char cpy_pht_max, u_char src_cl_type,
@@ -384,8 +389,8 @@ void DspPhotInTopPage(u_char alp)
 {
     u_int rgb;
     //float scl_x;
-    short int px[8] = {57, 176, 57, 176, 354, 473, 354, 473};
-    short int py[8] = {100, 133, 229, 262, 100, 133, 229, 262};
+    const auto& px = album_photo_x;
+    const auto& py = album_photo_y;
     int i;
 
     DrawSPhotoFromSmallPhotoArea(0, 4096, 0, 0, 0, 0);
@@ -501,6 +506,61 @@ void DspPhotInTopPage(u_char alp)
     DrawSPhotoFromSmallPhotoArea(0, 4096, 0, 0, 0, 0);
 }
 
+static void TopAlbumMouseInput(int last_slot)
+{
+    MikuPan_LegacyMouseState mouse;
+    if (dm_albm.io_mode != 0 || dm_albm.mode_chng || dm_albm.side_chng_wait
+        || dm_albm.copy_wait || dm_albm.paste_wait || !MikuPan_LegacyMouseGetState(&mouse))
+        return;
+    if (mouse.right_pressed)
+    {
+        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
+        return;
+    }
+    if (dm_albm.exit_realy && MikuPanFonts::UsesChineseGlyphGrid())
+    {
+        for (int i = 0; i < 2; ++i)
+        {
+            if (!MikuPan_LegacyMouseHit(230 + i * 110, 385, 70, 56))
+                continue;
+            if (mouse.moved || mouse.left_pressed)
+                dm_albm.csr[4] = i;
+            if (mouse.left_pressed)
+                MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
+            return;
+        }
+        return;
+    }
+    if (dm_albm.exit_realy || dm_albm.yes_no || dm_albm.csr_mode || dm_albm.pst_mode)
+        return;
+
+    last_slot = std::min(last_slot, 23);
+    auto& selected = dm_albm.csr[dm_albm.side];
+    int next = selected;
+    if (mouse.wheel_y && MikuPan_LegacyMouseHit(45, 87, 554, 260))
+    {
+        next = std::clamp<int>(selected - (mouse.wheel_y > 0 ? 8 : -8), 0, last_slot);
+    }
+    else if (mouse.moved || mouse.left_pressed)
+    {
+        const int first = selected / 8 * 8;
+        for (int i = 0; i < 8 && first + i <= last_slot; ++i)
+        {
+            if (!MikuPan_LegacyMouseHit(album_photo_x[i], album_photo_y[i], 112, 76))
+                continue;
+            next = first + i;
+            if (mouse.left_pressed && (next < dm_albm.pht_max[dm_albm.side] || dm_albm.buf_set))
+                MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
+            break;
+        }
+    }
+    if (next != selected)
+    {
+        selected = next;
+        SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 0);
+    }
+}
+
 char NmlPadInTopPage()
 {    
     char rtrn;
@@ -548,6 +608,7 @@ char NmlPadInTopPage()
         csr_movable = dm_albm.pht_max[dm_albm.side];
     }
     
+    TopAlbumMouseInput(csr_movable);
     if (dm_albm.exit_realy == 1)
     {
         if (TRIANGLE_PRESSED() == 1)
@@ -1021,6 +1082,20 @@ void KillRingBuffer()
 char AbnPadInBigPage(u_char alp)
 {
     u_char target;
+
+    MikuPan_LegacyMouseState mouse;
+    if (!dm_albm.mode_chng && MikuPan_LegacyMouseGetState(&mouse))
+    {
+        if (mouse.right_pressed)
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
+        else if (mouse.wheel_y || (mouse.left_pressed && mouse.x < 100)
+                 || (mouse.left_pressed && mouse.x > 540))
+            MikuPan_QueueLegacyControllerButton(
+                mouse.wheel_y > 0 || (!mouse.wheel_y && mouse.x < 100)
+                    ? MIKUPAN_CONTROLLER_DPAD_LEFT : MIKUPAN_CONTROLLER_DPAD_RIGHT);
+        else if (mouse.left_pressed && MikuPan_LegacyMouseHit(100, 82, 440, 288))
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
+    }
 
     if (CROSS_PRESSED() == 1)
     {

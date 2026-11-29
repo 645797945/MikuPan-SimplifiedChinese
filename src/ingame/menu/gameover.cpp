@@ -17,7 +17,9 @@
 #include "ingame/menu/item.h"
 #include "ingame/menu/sp_menu.h"
 #include "graphics/graph2d/effect_scr.h"
+#include "graphics/graph2d/message.h"
 #include "graphics/mov/movie.h"
+#include "mikupan/io/mikupan_controller.h"
 
 typedef struct {
     float menu_alp;
@@ -34,6 +36,26 @@ static void GameOverMenuDisp(u_char alp);
 static GO_WRK go_wrk;
 static FLSH_CORE flsh;
 static int gov_load_id;
+
+static void GameOverMouseInput()
+{
+    MikuPan_LegacyMouseState mouse;
+    if (go_wrk.fade != 2 || go_wrk.menu_alp < 64.0f || !MikuPan_LegacyMouseGetState(&mouse))
+        return;
+    for (int i = 0; i < 2; ++i)
+    {
+        if (!MikuPan_LegacyMouseHit(169, 202 + i * 29, 302, 29))
+            continue;
+        if (go_wrk.csr != i && (mouse.moved || mouse.left_pressed))
+        {
+            go_wrk.csr = i;
+            SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 0);
+        }
+        if (mouse.left_pressed)
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
+        return;
+    }
+}
 
 #define MAX_VOLUME 0x3fff
 
@@ -116,6 +138,7 @@ void GameOverMenuMain()
 
     if (go_wrk.mode != 0)
     {
+        GameOverMouseInput();
         if (SQUARE_PRESSED() == 1 || CROSS_PRESSED() == 1)
         {
             SeStartFix(SE_CLIC, 0, 0x1000, 0x1000, 0);
@@ -227,6 +250,8 @@ static void GameOverMenuDisp(u_char alp)
     FlashStarYW(&flsh, 96, 64, 90, 0);
 
     CmnCursol(169, go_wrk.csr * 29 + 202, 302, 30, flsh.alpha, go_wrk.menu_alp, 0x23000);
+    DrawBoundButton(0x1e000, MIKUPAN_CONTROLLER_CROSS, 172,
+                    go_wrk.csr * 29 + 204, alp);
 
     for (i = 0; i < 2; i++)
     {
