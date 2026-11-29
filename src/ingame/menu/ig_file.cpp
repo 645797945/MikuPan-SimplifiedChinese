@@ -22,6 +22,7 @@
 #include "os/pad.h"
 
 #include <algorithm>
+#include <cmath>
 #include <SDL3/SDL.h>
 #include <span>
 #include <string.h>
@@ -157,6 +158,7 @@ static FILE_REL file_rel;
 static FLSH_CORE flsh[4];
 static MEM_BOX mem_box[3];
 static MENU_FILE menu_file;
+static MenuScrollbarDrag file_scroll_drag;
 static PHOT_FILE phot_file[4];
 static short int menu_dsp_file[50];
 
@@ -188,6 +190,7 @@ void StartFileModeInit()
     menu_file.f_mode = 0;
     menu_file.can_dsp = 0xff;
     menu_file.lst_top = 0;
+    file_scroll_drag = {};
     menu_file.mod = 0;
     menu_file.open_page = 1;
     menu_file.poss_chk = 0;
@@ -246,9 +249,12 @@ static void FileMenuMouseInput()
     if (count == 0 || file_kind[kind] == 0xff)
         return;
     const int last_top = std::max(0, count - 8);
-    if (mouse.wheel_y && MikuPan_LegacyMouseHit(x + 257, y + 42, 357, 272))
+    const bool scroll_bar = MenuScrollbarMouse(file_scroll_drag, mouse, menu_file.lst_top,
+        count, 8, 281, FIL_SCRBAR_PICK_U, FIL_SCR_TRIANGLE_U, FIL_SCR_TRIANGLE_D, 0, 0, 0, 0);
+    if (scroll_bar || (mouse.wheel_y && MikuPan_LegacyMouseHit(x + 257, y + 42, 357, 272)))
     {
-        menu_file.lst_top = std::clamp<int>(menu_file.lst_top - mouse.wheel_y, 0, last_top);
+        if (!scroll_bar)
+            menu_file.lst_top = std::clamp<int>(menu_file.lst_top - mouse.wheel_y, 0, last_top);
         selected = std::clamp<int>(selected, menu_file.lst_top,
                                         std::min<int>(count - 1, menu_file.lst_top + 7));
         return;
@@ -585,9 +591,9 @@ void IngameMenuFileData()
     {
         if (mouse.right_pressed)
             MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
-        else if (mouse.wheel_y > 0 || (mouse.left_pressed && MikuPan_LegacyMouseHit(55, 91, 85, 328)))
+        else if (mouse.wheel_y > 0 || (mouse.left_pressed && MenuSpriteMouseHit(539)))
             MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_DPAD_LEFT);
-        else if (mouse.wheel_y < 0 || (mouse.left_pressed && MikuPan_LegacyMouseHit(500, 91, 85, 328)))
+        else if (mouse.wheel_y < 0 || (mouse.left_pressed && MenuSpriteMouseHit(540)))
             MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_DPAD_RIGHT);
         else if (mouse.left_pressed && menu_file.dtl != 3 && MikuPan_LegacyMouseHit(140, 91, 360, 328))
             MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
@@ -1173,33 +1179,80 @@ static void DspFileLst(short int pos_x, short int pos_y, short int alpha)
     DispCaption(12, alpha);
 }
 
-void SideBar(u_char hav_now, u_char dsp_max, u_short mov_lng, u_char lst_top, u_short chr_top, u_char alp, short int dx, short int dy)
+MenuMouseArea MenuSpriteMouseArea(int sprite, float x, float y)
 {
-    u_char csr_top;
-    u_short now_lng;
-    short pos_y;
+    const auto& area = spr_dat[sprite];
+    return {area.x + x, area.y + y, static_cast<float>(area.w), static_cast<float>(area.h)};
+}
 
-    if (hav_now != 0)
+bool MenuSpriteMouseHit(int sprite, float x, float y)
+{
+    return MenuSpriteMouseArea(sprite, x, y).Hit();
+}
+
+static int ScrollThumbLength(int count, int visible, int length, int sprite)
+{
+    if (count <= visible)
+        return length;
+    const int minimum = std::min(length, spr_dat[sprite].h + spr_dat[sprite + FND_FRAME_R].h + 1);
+    return std::clamp(length * visible / count, minimum, length);
+}
+
+bool MenuScrollbarMouse(MenuScrollbarDrag& drag, const MikuPan_LegacyMouseState& mouse,
+                        u_char& top, int count, int visible, int length,
+                        int thumb, int up, int down, int x, int y,
+                        int up_dy, int down_dy)
+{
+    if (!mouse.left_down || mouse.left_pressed)
+        drag.held = false;
+    const int last = count - visible;
+    if (last <= 0)
+        return false;
+
+    const auto& sprite = spr_dat[thumb];
+    const float track_start = sprite.y + y;
+    const float bar_x = sprite.x + x;
+    const int thumb_length = ScrollThumbLength(count, visible, length, thumb);
+    const int travel = length - thumb_length;
+    const float thumb_start = track_start + travel * std::min<int>(top, last) / last;
+    const bool track = MikuPan_LegacyMouseHit(bar_x - 3, track_start, sprite.w + 6, length);
+    int next = top;
+    if (drag.held)
     {
-        if (dsp_max < hav_now)
+        if (travel > 0)
+            next = static_cast<int>(std::lround((mouse.y - track_start - drag.offset) * last / travel));
+    }
+    else if (mouse.left_pressed && MenuSpriteMouseHit(up, x, up_dy))
+        --next;
+    else if (mouse.left_pressed && MenuSpriteMouseHit(down, x, down_dy))
+        ++next;
+    else if (track && mouse.wheel_y)
+        next -= mouse.wheel_y;
+    else if (track && mouse.left_pressed)
+    {
+        if (mouse.y >= thumb_start && mouse.y < thumb_start + thumb_length)
         {
-            csr_top = hav_now - dsp_max;
-            now_lng = (float)(mov_lng * dsp_max) / hav_now;
+            drag.held = mouse.left_down != 0;
+            drag.offset = mouse.y - thumb_start;
         }
         else
-        {
-            csr_top = 0;
-            now_lng = mov_lng;
-        }
-
-        pos_y = dy;
-        if (csr_top != 0)
-        {
-            pos_y += static_cast<int>(mov_lng - now_lng) * lst_top / csr_top;
-        }
-
-        PutBarScale(dx, pos_y, now_lng, alp, chr_top);
+            next += mouse.y < thumb_start ? -visible : visible;
     }
+    else
+        return false;
+
+    top = std::clamp(next, 0, last);
+    return true;
+}
+
+void SideBar(u_char hav_now, u_char dsp_max, u_short mov_lng, u_char lst_top, u_short chr_top, u_char alp, short int dx, short int dy)
+{
+    if (hav_now == 0)
+        return;
+    const int length = ScrollThumbLength(hav_now, dsp_max, mov_lng, chr_top);
+    const int last = hav_now - dsp_max;
+    const int offset = last > 0 ? (mov_lng - length) * std::min<int>(lst_top, last) / last : 0;
+    PutBarScale(dx, dy + offset, length, alp, chr_top);
 }
 
 static void PutBarScale(short int pos_x, short int pos_y, u_short now_lng, u_char alp, u_short chr_top)
@@ -1897,6 +1950,56 @@ void RelationShip()
     }
 }
 
+static void RelationshipMouseInput()
+{
+    MikuPan_LegacyMouseState mouse;
+    if (!MikuPan_LegacyMouseGetState(&mouse))
+        return;
+    if (mouse.right_pressed)
+    {
+        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
+        return;
+    }
+    if (rel_csr.attribute & 1)
+        return;
+    const auto& group_keys = spr_dat[MAP_FNT_L1R1];
+    const float group_x = group_keys.x - 45;
+    const float group_y = group_keys.y + rel_csr.offy + (MikuPan_IsJapaneseGameData() ? 100 : 97);
+    if (mouse.left_pressed && MikuPan_LegacyMouseHit(group_x, group_y, 48, 24))
+    {
+        MikuPan_QueueLegacyControllerButton(mouse.x < group_x + 24
+            ? MIKUPAN_CONTROLLER_L1 : MIKUPAN_CONTROLLER_R1);
+        return;
+    }
+    if (mouse.wheel_y)
+    {
+        MikuPan_QueueLegacyControllerButton(mouse.wheel_y > 0
+            ? MIKUPAN_CONTROLLER_L1 : MIKUPAN_CONTROLLER_R1);
+        return;
+    }
+    if (!mouse.moved && !mouse.left_pressed)
+        return;
+
+    for (auto& person : rel_dat)
+    {
+        if (person.attribute != 0)
+            continue;
+        const auto& portrait = *person.ssd_p;
+        const auto& plate = *person.plate_p;
+        if (!MikuPan_LegacyMouseHit(portrait.x + plate.x + rel_csr.offx,
+                                    portrait.y + plate.y + rel_csr.offy, portrait.w, portrait.h))
+            continue;
+        if (rel_csr.now_dat != &person)
+        {
+            rel_csr.now_dat = &person;
+            SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 1);
+        }
+        if (mouse.left_pressed)
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
+        break;
+    }
+}
+
 static char TateizFreeSpace()
 {
     u_int i;
@@ -1917,6 +2020,7 @@ static char TateizFreeSpace()
 
     if ((rel_csr.attribute & 0x2) == 0)
     {
+        RelationshipMouseInput();
         ret_num = ButtonManager();
 
         if (ret_num == 1)
@@ -2900,16 +3004,10 @@ void RelDspBackGrd()
         label(ssd_fnt);
         SetSprFile(MikuPan_GetHostAddress(SPRT_ADDRESS_2));
 
-        const auto control_icon = [&](int id) {
-            auto sprite = spr_dat[id];
-            sprite.x -= 45;
-            sprite.y += japanese ? 100 : 97;
-            sprite.pri = 0x14000;
-            label(sprite);
-        };
         DrawButtonTex(0x14000, 3, spr_dat[MAP_DIRECTION].x - 45,
                       spr_dat[MAP_DIRECTION].y + rel_csr.offy + (japanese ? 75 : 69), 0x64);
-        control_icon(MAP_DIRECTION);
+        DrawBoundDirections(0x14000, spr_dat[MAP_DIRECTION].x - 85,
+                            spr_dat[MAP_DIRECTION].y + rel_csr.offy + (japanese ? 100 : 97), 0x64);
         const auto& floor_keys = spr_dat[MAP_FNT_L1R1];
         const float key_x = floor_keys.x - 45;
         const float key_y = floor_keys.y + rel_csr.offy + (japanese ? 100 : 97);

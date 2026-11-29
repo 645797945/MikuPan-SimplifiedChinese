@@ -226,22 +226,23 @@ body {
 }
 
 #save-load-list scrollbarvertical {
-    width: 7dp;
+    width: 12dp;
     margin-left: 4dp;
 }
 
 #save-load-list scrollbarvertical slidertrack {
-    width: 7dp;
+    width: 12dp;
     background-color: #0d0a079a;
     border: 1px #4d3d2d9c;
 }
 
 #save-load-list scrollbarvertical sliderbar {
-    width: 5dp;
+    width: 10dp;
     min-height: 24dp;
     margin-left: 1dp;
     background-color: #7d735f;
     border-width: 0dp;
+    cursor: pointer;
 }
 
 #save-load-list scrollbarvertical sliderbar:hover,
@@ -251,8 +252,8 @@ body {
 
 #save-load-list scrollbarvertical sliderarrowdec,
 #save-load-list scrollbarvertical sliderarrowinc {
-    width: 0dp;
-    height: 0dp;
+    width: 12dp;
+    height: 12dp;
 }
 
 .save-section-heading {

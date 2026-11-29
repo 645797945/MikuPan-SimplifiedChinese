@@ -2,6 +2,7 @@
 #define INGAME_MENU_IG_FILE_H
 
 #include "ingame/event/ev_spcl.h"
+#include "mikupan/io/mikupan_controller.h"
 #include "typedefs.h"
 
 typedef struct RELATION_DAT RELATION_DAT;
@@ -289,6 +290,26 @@ void IngameMenuFileDataDisp();
 void GetDispMenuFile(u_char csr);
 void SideBar(u_char hav_now, u_char dsp_max, u_short mov_lng, u_char lst_top,
              u_short chr_top, u_char alp, short int dx, short int dy);
+struct MenuScrollbarDrag
+{
+    float offset = 0.0f;
+    bool held = false;
+};
+struct MenuMouseArea
+{
+    float x = 0, y = 0, width = 0, height = 0;
+
+    bool Hit() const
+    {
+        return width > 0 && height > 0 && MikuPan_LegacyMouseHit(x, y, width, height);
+    }
+};
+MenuMouseArea MenuSpriteMouseArea(int sprite, float x = 0, float y = 0);
+bool MenuSpriteMouseHit(int sprite, float x = 0, float y = 0);
+bool MenuScrollbarMouse(MenuScrollbarDrag& drag, const MikuPan_LegacyMouseState& mouse,
+                        u_char& top, int count, int visible, int length,
+                        int thumb, int up, int down, int x, int y,
+                        int up_dy, int down_dy);
 void PageInfo(u_char now, u_char all, short int pos_x, short int pos_y,
               u_char alpha);
 void DokiDokiLetter(u_char level);

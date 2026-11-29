@@ -33,6 +33,9 @@ char is_newdata_albmside = 0;
 static DSP_MEM_ALBM dm_albm;
 static constexpr short album_photo_x[] = {57, 176, 57, 176, 354, 473, 354, 473};
 static constexpr short album_photo_y[] = {100, 133, 229, 262, 100, 133, 229, 262};
+static MenuMouseArea album_arrows[2];
+static bool album_arrows_large;
+static int album_controls_y = -1;
 
 void MemAlbmInit(
     u_char h_type, u_char src_pht_max, u_char cpy_pht_max, u_char src_cl_type,
@@ -512,16 +515,21 @@ static void TopAlbumMouseInput(int last_slot)
     if (dm_albm.io_mode != 0 || dm_albm.mode_chng || dm_albm.side_chng_wait
         || dm_albm.copy_wait || dm_albm.paste_wait || !MikuPan_LegacyMouseGetState(&mouse))
         return;
-    if (mouse.right_pressed)
+    const bool dialog_open = dm_albm.exit_realy || dm_albm.yes_no || dm_albm.pst_mode;
+    if (mouse.right_pressed && (dialog_open || dm_albm.csr_mode == 1 || dm_albm.csr_mode == 3))
     {
         MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
         return;
     }
-    if (dm_albm.exit_realy && MikuPanFonts::UsesChineseGlyphGrid())
+    if (dialog_open)
     {
+        if (!MikuPanFonts::UsesChineseGlyphGrid())
+            return;
+        const int top = (dm_albm.pst_mode && dm_albm.pst_yes_no)
+            || dm_albm.yes_no == 2 ? 396 : 381;
         for (int i = 0; i < 2; ++i)
         {
-            if (!MikuPan_LegacyMouseHit(230 + i * 110, 385, 70, 56))
+            if (!MikuPan_LegacyMouseHit(230 + i * 110, top, 70, 448 - top))
                 continue;
             if (mouse.moved || mouse.left_pressed)
                 dm_albm.csr[4] = i;
@@ -531,17 +539,83 @@ static void TopAlbumMouseInput(int last_slot)
         }
         return;
     }
-    if (dm_albm.exit_realy || dm_albm.yes_no || dm_albm.csr_mode || dm_albm.pst_mode)
+    if (dm_albm.csr_mode == 1 || dm_albm.csr_mode == 3)
+    {
+        if (dm_albm.menu_alp != dm_albm.all_alp)
+            return;
+        const int x = (dm_albm.csr[dm_albm.side] & 7) < 4 ? 512 : 37;
+        const int rows = dm_albm.csr_mode == 3 ? 3 : 6;
+        for (int i = 0; i < rows; ++i)
+        {
+            if (dm_albm.csr_mode == 1 && dm_albm.side == 0 && dm_albm.is_title == 0
+                && i >= 2 && i <= 4)
+                continue;
+            if (!MikuPan_LegacyMouseHit(x, 67 + 30 * i, 90, 29))
+                continue;
+            if (dm_albm.csr[3] != i && (mouse.moved || mouse.left_pressed))
+            {
+                dm_albm.csr[3] = i;
+                SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 0);
+            }
+            if (mouse.left_pressed)
+                MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
+            break;
+        }
         return;
+    }
+
+    if (dm_albm.mem)
+    {
+        for (int i = 0; i < dm_albm.mem; ++i)
+        {
+            if (!MikuPan_LegacyMouseHit(137 + 58 * i, 384, 54, 38))
+                continue;
+            const int next = dm_albm.mem - 1 - i;
+            if (mouse.left_pressed || mouse.right_pressed || (dm_albm.csr_mode == 2 && mouse.moved))
+            {
+                dm_albm.csr_mode = 2;
+                dm_albm.csr[2] = next;
+            }
+            if (mouse.right_pressed)
+                MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_SQUARE);
+            else if (mouse.left_pressed)
+                MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
+            return;
+        }
+    }
+    if (dm_albm.csr_mode)
+    {
+        if (mouse.right_pressed)
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_DPAD_UP);
+        return;
+    }
 
     last_slot = std::min(last_slot, 23);
     auto& selected = dm_albm.csr[dm_albm.side];
+    if (mouse.left_pressed && album_controls_y >= 0)
+    {
+        constexpr int buttons[] = {MIKUPAN_CONTROLLER_SQUARE, MIKUPAN_CONTROLLER_CIRCLE,
+                                   MIKUPAN_CONTROLLER_TRIANGLE};
+        constexpr int button_x[] = {365, 471, 550};
+        for (int i = 0; i < 3; ++i)
+        {
+            if (MikuPan_LegacyMouseHit(button_x[i] - 3, album_controls_y + 57, 57, 28))
+            {
+                MikuPan_QueueLegacyControllerButton(buttons[i]);
+                return;
+            }
+        }
+    }
     int next = selected;
-    if (mouse.wheel_y && MikuPan_LegacyMouseHit(45, 87, 554, 260))
+    if (mouse.left_pressed && !album_arrows_large && album_arrows[0].Hit())
+        next = std::clamp<int>(selected - 8, 0, last_slot);
+    else if (mouse.left_pressed && !album_arrows_large && album_arrows[1].Hit())
+        next = std::clamp<int>(selected + 8, 0, last_slot);
+    else if (mouse.wheel_y && MikuPan_LegacyMouseHit(45, 87, 554, 260))
     {
         next = std::clamp<int>(selected - (mouse.wheel_y > 0 ? 8 : -8), 0, last_slot);
     }
-    else if (mouse.moved || mouse.left_pressed)
+    else if (mouse.moved || mouse.left_pressed || mouse.right_pressed)
     {
         const int first = selected / 8 * 8;
         for (int i = 0; i < 8 && first + i <= last_slot; ++i)
@@ -549,11 +623,19 @@ static void TopAlbumMouseInput(int last_slot)
             if (!MikuPan_LegacyMouseHit(album_photo_x[i], album_photo_y[i], 112, 76))
                 continue;
             next = first + i;
+            if (mouse.right_pressed && next < dm_albm.pht_max[dm_albm.side] && !dm_albm.buf_set)
+            {
+                selected = next;
+                MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_SQUARE);
+                return;
+            }
             if (mouse.left_pressed && (next < dm_albm.pht_max[dm_albm.side] || dm_albm.buf_set))
                 MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
             break;
         }
     }
+    if (mouse.right_pressed)
+        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
     if (next != selected)
     {
         selected = next;
@@ -1088,10 +1170,10 @@ char AbnPadInBigPage(u_char alp)
     {
         if (mouse.right_pressed)
             MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
-        else if (mouse.wheel_y || (mouse.left_pressed && mouse.x < 100)
-                 || (mouse.left_pressed && mouse.x > 540))
+        else if (mouse.wheel_y || (mouse.left_pressed && album_arrows_large
+                 && (album_arrows[0].Hit() || album_arrows[1].Hit())))
             MikuPan_QueueLegacyControllerButton(
-                mouse.wheel_y > 0 || (!mouse.wheel_y && mouse.x < 100)
+                mouse.wheel_y > 0 || (!mouse.wheel_y && album_arrows[0].Hit())
                     ? MIKUPAN_CONTROLLER_DPAD_LEFT : MIKUPAN_CONTROLLER_DPAD_RIGHT);
         else if (mouse.left_pressed && MikuPan_LegacyMouseHit(100, 82, 440, 288))
             MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
@@ -2725,6 +2807,8 @@ void Navion(u_char type, u_char sw, u_char alp)
     u_char alp_l;
     u_char alp_r;
     static FLSH_CORE flsh;
+    album_arrows[0] = album_arrows[1] = {};
+    album_arrows_large = sw != 0;
 
     if (alp != 0x80) // Line 2129
     {
@@ -2824,6 +2908,11 @@ void Navion(u_char type, u_char sw, u_char alp)
     }
     
     SetSprFile(MikuPan_GetHostAddress(PL_STTS_PK2_ADDRESS));  // Line 2193
+    const float y_offset = type == 0 ? -96.0f : 4.0f;
+    if (alp_l)
+        album_arrows[0] = MenuSpriteMouseArea(TRIANGLE_LFT, -1.0f, y_offset);
+    if (alp_r)
+        album_arrows[1] = MenuSpriteMouseArea(TRIANGLE_RGT, 1.0f, y_offset);
 
     switch (type)  // Line 2194
     {
@@ -3209,6 +3298,7 @@ void TruthPhoto(u_char mode, short int px, short int py, u_char alp)
 
 void BtnExt(u_char mode, u_char alp)
 {
+    album_controls_y = -1;
     if (MikuPan_IsJapaneseGameData())
     {
         if (dm_albm.buf_set != 0 || mode > 1)
@@ -3217,6 +3307,7 @@ void BtnExt(u_char mode, u_char alp)
         }
 
         const float y = mode == 0 ? 0.0f : 288.0f;
+        album_controls_y = static_cast<int>(y);
         DrawButtonTex(0x5000, 0, 365.0f, y + 61.0f, alp);
         DrawButtonTex(0x5000, 2, 471.0f, y + 61.0f, alp);
         DrawButtonTex(0x5000, 1, 550.0f, y + 61.0f, alp);

@@ -381,8 +381,8 @@ msgstr "ERWEITERT"
 msgid "Windowed"
 msgstr "Fenster"
 
-msgid "Fullscreen"
-msgstr "Vollbild"
+msgid "Borderless Fullscreen"
+msgstr "Randloses Vollbild"
 
 msgid "Pixel (Modern)"
 msgstr "Pixel (Modern)"
@@ -678,8 +678,8 @@ msgstr "Fenster oder randloser Vollbildmodus."
 msgid "Windowed Resolution"
 msgstr "Fensterauflösung"
 
-msgid "Window size used in Windowed mode. Fullscreen uses borderless desktop size."
-msgstr "Fenstergröße im Fenstermodus. Vollbild nutzt die randlose Desktopgröße."
+msgid "Window size used in Windowed mode. Borderless fullscreen uses the desktop size."
+msgstr "Fenstergröße im Fenstermodus. Randloses Vollbild nutzt die Desktopgröße."
 
 msgid "Open a scene preview with all image controls in one place."
 msgstr "Öffnet eine Szenenvorschau mit allen Bildeinstellungen an einem Ort."

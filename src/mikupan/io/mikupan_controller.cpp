@@ -35,7 +35,6 @@ static int remap_stick_mode = 0;
 
 SDL_Gamepad *mikupan_gamepad = NULL;
 static bool gamepad_prompts = false;
-static bool mouse_prompts = false;
 static int mikupan_preferred_gamepad_index = MIKUPAN_CONTROLLER_AUTO_INDEX;
 static unsigned short mikupan_rumble_low = 0;
 static unsigned short mikupan_rumble_high = 0;
@@ -358,11 +357,6 @@ void MikuPan_ControllerProcessEvent(const SDL_Event *event)
     {
         legacy_mouse_pending_moved = 1;
         MikuPan_OnMouseInputDetected();
-        if (event->motion.xrel != 0 || event->motion.yrel != 0)
-        {
-            mouse_prompts = true;
-            gamepad_prompts = false;
-        }
     }
     else if (event->type == SDL_EVENT_MOUSE_BUTTON_DOWN)
     {
@@ -404,7 +398,6 @@ void MikuPan_ControllerProcessEvent(const SDL_Event *event)
     if (event->type == SDL_EVENT_KEY_DOWN && !event->key.repeat)
     {
         gamepad_prompts = false;
-        mouse_prompts = false;
         pending_capture_binding.kind = MIKUPAN_INPUT_BIND_KEYBOARD;
         pending_capture_binding.code = event->key.scancode;
         pending_capture_binding_valid = 1;
@@ -412,7 +405,6 @@ void MikuPan_ControllerProcessEvent(const SDL_Event *event)
     else if (event->type == SDL_EVENT_MOUSE_BUTTON_DOWN)
     {
         gamepad_prompts = false;
-        mouse_prompts = true;
         pending_capture_binding.kind = MIKUPAN_INPUT_BIND_MOUSE_BUTTON;
         pending_capture_binding.code = event->button.button;
         pending_capture_binding_valid = 1;
@@ -420,7 +412,6 @@ void MikuPan_ControllerProcessEvent(const SDL_Event *event)
     else if (event->type == SDL_EVENT_MOUSE_WHEEL && event->wheel.y != 0.0f)
     {
         gamepad_prompts = false;
-        mouse_prompts = true;
         const int direction = event->wheel.y > 0.0f ? 1 : -1;
         runtime_wheel_steps += direction;
         if (runtime_wheel_steps > 8)
@@ -441,7 +432,6 @@ void MikuPan_ControllerProcessEvent(const SDL_Event *event)
         if (mikupan_gamepad && event->gbutton.which == SDL_GetGamepadID(mikupan_gamepad))
         {
             gamepad_prompts = true;
-            mouse_prompts = false;
         }
         MikuPan_OnControllerInputDetected();
     }
@@ -453,7 +443,6 @@ void MikuPan_ControllerProcessEvent(const SDL_Event *event)
             if (mikupan_gamepad && event->gaxis.which == SDL_GetGamepadID(mikupan_gamepad))
             {
                 gamepad_prompts = true;
-                mouse_prompts = false;
             }
             MikuPan_OnControllerInputDetected();
         }
@@ -1892,11 +1881,6 @@ int MikuPan_GamepadPromptsActive(void)
     return mikupan_gamepad && gamepad_prompts;
 }
 
-int MikuPan_MousePromptsActive(void)
-{
-    return mouse_prompts && !MikuPan_GamepadPromptsActive();
-}
-
 MikuPan_ButtonPrompt MikuPan_GetGamepadButtonPrompt(SDL_GamepadButton button)
 {
     constexpr auto unknown = SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN;
@@ -1928,6 +1912,21 @@ MikuPan_ButtonPrompt MikuPan_GetGamepadButtonPrompt(SDL_GamepadButton button)
     }
 }
 
+MikuPan_ButtonPrompt MikuPan_GetGamepadAxisPrompt(SDL_GamepadAxis axis)
+{
+    constexpr auto unknown = SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN;
+    if (axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)
+    {
+        const char* label = MikuPan_GamepadTriggerAxisLabel(mikupan_gamepad, axis);
+        return {unknown, label ? label : axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? "LT" : "RT",
+                MIKUPAN_PROMPT_TRIGGER};
+    }
+    constexpr const char* axes[] = {"LX", "LY", "RX", "RY"};
+    if (axis >= SDL_GAMEPAD_AXIS_LEFTX && axis <= SDL_GAMEPAD_AXIS_RIGHTY)
+        return {unknown, axes[axis], MIKUPAN_PROMPT_STICK};
+    return {unknown, "-", MIKUPAN_PROMPT_KEY};
+}
+
 MikuPan_ButtonPrompt MikuPan_GetButtonPrompt(int logical_button)
 {
     constexpr auto unknown = SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN;
@@ -1957,12 +1956,7 @@ MikuPan_ButtonPrompt MikuPan_GetButtonPrompt(int logical_button)
             || !SDL_GamepadHasAxis(mikupan_gamepad, axis))
             return {unknown, "-", MIKUPAN_PROMPT_KEY};
 
-        const char* label = MikuPan_GamepadTriggerAxisLabel(mikupan_gamepad, axis);
-        if (axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)
-            return {unknown, label ? label : axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? "LT" : "RT",
-                    MIKUPAN_PROMPT_TRIGGER};
-        constexpr const char* axes[] = {"LX", "LY", "RX", "RY"};
-        return {unknown, axes[axis], MIKUPAN_PROMPT_STICK};
+        return MikuPan_GetGamepadAxisPrompt(axis);
     }
     return {unknown, "-", MIKUPAN_PROMPT_KEY};
 }

@@ -84,6 +84,9 @@ static MAP_CTRL map = {0};
 static int mikupan_map_mouse_dragging = 0;
 static float mikupan_map_drag_x_remainder = 0.0f;
 static float mikupan_map_drag_y_remainder = 0.0f;
+static constexpr int map_command_x = 475;
+static constexpr int map_back_y = 25;
+static constexpr int map_zoom_y = 55;
 
 static void MikuPan_MapMouseInput(void)
 {
@@ -125,23 +128,28 @@ static void MikuPan_MapMouseInput(void)
     }
 
     if (mouse.right_pressed
-        || (mouse.left_pressed && MikuPan_LegacyMouseHit(462.0f, 48.0f, 100.0f, 34.0f)))
+        || (mouse.left_pressed && !MikuPanFonts::UsesChineseGlyphGrid()
+            && MikuPan_LegacyMouseHit(map_command_x, map_back_y, 127, 24)))
     {
         MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
     }
     else if (mouse.middle_pressed
              || mouse.wheel_y != 0
-             || (mouse.left_pressed && MikuPan_LegacyMouseHit(462.0f, 18.0f, 100.0f, 30.0f)))
+             || (mouse.left_pressed && MikuPan_LegacyMouseHit(map_command_x, map_zoom_y, 127, 24)))
     {
         MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
     }
-    else if (mouse.left_pressed && MikuPan_LegacyMouseHit(280.0f, 18.0f, 48.0f, 45.0f))
+    else if (mouse.left_pressed && map.visit_flr > 1)
     {
-        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_L1);
-    }
-    else if (mouse.left_pressed && MikuPan_LegacyMouseHit(328.0f, 18.0f, 48.0f, 45.0f))
-    {
-        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_R1);
+        const auto& previous = spr_dat[MAP_CAPT_L1];
+        const auto& next = spr_dat[MAP_CAPT_R1];
+        const auto& legend = spr_dat[MAP_FNT_L1R1];
+        if (MikuPan_LegacyMouseHit(previous.x, previous.y, 24, 24)
+            || MikuPan_LegacyMouseHit(legend.x, legend.y + 30, 24, 24))
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_L1);
+        else if (MikuPan_LegacyMouseHit(next.x, next.y, 24, 24)
+                 || MikuPan_LegacyMouseHit(legend.x + 24, legend.y + 30, 24, 24))
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_R1);
     }
 }
 
@@ -1455,9 +1463,10 @@ static void DspLayOut(short int pos_x, short int pos_y, u_char alpha)
     CmnWindow(1, pos_x, pos_y, alpha, 0x80);
 
     PutSpriteYW(MAP_FNT_PRESENT, MAP_FNT_PRESENT, pos_x, pos_y, 0.0f, 0x808080, alpha, 1.0f, 1.0f, 0, 0xff, 1, 0, 0);
-    DrawBoundButton(0x1e000, MIKUPAN_CONTROLLER_CROSS, pos_x + 475, pos_y + 55, alpha);
+    DrawBoundButton(0x1e000, MIKUPAN_CONTROLLER_CROSS,
+                    pos_x + map_command_x, pos_y + map_zoom_y, alpha);
 
-    PutSpriteYW(MAP_DIRECTION, MAP_DIRECTION, pos_x, pos_y + 30, 0.0f, 0x808080, alpha, 1.0f, 1.0f, 0, 0xff, 1, 0, 0);
+    DrawBoundDirections(0x1e000, pos_x + map_command_x - 68, pos_y + map_zoom_y + 30, alpha);
 #ifdef BUILD_EU_VERSION
 #else
     PutSpriteYW(MAP_FNT_DOT1, MAP_FNT_DOT2, pos_x, pos_y + 30, 0.0f, 0x808080, alpha, 1.0f, 1.0f, 0, 0xff, 1, 0, 0);
@@ -1466,7 +1475,7 @@ static void DspLayOut(short int pos_x, short int pos_y, u_char alpha)
 
     if (!MikuPanFonts::UsesChineseGlyphGrid())
     {
-        DrawButtonTex(0x1e000, 1, pos_x + 475, pos_y + 25, alpha);
+        DrawButtonTex(0x1e000, 1, pos_x + map_command_x, pos_y + map_back_y, alpha);
 
 #ifndef BUILD_EU_VERSION
         ssd = spr_dat[MAP_FNT_DOT1];
@@ -1550,9 +1559,7 @@ static void MapTri(short int pos_x, short int pos_y, u_char alpha)
 {
     int i;
     int rgb1[4];
-    int rgb2[2];
     int flsh1;
-    int flsh2;
 
     if (yw2d.pad_lock == 0)
     {
@@ -1565,16 +1572,9 @@ static void MapTri(short int pos_x, short int pos_y, u_char alpha)
         CLRtoRGB(&flsh1, flsh[1].alpha, flsh[1].alpha, flsh[1].alpha);
     }
 
-    flsh2 = 0x808080;
-
     for (i = 0; i < 4; i++)
     {
         rgb1[i] = flsh1;
-    }
-
-    for (i = 0; i < 2; i++)
-    {
-        rgb2[i] = flsh2;
     }
 
     PutSpriteYW(MAP_TRIANGLE1, MAP_TRIANGLE1, pos_x, pos_y, 0.0f, rgb1[0], alpha, 1.0f, 1.0f, 0, 0xff, 1, 0, 0);
@@ -1584,8 +1584,10 @@ static void MapTri(short int pos_x, short int pos_y, u_char alpha)
 
     if (map.visit_flr > 1)
     {
-        PutSpriteYW(MAP_CAPT_L1, MAP_CAPT_L1, pos_x, pos_y, 0.0f, rgb2[0], alpha, 1.0f, 1.0f, 0, 0xff, 1, 0, 0);
-        PutSpriteYW(MAP_CAPT_R1, MAP_CAPT_R1, pos_x, pos_y, 0.0f, rgb2[1], alpha, 1.0f, 1.0f, 0, 0xff, 1, 0, 0);
+        const auto& previous = spr_dat[MAP_CAPT_L1];
+        const auto& next = spr_dat[MAP_CAPT_R1];
+        DrawBoundButton(previous.pri, MIKUPAN_CONTROLLER_L1, previous.x + pos_x, previous.y + pos_y, alpha);
+        DrawBoundButton(next.pri, MIKUPAN_CONTROLLER_R1, next.x + pos_x, next.y + pos_y, alpha);
     }
 }
 

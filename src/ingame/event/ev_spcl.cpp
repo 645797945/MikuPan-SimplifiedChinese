@@ -987,6 +987,14 @@ int ButtonMarkNext(int x_off, int y_off, int se_flg)
         spev_alp_cnt = 0;
     }
 
+    if (button_time == 0)
+    {
+        MikuPan_LegacyMouseState mouse;
+        if (MikuPan_LegacyMouseGetState(&mouse) && mouse.left_pressed
+            && MikuPan_LegacyMouseHit(x_off + 550, y_off + 386, 24, 24))
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
+    }
+
     if ((CROSS_PRESSED() == 1) && (button_time == 0))
     {
         button_time = 20;
@@ -10180,6 +10188,33 @@ void ZushiBonjiMain(int bonji_no)
         if (ButtonMarkWait() != 0)
         {
             break;
+        }
+
+        {
+            MikuPan_LegacyMouseState mouse;
+            if (MikuPan_LegacyMouseGetState(&mouse))
+            {
+                if (mouse.right_pressed)
+                    MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
+                else
+                {
+                    for (int i = 0; i < 4; ++i)
+                    {
+                        const auto& button = spev21_sp_zft[i];
+                        if (!MikuPan_LegacyMouseHit(button.x, button.y, button.w, button.h))
+                            continue;
+                        if ((mouse.moved || mouse.left_pressed) && spev_wrk.csr[0] != i)
+                        {
+                            spev_wrk.csr[0] = i;
+                            zushi_alpha[0] = 0;
+                            SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 0);
+                        }
+                        if (mouse.left_pressed)
+                            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
+                        break;
+                    }
+                }
+            }
         }
 
         if (TRIANGLE_PRESSED() == 1)

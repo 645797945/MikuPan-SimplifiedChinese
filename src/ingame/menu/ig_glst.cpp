@@ -20,6 +20,7 @@
 #include <algorithm>
 
 static void IngameMenuGlstData();
+static MenuScrollbarDrag ghost_scroll_drag;
 static void IngameMenuGlstDataDisp();
 static void GlstCntInit();
 static void GlstCntRenew();
@@ -63,6 +64,7 @@ void StartGlstModeInit()
 
     menu_glist.mode = 0;
     menu_glist.lst_top = 0;
+    ghost_scroll_drag = {};
     menu_glist.dtl_alp = 0;
     menu_glist.all_num = GetGlistAllNum();
     menu_glist.g_num = GetGlistGNum();
@@ -86,16 +88,24 @@ static void GhostListMouseInput()
         MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
         return;
     }
-    if (menu_glist.all_num == 0 || !MikuPan_LegacyMouseHit(59, 105, 254, 300))
+    if (menu_glist.all_num == 0)
         return;
 
     auto& selection = ig_menu_wrk.csr[1];
     const int count = menu_glist.all_num;
+    auto scroll_top = static_cast<u_char>(menu_glist.lst_top);
+    const bool scroll_bar = MenuScrollbarMouse(ghost_scroll_drag, mouse, scroll_top,
+        count, 10, 304, PHT_SCRBAR_PICK_U, PHT_SCR_TRIANGLE_U, PHT_SCR_TRIANGLE_D, 0, 15, 17, 167);
+    if (!scroll_bar && !MikuPan_LegacyMouseHit(59, 105, 254, 300))
+        return;
     int next = selection;
-    if (mouse.wheel_y)
+    if (scroll_bar || mouse.wheel_y)
     {
-        menu_glist.lst_top = std::clamp<int>(menu_glist.lst_top - mouse.wheel_y,
-                                            0, std::max(0, count - 10));
+        if (scroll_bar)
+            menu_glist.lst_top = scroll_top;
+        else
+            menu_glist.lst_top = std::clamp<int>(menu_glist.lst_top - mouse.wheel_y,
+                                                0, std::max(0, count - 10));
         next = std::clamp<int>(next, menu_glist.lst_top,
                                std::min<int>(count - 1, menu_glist.lst_top + 9));
     }

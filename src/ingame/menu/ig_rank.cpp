@@ -14,6 +14,7 @@
 #include "main/glob.h"
 #include "os/eeiop/eese.h"
 
+#include <algorithm>
 #include <string.h>
 
 static void IngameMenuRankData(u_char dsp);
@@ -38,6 +39,8 @@ SAVE_RANK save_rank = {0};
 
 static MENU_RANK menu_rank;
 static FLSH_CORE flsh;
+static MenuScrollbarDrag ranking_scroll_drag;
+static int ranking_mouse_row = -1;
 
 void NewgameMenuRankInit()
 {
@@ -56,6 +59,8 @@ void LoadgameMenuRankInit()
 void StartRankModeInit()
 {
     ig_menu_wrk.csr[1] = 0;
+    ranking_scroll_drag = {};
+    ranking_mouse_row = -1;
 
     menu_rank.csr_bak = 0xff;
     menu_rank.mode = 0;
@@ -66,8 +71,72 @@ void StartRankModeInit()
     InitPhotoExpand();
 }
 
+static void RankingMouseInput()
+{
+    MikuPan_LegacyMouseState mouse;
+    if (yw2d.pad_lock || !MikuPan_LegacyMouseGetState(&mouse))
+    {
+        ranking_mouse_row = -1;
+        return;
+    }
+    if (mouse.right_pressed)
+    {
+        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
+        return;
+    }
+    if (save_rank.pic_num == 0)
+        return;
+
+    auto& first = ig_menu_wrk.csr[1];
+    if (menu_rank.mode != 0)
+    {
+        ranking_mouse_row = -1;
+        if (save_rank.pic_num > 1)
+        {
+            if (mouse.wheel_y > 0 || (mouse.left_pressed && MenuSpriteMouseHit(TRIANGLE_LFT, 1, 16)))
+                MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_DPAD_LEFT);
+            else if (mouse.wheel_y < 0 || (mouse.left_pressed && MenuSpriteMouseHit(PSE_END, -3, 16)))
+                MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_DPAD_RIGHT);
+        }
+        return;
+    }
+
+    if (MenuScrollbarMouse(ranking_scroll_drag, mouse, first, save_rank.pic_num + 4, 5,
+                           304, 366, PHT_SCR_TRIANGLE_U, PHT_SCR_TRIANGLE_D, 0, 15, 17, 167))
+    {
+        ranking_mouse_row = -1;
+        return;
+    }
+    if (mouse.wheel_y && MikuPan_LegacyMouseHit(38, 84, 549, 350))
+    {
+        first = std::clamp<int>(first - mouse.wheel_y, 0, save_rank.pic_num - 1);
+        ranking_mouse_row = -1;
+        return;
+    }
+    if (mouse.moved || mouse.left_pressed)
+    {
+        ranking_mouse_row = -1;
+        const MenuMouseArea rows[] = {{39, 86, 539, 185}, {39, 278, 539, 48},
+                                     {39, 331, 539, 48}, {39, 384, 539, 48}};
+        for (int i = 0; i < 4 && first + i < save_rank.pic_num; ++i)
+        {
+            if (!rows[i].Hit())
+                continue;
+            ranking_mouse_row = i;
+            if (mouse.left_pressed)
+            {
+                first += i;
+                ranking_mouse_row = -1;
+                MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
+            }
+            break;
+        }
+    }
+}
+
 void IngameMenuRank()
 {
+    RankingMouseInput();
     IngameMenuRankDisp();
 
     if (save_rank.pic_num == 0)
@@ -425,6 +494,9 @@ static void DspTopRankLst(u_char dsp, short int pos_x, short int pos_y, u_char a
         DspRankersCHR(3, ig_menu_wrk.csr[1] + 3, alpha);
         DspRankersCHR(2, ig_menu_wrk.csr[1] + 2, alpha);
         DspRankersCHR(1, ig_menu_wrk.csr[1] + 1, alpha);
+        if (ranking_mouse_row > 0 && ranking_mouse_row < 4)
+            CmnCursol(39, 278 + (ranking_mouse_row - 1) * 53, 539, 48,
+                      64.0f, alpha, 0x23000);
 
         CmnWindow(14, 0, 0, alpha, 0x80);
 

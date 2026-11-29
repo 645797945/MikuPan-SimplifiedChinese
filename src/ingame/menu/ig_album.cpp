@@ -47,7 +47,10 @@ static u_char SealChk();
 #define BASE_ADDRESS 0x84a000
 
 static ALBM_WRK albm_wrk;
+static MenuScrollbarDrag album_scroll_drag;
 static FLSH_CORE flsh[6];
+static constexpr int jp_album_list_menu_x = 510;
+static constexpr int jp_album_list_menu_y = 64;
 
 void NewgameMenuAlbumInit()
 {
@@ -81,6 +84,7 @@ void StartAlbumModeInit()
     ig_menu_wrk.csr[2] = ig_menu_wrk.csr_bak[2] = ALBM_MODE_ALL;
     ig_menu_wrk.csr[3] = 0;
     ig_menu_wrk.csr[5] = 0xff;
+    album_scroll_drag = {};
 
     albm_wrk.dsp_pct_bak = 0xff;
 
@@ -102,7 +106,7 @@ static void AlbumMouseInput()
     auto& secondary = ig_menu_wrk.csr_bak[0];
     const auto mode = ig_menu_wrk.csr[2];
     const int count = pfile_wrk.pic_num;
-    if (mouse.right_pressed)
+    if (mouse.right_pressed && (command != 0xff || mode == ALBM_MODE_BIG || count == 0))
     {
         MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
         return;
@@ -136,8 +140,8 @@ static void AlbumMouseInput()
         }
         else if (mode == ALBM_MODE_LST)
         {
-            x = MikuPan_IsJapaneseGameData() ? 552 : 485;
-            y = MikuPan_IsJapaneseGameData() ? 64 : 54;
+            x = MikuPan_IsJapaneseGameData() ? jp_album_list_menu_x : 485;
+            y = MikuPan_IsJapaneseGameData() ? jp_album_list_menu_y : 54;
         }
         const bool submenu = secondary != 0xff;
         if (submenu && !(mode == ALBM_MODE_LST && MikuPan_IsJapaneseGameData()))
@@ -165,6 +169,29 @@ static void AlbumMouseInput()
         return;
     }
 
+    const int x = yw2d.io_x[4];
+    const int y = yw2d.io_y[4];
+    if (mode == ALBM_MODE_LST && MenuScrollbarMouse(album_scroll_drag, mouse,
+            top, count, 6, 149, PHT_SCRBAR_PICK_U, PHT_SCR_TRIANGLE_U,
+            PHT_SCR_TRIANGLE_D, x, y, y, y))
+    {
+        photo = std::clamp<int>(photo, top, std::min(count - 1, top + 5));
+        return;
+    }
+
+    if (mode == ALBM_MODE_BIG && mouse.left_pressed)
+    {
+        if (MenuSpriteMouseHit(PHT_ZOOM_TRIANGLE_LFT, x, y))
+        {
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_DPAD_LEFT);
+            return;
+        }
+        if (MenuSpriteMouseHit(PHT_ZOOM_TRIANGLE_RGT, x, y))
+        {
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_DPAD_RIGHT);
+            return;
+        }
+    }
     int next = photo;
     if (mouse.wheel_y)
     {
@@ -172,8 +199,9 @@ static void AlbumMouseInput()
         if (mode == ALBM_MODE_LST)
             top = std::clamp<int>(top, std::max(0, next - 5), next);
     }
-    else if (mouse.moved || mouse.left_pressed)
+    else if (mouse.moved || mouse.left_pressed || mouse.right_pressed)
     {
+        bool hit_photo = false;
         for (int i = 0; i < count; ++i)
         {
             const int grid_x = 35 + i % 8 * 72 + yw2d.io_x[5];
@@ -186,11 +214,16 @@ static void AlbumMouseInput()
                                              yw2d.io_y[4] + 93 + 24 * row, 572, 24);
             if (!hit)
                 continue;
+            hit_photo = true;
             next = i;
-            if (mouse.left_pressed)
+            if (mouse.right_pressed)
+                MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_SQUARE);
+            else if (mouse.left_pressed)
                 MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
             break;
         }
+        if (!hit_photo && mouse.right_pressed)
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
     }
     if (photo != next)
     {
@@ -1250,17 +1283,15 @@ static void IngameAlbumMenuDsp(u_char *csr0, u_char *csr1, u_char *pic, u_char *
         case ALBM_MODE_LST:
             if (japanese)
             {
-                constexpr short command_x = 552;
-                constexpr short command_y = 64;
                 if (*csr1 != 0xff && (*csr0 == NRM_ALBM_CMD_MODE || *csr0 == NRM_ALBM_CMD_SORT))
                 {
-                    DspSideMenu(*csr0, *csr1, *mode, command_x, command_y, 0x80);
+                    DspSideMenu(*csr0, *csr1, *mode, jp_album_list_menu_x, jp_album_list_menu_y, 0x80);
                 }
                 else
                 {
                     albm_wrk.smenu_tmr = 0;
                     albm_wrk.menu_csr_bak = 0xff;
-                    DspMainMenu(*csr0, *csr1, *mode, command_x, command_y, 0x80);
+                    DspMainMenu(*csr0, *csr1, *mode, jp_album_list_menu_x, jp_album_list_menu_y, 0x80);
                 }
                 return;
             }

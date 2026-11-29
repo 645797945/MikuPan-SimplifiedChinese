@@ -29,10 +29,53 @@
     border-radius: 5dp 5dp 2dp 2dp;
 }
 
+.input-stick
+{
+    border-radius: 9dp;
+    border-bottom: 3dp #a78e67;
+}
+
+.input-trigger
+{
+    border-radius: 5dp 5dp 8dp 8dp;
+    border-top: 2dp #a78e67;
+}
+
+.input-direction
+{
+    border-radius: 1dp;
+    border-bottom: 2dp #a78e67;
+}
+
 .input-mouse
 {
     border-radius: 6dp 6dp 4dp 4dp;
     border-color: #aeaeac;
+}
+
+scrollbarvertical sliderarrowdec,
+scrollbarvertical sliderarrowinc
+{
+    background-color: #302519;
+    cursor: pointer;
+}
+
+scrollbarvertical sliderarrowdec
+{
+    decorator: image(images/scroll_up.png);
+}
+
+scrollbarvertical sliderarrowinc
+{
+    decorator: image(images/scroll_down.png);
+}
+
+scrollbarvertical sliderarrowdec:hover,
+scrollbarvertical sliderarrowinc:hover,
+scrollbarvertical sliderarrowdec:active,
+scrollbarvertical sliderarrowinc:active
+{
+    background-color: #806442;
 }
 
 body.font-wenkai,

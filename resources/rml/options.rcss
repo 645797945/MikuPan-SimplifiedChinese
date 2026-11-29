@@ -747,7 +747,7 @@ body.panel-open #film
 
 scrollbarvertical
 {
-    width: 3dp;
+    width: 12dp;
     margin-left: 4dp;
 }
 
@@ -760,6 +760,7 @@ scrollbarvertical sliderbar
 {
     min-height: 16dp;
     background-color: #5b4b33;
+    cursor: pointer;
 }
 
 scrollbarvertical sliderbar:hover,
@@ -771,8 +772,8 @@ scrollbarvertical sliderbar:active
 scrollbarvertical sliderarrowdec,
 scrollbarvertical sliderarrowinc
 {
-    width: 0;
-    height: 0;
+    width: 12dp;
+    height: 12dp;
 }
 
 @keyframes fade-in

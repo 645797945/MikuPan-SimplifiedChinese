@@ -17,6 +17,7 @@ struct MikuPan_RmlNavigationHints
 std::string MikuPan_RmlKeyGlyph(const char* label);
 std::string MikuPan_RmlMouseGlyph(const char* label);
 std::string MikuPan_RmlGamepadGlyph(SDL_GamepadButton button);
+std::string MikuPan_RmlGamepadAxisGlyph(SDL_GamepadAxis axis);
 MikuPan_RmlNavigationHints MikuPan_RmlUiNavigationHints();
 
 extern "C" {

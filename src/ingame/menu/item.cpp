@@ -93,6 +93,7 @@ static YWDBG ywdbg;
 static FLSH_CORE dbg_flsh;
 
 static ITM_EFF_WRK iew;
+static MenuScrollbarDrag item_scroll_drag;
 
 static constexpr int item_choice_spacing = 132;
 static constexpr int item_choice_y = 382;
@@ -176,6 +177,7 @@ void LoadgameMenuItemInit()
 
 void StartItemModeInit()
 {
+    item_scroll_drag = {};
     ig_menu_wrk.csr[2] = 0, ig_menu_wrk.csr[1] = 0;
     iew.itm_lst_strt = 0;
     iew.itm_can_dsp = 0xFF;
@@ -224,6 +226,23 @@ static void MikuPan_ItemListMouseInput(void)
     MikuPan_LegacyMouseState mouse;
     if (!MikuPan_LegacyMouseGetState(&mouse))
     {
+        return;
+    }
+
+    if (mouse.right_pressed)
+    {
+        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
+        return;
+    }
+
+    auto& top = iew.itm_lst_strt;
+    auto& selected = ig_menu_wrk.csr[1];
+    const int count = ig_menu_wrk.item_num;
+    if (MenuScrollbarMouse(item_scroll_drag, mouse, top, count, 6, 214,
+                           ITM_SCRBAR_PICK_U, ITM_SCR_TRIANGLE_U, ITM_SCR_TRIANGLE_D,
+                           0, 0, 0, 0))
+    {
+        selected = std::clamp<int>(selected, top, std::min<int>(top + 5, count - 1));
         return;
     }
 
@@ -281,10 +300,6 @@ static void MikuPan_ItemListMouseInput(void)
     if (mouse.wheel_y != 0)
     {
         SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 1);
-    }
-    if (mouse.right_pressed)
-    {
-        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
     }
 }
 
@@ -1168,7 +1183,7 @@ static void ItemList(short int pos_x, short int pos_y, short int alpha)
     PutSpriteYW(ITM_SCRBAR_BASE_M, ITM_SCRBAR_BASE_M, pos_x, mdl_bar + pos_y, 0.0f, 0x808080, alpha, 1.0f, 19.8f, 0x0, 0xff, 1, 0, 0);
     PutSpriteYW(ITM_SCRBAR_BASE_D, ITM_SCRBAR_BASE_D, pos_x, dwn_bar + pos_y, 0.0f, 0x808080, alpha, 1.0f,  1.0f, 0x0, 0xff, 1, 0, 0);
 
-    SideBar(ig_menu_wrk.item_num, 6, 214, iew.itm_lst_strt, 284, alpha, 0, 0);
+    SideBar(ig_menu_wrk.item_num, 6, 214, iew.itm_lst_strt, ITM_SCRBAR_PICK_U, alpha, 0, 0);
 
     ItmTrFlsh(pos_x, pos_y, alpha);
 

@@ -2022,20 +2022,44 @@ std::string MikuPan_RmlGamepadGlyph(SDL_GamepadButton button)
         case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE: label = "&#9651;"; break;
         default: break;
     }
-    return InputGlyphRml(prompt.shape == MIKUPAN_PROMPT_FACE ? "input-face" : "input-shoulder",
-                         label);
+    switch (prompt.shape)
+    {
+        case MIKUPAN_PROMPT_FACE: return InputGlyphRml("input-face", label);
+        case MIKUPAN_PROMPT_STICK: return InputGlyphRml("input-stick", label);
+        case MIKUPAN_PROMPT_TRIGGER: return InputGlyphRml("input-trigger", label);
+        case MIKUPAN_PROMPT_DIRECTION:
+        {
+            const char* arrow = "";
+            switch (button)
+            {
+                case SDL_GAMEPAD_BUTTON_DPAD_UP: arrow = "&#9650;"; break;
+                case SDL_GAMEPAD_BUTTON_DPAD_DOWN: arrow = "&#9660;"; break;
+                case SDL_GAMEPAD_BUTTON_DPAD_LEFT: arrow = "&#9664;"; break;
+                case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: arrow = "&#9654;"; break;
+                default: break;
+            }
+            return InputGlyphRml("input-direction", arrow);
+        }
+        default: return InputGlyphRml("input-shoulder", label);
+    }
+}
+
+std::string MikuPan_RmlGamepadAxisGlyph(SDL_GamepadAxis axis)
+{
+    const auto prompt = MikuPan_GetGamepadAxisPrompt(axis);
+    return InputGlyphRml(prompt.shape == MIKUPAN_PROMPT_TRIGGER
+                         ? "input-trigger" : "input-stick", prompt.text);
 }
 
 MikuPan_RmlNavigationHints MikuPan_RmlUiNavigationHints()
 {
-    if (MikuPan_MousePromptsActive())
-        return {MikuPan_RmlMouseGlyph(MikuPan_Translate("Wheel")), MikuPan_RmlMouseGlyph("LMB"),
-                MikuPan_RmlMouseGlyph("RMB")};
     if (!MikuPan_GamepadPromptsActive())
         return {MikuPan_RmlKeyGlyph("&#8593;") + MikuPan_RmlKeyGlyph("&#8595;"),
                 MikuPan_RmlKeyGlyph("Enter"), MikuPan_RmlKeyGlyph("Esc")};
 
-    return {InputGlyphRml("input-shoulder", "D-Pad"), MikuPan_RmlGamepadGlyph(SDL_GAMEPAD_BUTTON_SOUTH),
+    return {MikuPan_RmlGamepadGlyph(SDL_GAMEPAD_BUTTON_DPAD_UP)
+                + MikuPan_RmlGamepadGlyph(SDL_GAMEPAD_BUTTON_DPAD_DOWN),
+            MikuPan_RmlGamepadGlyph(SDL_GAMEPAD_BUTTON_SOUTH),
             MikuPan_RmlGamepadGlyph(SDL_GAMEPAD_BUTTON_EAST)};
 }
 

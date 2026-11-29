@@ -4,6 +4,7 @@
 #include "sound_test.h"
 #include "mikupan/mikupan_memory.h"
 #include "mikupan/mikupan_rng.h"
+#include "mikupan/io/mikupan_controller.h"
 #include "graphics/graph2d/tim2.h"
 #include "graphics/graph3d/sglib.h"
 #include "ingame/info/inf_disp.h"
@@ -130,6 +131,34 @@ void SoundTestForModeSlectInit()
     playback_part2 = 0;
 }
 
+static void SoundTestMouseInput()
+{
+    MikuPan_LegacyMouseState mouse;
+    if (!MikuPan_LegacyMouseGetState(&mouse))
+        return;
+    if (mouse.right_pressed)
+    {
+        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
+        return;
+    }
+    if (!mouse.moved && !mouse.left_pressed)
+        return;
+    for (int i = 0; i < 6; ++i)
+    {
+        const auto& button = msel_sprt[75 + i];
+        if (!MikuPan_LegacyMouseHit(button.x, button.y, button.w, button.h))
+            continue;
+        if (stf.csr[0] != i)
+        {
+            stf.csr[0] = i;
+            SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 0);
+        }
+        if (mouse.left_pressed)
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
+        break;
+    }
+}
+
 char SoundTestForModeSlect()
 {
     char set_flg;
@@ -145,6 +174,7 @@ char SoundTestForModeSlect()
     stf.run[4] = 0;
     stf.run[5] = 0;
 
+    SoundTestMouseInput();
     if (TRIANGLE_PRESSED() == 1)
     {
         rtrn = 1;

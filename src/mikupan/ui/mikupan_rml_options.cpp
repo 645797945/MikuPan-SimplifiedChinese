@@ -190,6 +190,7 @@ struct Row
 
     /* Binding: what it is bound to, and how to bind or clear it. */
     Text binding_text;
+    Text binding_glyph;
     std::function<bool()> bound;
     std::function<void()> capture;
     std::function<void()> clear;
@@ -1237,7 +1238,7 @@ Page DisplayPage(void)
     {
         Row mode = Choice(
             "Display Mode", Fixed("Windowed or borderless fullscreen."),
-            {"Windowed", "Fullscreen"}, [] { return WindowModeIndex(); },
+            {"Windowed", "Borderless Fullscreen"}, [] { return WindowModeIndex(); },
             [](int index) {
                 MikuPan_SetWindowMode(index == 0 ? MIKUPAN_WINDOW_WINDOWED
                                                  : MIKUPAN_WINDOW_BORDERLESS);
@@ -1248,7 +1249,7 @@ Page DisplayPage(void)
     rows.push_back(When(
         DisplayChoice(
             "Windowed Resolution",
-            Fixed("Window size used in Windowed mode. Fullscreen uses borderless desktop size."),
+            Fixed("Window size used in Windowed mode. Borderless fullscreen uses the desktop size."),
             [] { return MikuPan_GetWindowSizeOptionCount(); },
             [](int index) { return MikuPan_GetWindowSizeOptionLabel(index); },
             [] { return MikuPan_GetSelectedWindowSizeOption(); },
@@ -1869,6 +1870,12 @@ Page KeyboardPage(void)
                 mikupan_special_action_map[i].code = 0;
             }));
         rows.back().help = Fixed("Select it, then press a key, mouse button or the scroll wheel.");
+        rows.back().binding_glyph = [i] {
+            const auto binding = mikupan_special_action_map[i];
+            const std::string label = Escape(MikuPan_InputBindingLabel(binding));
+            return binding.kind == MIKUPAN_INPUT_BIND_KEYBOARD
+                ? MikuPan_RmlKeyGlyph(label.c_str()) : MikuPan_RmlMouseGlyph(label.c_str());
+        };
     }
 
     rows.push_back(Heading("Keyboard Buttons"));
@@ -1923,6 +1930,12 @@ Page ControllerPage(void)
                 mikupan_controller_map[i].kind = MIKUPAN_CONTROLLER_BIND_NONE;
                 mikupan_controller_map[i].code = 0;
             }));
+        rows.back().binding_glyph = [i] {
+            const auto binding = mikupan_controller_map[i];
+            if (binding.kind == MIKUPAN_CONTROLLER_BIND_AXIS)
+                return MikuPan_RmlGamepadAxisGlyph(static_cast<SDL_GamepadAxis>(binding.code));
+            return MikuPan_RmlGamepadGlyph(static_cast<SDL_GamepadButton>(binding.code));
+        };
     }
 
     rows.push_back(Heading("Sticks"));
@@ -2425,10 +2438,12 @@ void RefreshRow(Row& row)
     }
     row.shown_flag = flag;
 
-    const std::string text = ValueText(row);
+    std::string text = Escape(ValueText(row));
+    if (row.kind == RowKind::Binding && row.bound())
+        text = row.binding_glyph ? row.binding_glyph() : MikuPan_RmlKeyGlyph(text.c_str());
     if (row.value != nullptr && text != row.shown_value)
     {
-        row.value->SetInnerRML(Escape(text));
+        row.value->SetInnerRML(text);
         row.shown_value = text;
     }
     if (row.fill != nullptr)
@@ -3003,10 +3018,6 @@ std::string PromptsRml(const std::vector<Prompt>& prompts)
             glyph = MikuPan_RmlGamepadGlyph(prompt.pad);
             if (prompt.pad_pair != SDL_GAMEPAD_BUTTON_INVALID)
                 glyph += MikuPan_RmlGamepadGlyph(prompt.pad_pair);
-        }
-        else if (MikuPan_MousePromptsActive())
-        {
-            glyph = MikuPan_RmlMouseGlyph("LMB");
         }
         else if (prompt.pad_pair != SDL_GAMEPAD_BUTTON_INVALID)
         {

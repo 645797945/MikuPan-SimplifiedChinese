@@ -264,6 +264,9 @@ void IngameMenuMain()
 
 static void MikuPan_IngameMenuBackMouseInput()
 {
+    if (ig_menu_wrk.mode == IGMENU_MODE_ALBM)
+        return;
+
     MikuPan_LegacyMouseState mouse;
     if (!MikuPan_LegacyMouseGetState(&mouse))
     {

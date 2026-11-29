@@ -412,14 +412,14 @@ msgstr "高级"
 msgid "Windowed"
 msgstr "窗口模式"
 
-msgid "Fullscreen"
-msgstr "全屏"
+msgid "Borderless Fullscreen"
+msgstr "无边框全屏"
 
 msgid "Pixel (Modern)"
-msgstr "像素光照（现代）"
+msgstr "逐像素光照（现代）"
 
 msgid "Vertex (PS2)"
-msgstr "顶点光照（PS2）"
+msgstr "逐顶点光照（PS2）"
 
 msgid "Black"
 msgstr "黑色"
@@ -709,8 +709,8 @@ msgstr "在窗口和无边框全屏之间切换。"
 msgid "Windowed Resolution"
 msgstr "窗口分辨率"
 
-msgid "Window size used in Windowed mode. Fullscreen uses borderless desktop size."
-msgstr "仅窗口模式使用此大小。全屏使用桌面分辨率。"
+msgid "Window size used in Windowed mode. Borderless fullscreen uses the desktop size."
+msgstr "设置窗口模式下的尺寸。无边框全屏使用桌面分辨率。"
 
 msgid "Open a scene preview with all image controls in one place."
 msgstr "在场景预览中调整画面设置。"
@@ -728,7 +728,7 @@ msgid "Render Resolution"
 msgstr "渲染分辨率"
 
 msgid "Match the window, scale from it, or use exact PS2 multiples."
-msgstr "匹配窗口、按比例缩放或使用 PS2 分辨率的整数倍。"
+msgstr "可匹配窗口、按窗口比例缩放，或使用 PS2 原版行数的整数倍。实际宽度随画面比例调整。"
 
 msgid "GPU Backend"
 msgstr "GPU 后端"
@@ -755,7 +755,7 @@ msgid "Dither Filtering"
 msgstr "抖动纹理过滤"
 
 msgid "Native keeps the PS2 dither texture crisp. Soft smooths it for modern displays."
-msgstr "原生模式保留 PS2 抖动纹理。平滑模式减弱其颗粒感。"
+msgstr "「原版」保留 PS2 抖动纹理的颗粒感。「柔和」减弱颗粒感。"
 
 msgid "Finder Surround"
 msgstr "取景框外区域"
@@ -2900,7 +2900,7 @@ msgid "%d%% of Window"
 msgstr "窗口的 %d%%"
 
 msgid "PS2 Native (%d x %d)"
-msgstr "PS2 原始分辨率（%d × %d）"
+msgstr "PS2 原版行数（%d × %d）"
 
 msgid " [Desktop]"
 msgstr "［桌面］"

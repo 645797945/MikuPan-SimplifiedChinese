@@ -1019,7 +1019,7 @@ void MikuPan_UiSettingsRender(void)
         if (igBeginMenu(MikuPan_Translate("Display"), 1))
         {
             const char* window_modes[] = {
-                MikuPan_Translate("Windowed"), MikuPan_Translate("Fullscreen"),
+                MikuPan_Translate("Windowed"), MikuPan_Translate("Borderless Fullscreen"),
             };
             int display_mode =
                 window_mode == MIKUPAN_WINDOW_BORDERLESS ? 1 : 0;

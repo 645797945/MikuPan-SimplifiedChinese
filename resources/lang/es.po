@@ -381,8 +381,8 @@ msgstr "AVANZADO"
 msgid "Windowed"
 msgstr "Ventana"
 
-msgid "Fullscreen"
-msgstr "Pantalla completa"
+msgid "Borderless Fullscreen"
+msgstr "Pantalla completa sin bordes"
 
 msgid "Pixel (Modern)"
 msgstr "Pixel (Moderno)"
@@ -678,8 +678,8 @@ msgstr "Ventana o pantalla completa sin bordes."
 msgid "Windowed Resolution"
 msgstr "Resolución en ventana"
 
-msgid "Window size used in Windowed mode. Fullscreen uses borderless desktop size."
-msgstr "Tamaño de ventana usado en modo Ventana. Pantalla completa usa el tamaño del escritorio sin bordes."
+msgid "Window size used in Windowed mode. Borderless fullscreen uses the desktop size."
+msgstr "Tamaño de ventana en modo Ventana. La pantalla completa sin bordes usa el tamaño del escritorio."
 
 msgid "Open a scene preview with all image controls in one place."
 msgstr "Abre una vista previa de escena con todos los controles de imagen en un solo lugar."

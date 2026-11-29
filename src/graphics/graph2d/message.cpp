@@ -2600,6 +2600,17 @@ static void DrawButtonPromptText(u_int pri, float x, float y, u_char alp,
     constexpr int glyph_height = 14;
     constexpr int advance = 8;
     const char* text = prompt.text;
+    if (prompt.shape == MIKUPAN_PROMPT_DIRECTION)
+    {
+        if (strcmp(text, "Up") == 0)
+            text = "^";
+        else if (strcmp(text, "Down") == 0)
+            text = "v";
+        else if (strcmp(text, "Left") == 0)
+            text = "<";
+        else if (strcmp(text, "Right") == 0)
+            text = ">";
+    }
     const auto length = strlen(text);
     const float width = advance * static_cast<float>(length) + (glyph_width - advance);
     const int left = static_cast<int>(x) + 1;
@@ -2608,7 +2619,14 @@ static void DrawButtonPromptText(u_int pri, float x, float y, u_char alp,
     const int face_width = round ? 20 : 22;
     const float scale = std::min(1.05f, (face_width - 4) / width);
 
-    if (round)
+    if (prompt.shape == MIKUPAN_PROMPT_STICK)
+    {
+        DrawPromptRectangle(pri + 1, left + 3, top + 1, 16, 12, 0xb8, alp);
+        DrawPromptRectangle(pri + 1, left + 4, top + 2, 14, 10, 0x26, alp);
+        DrawPromptRectangle(pri + 1, left + 9, top + 13, 4, 3, 0xb8, alp);
+        DrawPromptRectangle(pri + 1, left + 6, top + 16, 10, 2, 0xb8, alp);
+    }
+    else if (round)
     {
         DrawPromptRectangle(pri + 1, left + 5, top, 12, 18, 0xb8, alp);
         DrawPromptRectangle(pri + 1, left + 2, top + 3, 18, 12, 0xb8, alp);
@@ -2696,6 +2714,17 @@ static void DrawLegacyButton(u_int pri, int type, float x, float y, u_char alp, 
 void DrawBoundButton(u_int pri, int logical, float x, float y, u_char alp)
 {
     DrawButtonPrompt(pri, logical, x, y, alp, false);
+}
+
+void DrawBoundDirections(u_int pri, float x, float y, u_char alp)
+{
+    constexpr int directions[] = {MIKUPAN_CONTROLLER_DPAD_LEFT, MIKUPAN_CONTROLLER_DPAD_UP,
+                                  MIKUPAN_CONTROLLER_DPAD_DOWN, MIKUPAN_CONTROLLER_DPAD_RIGHT};
+    for (const int direction : directions)
+    {
+        DrawBoundButton(pri, direction, x, y, alp);
+        x += 24.0f;
+    }
 }
 
 void DrawButtonTex(u_int pri, int type, float x, float y, u_char alp)

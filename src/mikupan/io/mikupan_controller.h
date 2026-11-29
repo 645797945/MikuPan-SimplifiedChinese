@@ -147,8 +147,8 @@ typedef struct
 } MikuPan_ButtonPrompt;
 MikuPan_ButtonPrompt MikuPan_GetButtonPrompt(int logical_button);
 MikuPan_ButtonPrompt MikuPan_GetGamepadButtonPrompt(SDL_GamepadButton button);
+MikuPan_ButtonPrompt MikuPan_GetGamepadAxisPrompt(SDL_GamepadAxis axis);
 int MikuPan_GamepadPromptsActive(void);
-int MikuPan_MousePromptsActive(void);
 const char *MikuPan_ControllerStickAxisLabel(int sdl_axis);
 const char *MikuPan_InputBindingLabel(MikuPan_InputBinding binding);
 const char *MikuPan_SpecialActionLabel(int action);
