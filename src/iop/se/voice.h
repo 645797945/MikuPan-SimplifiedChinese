@@ -75,6 +75,8 @@ void Key_On(int vNo);
 void Key_Off(int vNo);
 void VoiceRun();
 int VoiceGetActiveSoundEffects(int* samples, int capacity);
+void VoiceSetAdpcmCaptionSource(int file, int start_count);
+int64_t VoiceGetAdpcmCaptionTime(int file);
 void VoiceSetKeySwitch(int core, u_int value, int key_on);
 void VoiceLock(void);
 void VoiceUnlock(void);

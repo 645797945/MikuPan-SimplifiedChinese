@@ -668,6 +668,26 @@ int64_t GetSpecialEventMessageAddr(short int msg_no)
     return MikuPan_GetHostAddress(BASE_ADDRESS + addr);
 }
 
+static int64_t GetEventUiMessage(int message)
+{
+    if (MikuPan_IsJapaneseGameData())
+    {
+        // The SLPS-25074 SPEV_MSG enum omits these entries from the common enum.
+        if (message == SPEV00_MSG13)
+            message = SPEV00_MSG11;
+        else if ((message >= SPEV21_MSG20 && message < SPEV34_MSG00)
+                 || (message > SPEV34_MSG05 && message < SPEV39_MSG00))
+            return GetIngameMSGAddr(IGMSG_SPEV_MSG, -1);
+        else if (message >= SPEV39_MSG00)
+            message = 85 + message - SPEV39_MSG00;
+        else if (message >= SPEV34_MSG00)
+            message = 79 + message - SPEV34_MSG00;
+        else if (message >= SPEV01_MSG00)
+            --message;
+    }
+    return GetIngameMSGAddr(IGMSG_SPEV_MSG, message);
+}
+
 void SimpleDispSprt(SPRT_SDAT *ssd, int64_t addr, int sp_no, SPRT_SROT *srot, SPRT_SSCL *sscl, u_char alp_rate)
 {
     DISP_SPRT ds;
@@ -2174,21 +2194,21 @@ void StarPuzzleDisp()
 
         if (star_pzl_wrk.menu_mode == STAR_PZL_MENU_SLCT)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV02_MSG00);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV02_MSG00);
             spev_str.pos_x = 231;
             spev_str.pos_y = 157;
 
             CopyStrDToStr(&ds, &spev_str);
             SetMessageV2(&ds);
 
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV02_MSG01);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV02_MSG01);
             spev_str.pos_x = 219;
             spev_str.pos_y = 191;
 
             CopyStrDToStr(&ds, &spev_str);
             SetMessageV2(&ds);
 
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV02_MSG02);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV02_MSG02);
             spev_str.pos_x = 243;
             spev_str.pos_y = 225;
 
@@ -2213,21 +2233,21 @@ void StarPuzzleDisp()
         }
         else if (star_pzl_wrk.menu_mode == STAR_PZL_MENU_RESET)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV02_MSG03);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV02_MSG03);
             spev_str.pos_x = 171;
             spev_str.pos_y = 166;
 
             CopyStrDToStr(&ds, &spev_str);
             SetMessageV2(&ds);
 
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV02_MSG05);
+            spev_str.str = (u_char *)GetEventUiMessage(MikuPan_IsJapaneseGameData() ? SPEV_MSG_YES : SPEV02_MSG05);
             spev_str.pos_x = 219;
             spev_str.pos_y = 215;
 
             CopyStrDToStr(&ds, &spev_str);
             SetMessageV2(&ds);
 
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV02_MSG06);
+            spev_str.str = (u_char *)GetEventUiMessage(MikuPan_IsJapaneseGameData() ? SPEV_MSG_NO : SPEV02_MSG06);
             spev_str.pos_x = 351;
             spev_str.pos_y = 215;
 
@@ -2252,21 +2272,21 @@ void StarPuzzleDisp()
         }
         else if (star_pzl_wrk.menu_mode == STAR_PZL_MENU_EXIT)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV02_MSG04);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV02_MSG04);
             spev_str.pos_x = 207;
             spev_str.pos_y = 166;
 
             CopyStrDToStr(&ds, &spev_str);
             SetMessageV2(&ds);
 
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV02_MSG05);
+            spev_str.str = (u_char *)GetEventUiMessage(MikuPan_IsJapaneseGameData() ? SPEV_MSG_YES : SPEV02_MSG05);
             spev_str.pos_x = 219;
             spev_str.pos_y = 215;
 
             CopyStrDToStr(&ds, &spev_str);
             SetMessageV2(&ds);
 
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV02_MSG06);
+            spev_str.str = (u_char *)GetEventUiMessage(MikuPan_IsJapaneseGameData() ? SPEV_MSG_NO : SPEV02_MSG06);
             spev_str.pos_x = 351;
             spev_str.pos_y = 215;
 
@@ -2298,14 +2318,30 @@ void StarPuzzleDisp()
 
         DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, 0x7f);
 
+        if (MikuPan_IsJapaneseGameData() && MikuPanFonts::UsesChineseGlyphGrid())
+        {
+            // The translated disc's shared success suffix is incomplete.
+            // Reuse the intact mechanism sentence from the door description.
+            static u_char mechanism_activated[] = {
+                0x61, 0x5e, 0x54, 0x94, 0xf0, 0x24, 0xf1, 0x52,
+                0xf0, 0x32, 0x55, 0x53, 0xff,
+            };
+            spev_str.str = mechanism_activated;
+            spev_str.pos_x = 50;
+            spev_str.pos_y = 350;
+            CopyStrDToStr(&ds, &spev_str);
+            SetMessageV2(&ds);
+            return;
+        }
+
 #ifdef BUILD_EU_VERSION
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV02_MSG06);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV02_MSG06);
         w2 = GetStrWidth(spev_str.str);
 #endif
 
         if (star_pzl_wrk.pzl_no == 0)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV02_MSG07);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV02_MSG07);
 #ifdef BUILD_EU_VERSION
             w1 = GetStrWidth(spev_str.str);
 
@@ -2322,7 +2358,7 @@ void StarPuzzleDisp()
         }
         else if (star_pzl_wrk.pzl_no == 1)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV02_MSG08);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV02_MSG08);
 #ifdef BUILD_EU_VERSION
             w1 = GetStrWidth(spev_str.str);
 
@@ -2339,7 +2375,7 @@ void StarPuzzleDisp()
         }
         else if (star_pzl_wrk.pzl_no == 2)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV02_MSG09);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV02_MSG09);
 #ifdef BUILD_EU_VERSION
             w1 = GetStrWidth(spev_str.str);
 
@@ -2356,7 +2392,7 @@ void StarPuzzleDisp()
         }
         else if (star_pzl_wrk.pzl_no == 3)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV02_MSG10);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV02_MSG10);
 #ifdef BUILD_EU_VERSION
             w1 = GetStrWidth(spev_str.str);
 
@@ -2373,7 +2409,7 @@ void StarPuzzleDisp()
         }
         else
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV02_MSG11);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV02_MSG11);
 #ifdef BUILD_EU_VERSION
             w1 = GetStrWidth(spev_str.str);
 
@@ -2389,7 +2425,7 @@ void StarPuzzleDisp()
             SetMessageV2(&ds);
         }
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV02_MSG06);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV02_MSG06);
 #ifdef BUILD_EU_VERSION
         spev_str.pos_x =  mx + w1 + 12;
 #else
@@ -2408,7 +2444,7 @@ void StarPuzzleDisp()
 
         DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, 0x7f);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV02_MSG14);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV02_MSG14);
         spev_str.pos_x = 50;
 #ifdef BUILD_EU_VERSION
         spev_str.pos_y = 340;
@@ -2427,7 +2463,7 @@ void StarPuzzleDisp()
 
         DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, 0x7f);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV04_MSG00);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV04_MSG00);
         spev_str.pos_x = 50;
 #ifdef BUILD_EU_VERSION
         spev_str.pos_y = 340;
@@ -2439,6 +2475,9 @@ void StarPuzzleDisp()
         SetMessageV2(&ds);
         return;
     }
+
+    if (next_button_prompt.alpha != 0)
+        return;
 
     if (star_pzl_wrk.mode == STAR_PZL_MODE_BEFBAD)
     {
@@ -2695,7 +2734,7 @@ void StarPuzzleMSGDisp()
 
     if (star_pzl_wrk.mode == STAR_PZL_MODE_MSG0)
     {
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV02_MSG05);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV02_MSG05);
         spev_str.pos_x = 50;
 #ifdef BUILD_EU_VERSION
         spev_str.pos_y = 340;
@@ -2714,7 +2753,7 @@ void StarPuzzleMSGDisp()
 
     if (star_pzl_wrk.mode == STAR_PZL_MODE_MSG)
     {
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV02_MSG15);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV02_MSG15);
         spev_str.pos_x = 50;
 #ifdef BUILD_EU_VERSION
         spev_str.pos_y = 340;
@@ -2733,7 +2772,7 @@ void StarPuzzleMSGDisp()
 
     if (star_pzl_wrk.mode == STAR_PZL_MODE_MSG2)
     {
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV02_MSG12);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV02_MSG12);
         spev_str.pos_x = 50;
 #ifdef BUILD_EU_VERSION
         spev_str.pos_y = 340;
@@ -2752,7 +2791,7 @@ void StarPuzzleMSGDisp()
 
     if (star_pzl_wrk.mode == STAR_PZL_MODE_MSG3)
     {
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV02_MSG13);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV02_MSG13);
         spev_str.pos_x = 50;
 #ifdef BUILD_EU_VERSION
         spev_str.pos_y = 340;
@@ -3119,7 +3158,7 @@ int DialKeyDoorMain()
         {
             if (dkey_wrk.mode == DIAL_KEY_MODE_GEXT)
             {
-                SetMessageAddr(GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV00_MSG00));
+                SetMessageAddr(GetEventUiMessage(SPEV00_MSG00));
 
                 if (SetMessage() == 0)
                 {
@@ -3310,7 +3349,7 @@ void DialKeyDoorDisp()
     {
         if (dkey_wrk.mode == DIAL_KEY_MODE_MSG02)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV00_MSG13);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV00_MSG13);
         }
         else if (dkey_wrk.mode == DIAL_KEY_MODE_MSG03)
         {
@@ -3337,11 +3376,11 @@ void DialKeyDoorDisp()
             break;
             }
 
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, msg_index);
+            spev_str.str = (u_char *)GetEventUiMessage(msg_index);
         }
         else if (dkey_wrk.mode == DIAL_KEY_MODE_BOUT)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV00_MSG05);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV00_MSG05);
         }
 
         spev_str.pos_x = 40;
@@ -3357,7 +3396,7 @@ void DialKeyDoorDisp()
     }
     else if (dkey_wrk.mode == DIAL_KEY_MODE_MSG0)
     {
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV00_MSG11);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV00_MSG11);
         spev_str.pos_x = 40;
         spev_str.pos_y = 345;
 
@@ -3371,7 +3410,7 @@ void DialKeyDoorDisp()
     }
     else if (dkey_wrk.mode == DIAL_KEY_MODE_MSG01)
     {
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV00_MSG12);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV00_MSG12);
         spev_str.pos_x = 40;
         spev_str.pos_y = 345;
 
@@ -3526,7 +3565,7 @@ void DialKeyMSGDoorDisp(int msg_no)
 
     if (dkey_wrk.mode == DIAL_KEY_MODE_SLCT)
     {
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, msg_no);
+        spev_str.str = (u_char *)GetEventUiMessage(msg_no);
         spev_str.pos_x = 50;
         spev_str.pos_y = 350;
 
@@ -3771,10 +3810,7 @@ void GhostDoorDisp(int door_no)
         {
             message = SPEV01_MSG00;
         }
-        // In SLPS-25074, the three seal messages occupy slots 44 through 46.
-        if (MikuPan_IsJapaneseGameData())
-            --message;
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, message);
+        spev_str.str = (u_char *)GetEventUiMessage(message);
 
         spev_str.pos_x = 50;
 #ifdef BUILD_EU_VERSION
@@ -4649,7 +4685,7 @@ void SpecialEventDisp003(int no)
     {
         DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, 0x7f);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV03_MSG09);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV03_MSG09);
 #ifdef BUILD_EU_VERSION
         spev_str.pos_x = 320 - GetStrWidth(spev_str.str) / 2;
 #else
@@ -4665,7 +4701,7 @@ void SpecialEventDisp003(int no)
     {
         DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, 0x7f);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV03_MSG09);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV03_MSG09);
 #ifdef BUILD_EU_VERSION
         spev_str.pos_x = 320 - GetStrWidth(spev_str.str) / 2;
 #else
@@ -4681,7 +4717,7 @@ void SpecialEventDisp003(int no)
     {
         DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, 0x7f);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV03_MSG09);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV03_MSG09);
 #ifdef BUILD_EU_VERSION
         spev_str.pos_x = 320 - GetStrWidth(spev_str.str) / 2;
 #else
@@ -4703,7 +4739,7 @@ void SpecialEventDisp003(int no)
 
         DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, 0x7f);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV03_MSG00);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV03_MSG00);
 #ifdef BUILD_EU_VERSION
         spev_str.pos_x = 320 - GetStrWidth(spev_str.str) / 2;
 #else
@@ -4714,14 +4750,14 @@ void SpecialEventDisp003(int no)
         CopyStrDToStr(&ds, &spev_str);
         SetMessageV2(&ds);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV_MSG_NO);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV_MSG_NO);
         spev_str.pos_x = 320;
         spev_str.pos_y = 375;
 
         CopyStrDToStr(&ds, &spev_str);
         SetMessageV2(&ds);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV_MSG_YES);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV_MSG_YES);
         spev_str.pos_x = 220;
         spev_str.pos_y = 375;
 
@@ -4741,7 +4777,7 @@ void SpecialEventDisp003(int no)
     {
         DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, 0x7f);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV03_MSG02);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV03_MSG02);
         spev_str.pos_x = 170;
         spev_str.pos_y = 350;
 
@@ -4755,7 +4791,7 @@ void SpecialEventDisp003(int no)
         {
             DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, 0x7f);
 
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV03_MSG03);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV03_MSG03);
             spev_str.pos_x = 320 - GetStrWidth(spev_str.str) / 2;
             spev_str.pos_y = 350;
 
@@ -4769,7 +4805,7 @@ void SpecialEventDisp003(int no)
         {
             DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, 0x7f);
 
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV03_MSG04);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV03_MSG04);
             spev_str.pos_x = 320 - GetStrWidth(spev_str.str) / 2;
             spev_str.pos_y = 350;
 
@@ -4782,6 +4818,7 @@ void SpecialEventDisp003(int no)
     if (spev_wrk.mode == DOLL_PZL_MODE_GOOD3)
     {
         ButtonMarkNext(0, 0, 1);
+        return;
     }
 
     next_count++;
@@ -5576,94 +5613,98 @@ void SpecialEventDisp004()
         SimpleDispSprt(&spev04_sp_bd2[i], MikuPan_GetHostAddress(EVENT_ADDRESS), 9, NULL, NULL, 0x64);
     }
 
-    const bool japanese_game_data = MikuPan_IsJapaneseGameData();
-    if (!japanese_game_data)
+    if (next_button_prompt.alpha == 0
+        && spev_wrk.mode != BTZ_PZL_MODE_GOOD && spev_wrk.mode != BTZ_PZL_MODE_BAD)
     {
-        SimpleDispSprtDatCopy(&spev04_sp_cpt[0], &ssd);
+        const bool japanese_game_data = MikuPan_IsJapaneseGameData();
+        if (!japanese_game_data)
+        {
+            SimpleDispSprtDatCopy(&spev04_sp_cpt[0], &ssd);
 #ifndef BUILD_EU_VERSION
-        ssd.u += 12;
-        ssd.w -= 24;
-        ssd.x += 12;
+            ssd.u += 12;
+            ssd.w -= 24;
+            ssd.x += 12;
 #endif
-        SimpleDispSprt(&ssd, MikuPan_GetHostAddress(EVENT_ADDRESS), 10, NULL, NULL, 0x64);
-    }
+            SimpleDispSprt(&ssd, MikuPan_GetHostAddress(EVENT_ADDRESS), 10, NULL, NULL, 0x64);
+        }
 
-    SimpleDispSprtDatCopy(&spev04_sp_cap[0], &ssd);
-#ifdef BUILD_EU_VERSION
-#else
-
-    ssd.x = 470;
-    ssd.y = 343;
-
-#endif
-    DispPuzzleLabel(&ssd, 11, 100, PuzzleLabelSheet::Statue);
-
-    if (japanese_game_data)
-        DrawBoundDirectionPad(0xa000, 427, 335, 0x64, spev_wrk.mode == BTZ_PZL_MODE_SLCT);
-    if (spev_wrk.mode == BTZ_PZL_MODE_SLCT)
-    {
-#ifdef BUILD_EU_VERSION
-        SimpleDispSprtDatCopy(&spev04_sp_cap[1], &ssd);
-#else
         SimpleDispSprtDatCopy(&spev04_sp_cap[0], &ssd);
+#ifdef BUILD_EU_VERSION
+#else
 
-        ssd.v += 27;
-        ssd.w += 80;
         ssd.x = 470;
-        ssd.y = 368;
+        ssd.y = 343;
 
 #endif
         DispPuzzleLabel(&ssd, 11, 100, PuzzleLabelSheet::Statue);
-    }
-    else
-    {
-#ifdef BUILD_EU_VERSION
-        SimpleDispSprtDatCopy(&spev04_sp_cap[4], &ssd);
-#else
-        SimpleDispSprtDatCopy(&spev04_sp_cap[0], &ssd);
 
-        ssd.v += 100;
-        ssd.w += 80;
-        ssd.x = 470;
-        ssd.y = 363;
+        if (japanese_game_data)
+            DrawBoundDirectionPad(0xa000, 427, 335, 0x64, spev_wrk.mode == BTZ_PZL_MODE_SLCT);
+        if (spev_wrk.mode == BTZ_PZL_MODE_SLCT)
+        {
+#ifdef BUILD_EU_VERSION
+            SimpleDispSprtDatCopy(&spev04_sp_cap[1], &ssd);
+#else
+            SimpleDispSprtDatCopy(&spev04_sp_cap[0], &ssd);
+
+            ssd.v += 27;
+            ssd.w += 80;
+            ssd.x = 470;
+            ssd.y = 368;
 
 #endif
-        DispPuzzleLabel(&ssd, 11, 100, PuzzleLabelSheet::Statue);
-    }
-
-    if (order_no == 0)
-    {
+            DispPuzzleLabel(&ssd, 11, 100, PuzzleLabelSheet::Statue);
+        }
+        else
+        {
 #ifdef BUILD_EU_VERSION
-        SimpleDispSprtDatCopy(&spev04_sp_cap[2], &ssd);
+            SimpleDispSprtDatCopy(&spev04_sp_cap[4], &ssd);
 #else
-        SimpleDispSprtDatCopy(&spev04_sp_cap[0], &ssd);
+            SimpleDispSprtDatCopy(&spev04_sp_cap[0], &ssd);
 
-        ssd.v += 54;
-        ssd.w += 80;
-        ssd.x = 470;
-        ssd.y = 393;
+            ssd.v += 100;
+            ssd.w += 80;
+            ssd.x = 470;
+            ssd.y = 363;
 
 #endif
-        DispPuzzleLabel(&ssd, 11, 100, PuzzleLabelSheet::Statue);
-    }
-    else
-    {
-#ifdef BUILD_EU_VERSION
-        SimpleDispSprtDatCopy(&spev04_sp_cap[3], &ssd);
-#else
-        SimpleDispSprtDatCopy(&spev04_sp_cap[0], &ssd);
+            DispPuzzleLabel(&ssd, 11, 100, PuzzleLabelSheet::Statue);
+        }
 
-        ssd.v += 80;
-        ssd.w += 80;
-        ssd.x = 470;
-        ssd.y = 395;
+        if (order_no == 0)
+        {
+#ifdef BUILD_EU_VERSION
+            SimpleDispSprtDatCopy(&spev04_sp_cap[2], &ssd);
+#else
+            SimpleDispSprtDatCopy(&spev04_sp_cap[0], &ssd);
+
+            ssd.v += 54;
+            ssd.w += 80;
+            ssd.x = 470;
+            ssd.y = 393;
 
 #endif
-        DispPuzzleLabel(&ssd, 11, 100, PuzzleLabelSheet::Statue);
-    }
+            DispPuzzleLabel(&ssd, 11, 100, PuzzleLabelSheet::Statue);
+        }
+        else
+        {
+#ifdef BUILD_EU_VERSION
+            SimpleDispSprtDatCopy(&spev04_sp_cap[3], &ssd);
+#else
+            SimpleDispSprtDatCopy(&spev04_sp_cap[0], &ssd);
 
-    DrawButtonTex(0xa000, 3, spev04_cbt_pos[0][0], spev04_cbt_pos[0][1], 0x64);
-    DrawButtonTex(0xa000, 1, spev04_cbt_pos[1][0], spev04_cbt_pos[1][1], 0x64);
+            ssd.v += 80;
+            ssd.w += 80;
+            ssd.x = 470;
+            ssd.y = 395;
+
+#endif
+            DispPuzzleLabel(&ssd, 11, 100, PuzzleLabelSheet::Statue);
+        }
+
+        DrawButtonTex(0xa000, 3, spev04_cbt_pos[0][0], spev04_cbt_pos[0][1], 0x64);
+        DrawButtonTex(0xa000, 1, spev04_cbt_pos[1][0], spev04_cbt_pos[1][1], 0x64);
+    }
 
     CopySqrDToSqr(&dsq, &menu_sq0);
     DispSqrD(&dsq);
@@ -5693,7 +5734,7 @@ void SpecialEventDisp004()
             msg_no = SPEV04_MSG06;
         }
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, msg_no);
+        spev_str.str = (u_char *)GetEventUiMessage(msg_no);
         spev_str.pos_x = 30;
         spev_str.pos_y = 350;
 
@@ -5723,7 +5764,7 @@ void SpecialEventDisp004()
             msg_no = SPEV04_MSG06;
         }
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, msg_no);
+        spev_str.str = (u_char *)GetEventUiMessage(msg_no);
         spev_str.pos_x = 30;
         spev_str.pos_y = 350;
 
@@ -5732,21 +5773,21 @@ void SpecialEventDisp004()
     }
     else if (spev_wrk.mode == BTZ_PZL_MODE_SLCTYES || spev_wrk.mode== BTZ_PZL_MODE_SLCTNO)
     {
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV04_MSG05);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV04_MSG05);
         spev_str.pos_x = 100;
         spev_str.pos_y = 350;
 
         CopyStrDToStr(&ds, &spev_str);
         SetMessageV2(&ds);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV_MSG_YES);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV_MSG_YES);
         spev_str.pos_x = 130;
         spev_str.pos_y = 370;
 
         CopyStrDToStr(&ds, &spev_str);
         SetMessageV2(&ds);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV_MSG_NO);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV_MSG_NO);
         spev_str.pos_x = 220;
         spev_str.pos_y = 370;
 
@@ -5755,7 +5796,7 @@ void SpecialEventDisp004()
 
         if (spev_wrk.mode == BTZ_PZL_MODE_SLCTYES)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV_MSG_CHECK);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV_MSG_CHECK);
             spev_str.pos_x = 110;
             spev_str.pos_y = 370;
 
@@ -5764,7 +5805,7 @@ void SpecialEventDisp004()
         }
         else
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV_MSG_CHECK);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV_MSG_CHECK);
             spev_str.pos_x = 200;
             spev_str.pos_y = 370;
 
@@ -5774,7 +5815,7 @@ void SpecialEventDisp004()
     }
     else if (spev_wrk.mode == BTZ_PZL_MODE_CONFLICT)
     {
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV04_MSG02);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV04_MSG02);
         spev_str.pos_x = 30;
         spev_str.pos_y = 350;
 
@@ -5783,7 +5824,7 @@ void SpecialEventDisp004()
     }
     else if (spev_wrk.mode == BTZ_PZL_MODE_BAD)
     {
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV04_MSG00);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV04_MSG00);
         spev_str.pos_x = 30;
         spev_str.pos_y = 347;
 
@@ -5792,7 +5833,7 @@ void SpecialEventDisp004()
     }
     else if (spev_wrk.mode == BTZ_PZL_MODE_GOOD)
     {
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV04_MSG01);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV04_MSG01);
         spev_str.pos_x = 30;
         spev_str.pos_y = 350;
 
@@ -6000,7 +6041,7 @@ void ButsuzoMSGDisp()
 
     DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, butsuzo_alpha[1]);
 
-    spev_str.str = (u_char*)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV39_MSG00);
+    spev_str.str = (u_char*)GetEventUiMessage(SPEV39_MSG00);
 
     spev_str.pos_x = 50;
     spev_str.pos_y = 350;
@@ -6585,7 +6626,7 @@ void SpecialEventDisp014(int no)
 
         DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, 0x7f);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV20_MSG00);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV20_MSG00);
 
         spev_str.pos_x = 50;
         spev_str.pos_y = 350;
@@ -6593,7 +6634,11 @@ void SpecialEventDisp014(int no)
         CopyStrDToStr(&ds, &spev_str);
 
         SetMessageV2(&ds);
+        return;
     }
+
+    if (next_button_prompt.alpha != 0)
+        return;
 
     DispPuzzleLabel(&spev20_sp_cpf[0], 11, 100, PuzzleLabelSheet::Candle);
     DrawPuzzleDirectionPad(spev20_sp_cdl5[0], 0x64);
@@ -6717,7 +6762,7 @@ void FaceDoorMain(int face_no)
     switch(spev_wrk.mode)
     {
     case OMN_PZL_MODE_NONE:
-        SetMessageAddr(GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG12));
+        SetMessageAddr(GetEventUiMessage(SPEV21_MSG12));
 
         if (SetMessage() == 0)
         {
@@ -7576,15 +7621,15 @@ void FaceDoorDisp(int face_no)
 
         DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, 0x7f);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes1);
+        spev_str.str = (u_char *)GetEventUiMessage(mes1);
         lng1 = GetStrWidth(spev_str.str);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes2);
+        spev_str.str = (u_char *)GetEventUiMessage(mes2);
         lng2 = GetStrWidth(spev_str.str);
 
         if (sys_wrk.language == LANG_FRENCH)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG06);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG06);
             lng0 = GetStrWidth(spev_str.str);
 
             mx = 320 - ((lng0 + 12 + lng1 + 12) + lng2) / 2;
@@ -7602,7 +7647,7 @@ void FaceDoorDisp(int face_no)
             mx = 320 - (lng1 + 12 + lng2) / 2;
         }
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes1);
+        spev_str.str = (u_char *)GetEventUiMessage(mes1);
         lng1 = GetStrWidth(spev_str.str);
 
         spev_str.pos_x = mx;
@@ -7615,7 +7660,7 @@ void FaceDoorDisp(int face_no)
 
         if (omen_no == SPEV21_MSG18)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes2);
+            spev_str.str = (u_char *)GetEventUiMessage(mes2);
             spev_str.pos_x = mx;
             spev_str.pos_y = 350;
 
@@ -7624,7 +7669,7 @@ void FaceDoorDisp(int face_no)
         }
         else if (face_no == 0)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes2);
+            spev_str.str = (u_char *)GetEventUiMessage(mes2);
             spev_str.pos_x = mx;
             spev_str.pos_y = 350;
 
@@ -7633,7 +7678,7 @@ void FaceDoorDisp(int face_no)
         }
         else if (face_no == 1)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes2);
+            spev_str.str = (u_char *)GetEventUiMessage(mes2);
             spev_str.pos_x = mx;
             spev_str.pos_y = 350;
 
@@ -7642,7 +7687,7 @@ void FaceDoorDisp(int face_no)
         }
         else if (face_no == 2)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes2);
+            spev_str.str = (u_char *)GetEventUiMessage(mes2);
             spev_str.pos_x = mx;
             spev_str.pos_y = 350;
 
@@ -7650,7 +7695,7 @@ void FaceDoorDisp(int face_no)
             SetMessageV2(&ds);
         }
         else if (face_no == 3) {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes2);
+            spev_str.str = (u_char *)GetEventUiMessage(mes2);
             spev_str.pos_x = mx;
             spev_str.pos_y = 350;
 
@@ -7660,7 +7705,7 @@ void FaceDoorDisp(int face_no)
 
         if (sys_wrk.language == LANG_SPANISH)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG06);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG06);
             spev_str.pos_x = mx + lng2;
             spev_str.pos_y = 350;
 
@@ -7672,7 +7717,7 @@ void FaceDoorDisp(int face_no)
         int lng2;
         int mx;
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG00);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG00);
         lng2 = GetStrWidth(spev_str.str);
 
         CopySqrDToSqr(&dsq, &menu_sq0);
@@ -7680,7 +7725,7 @@ void FaceDoorDisp(int face_no)
 
         DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, 0x7f);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, omen_no);
+        spev_str.str = (u_char *)GetEventUiMessage(omen_no);
         lng1 = GetStrWidth(spev_str.str);
 
         mx = (lng1 + lng2 + 12) / 2;
@@ -7693,7 +7738,7 @@ void FaceDoorDisp(int face_no)
 
         if (omen_no == SPEV21_MSG18)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG00);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG00);
             spev_str.pos_x = 320 + (lng1 + 12 - mx);
             spev_str.pos_y = 350;
 
@@ -7702,7 +7747,7 @@ void FaceDoorDisp(int face_no)
         }
         else if (face_no == 0)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG00);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG00);
             spev_str.pos_x = 320 + (lng1 + 12 - mx);
             spev_str.pos_y = 350;
 
@@ -7711,7 +7756,7 @@ void FaceDoorDisp(int face_no)
         }
         else if (face_no == 1)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG00);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG00);
             spev_str.pos_x = 320 + (lng1 + 12 - mx);
             spev_str.pos_y = 350;
 
@@ -7720,7 +7765,7 @@ void FaceDoorDisp(int face_no)
         }
         else if (face_no == 2)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG00);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG00);
             spev_str.pos_x = 320 + (lng1 + 12 - mx);
             spev_str.pos_y = 350;
 
@@ -7728,7 +7773,7 @@ void FaceDoorDisp(int face_no)
             SetMessageV2(&ds);
         }
         else if (face_no == 3) {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG00);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG00);
             spev_str.pos_x = 320 + (lng1 + 12 - mx);
             spev_str.pos_y = 350;
 
@@ -7745,21 +7790,21 @@ void FaceDoorDisp(int face_no)
 
         DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, 0x7f);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG00);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG00);
         spev_str.pos_x = 250;
         spev_str.pos_y = 340;
 
         CopyStrDToStr(&ds, &spev_str);
         SetMessageV2(&ds);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG01);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG01);
         spev_str.pos_x = 190;
         spev_str.pos_y = 365;
 
         CopyStrDToStr(&ds, &spev_str);
         SetMessageV2(&ds);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG17);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG17);
         spev_str.pos_x = 290;
         spev_str.pos_y = 390;
 
@@ -7787,21 +7832,21 @@ void FaceDoorDisp(int face_no)
 
         DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, 0x7f);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG02);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG02);
         spev_str.pos_x = 50;
         spev_str.pos_y = 350;
 
         CopyStrDToStr(&ds, &spev_str);
         SetMessageV2(&ds);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV_MSG_YES);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV_MSG_YES);
         spev_str.pos_x = 75;
         spev_str.pos_y = 373;
 
         CopyStrDToStr(&ds, &spev_str);
         SetMessageV2(&ds);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV_MSG_NO);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV_MSG_NO);
         spev_str.pos_x = 180;
         spev_str.pos_y = 373;
 
@@ -7824,7 +7869,7 @@ void FaceDoorDisp(int face_no)
 
         DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, 0x7f);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG14);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG14);
         spev_str.pos_x = 50;
         spev_str.pos_y = 350;
 
@@ -7838,14 +7883,14 @@ void FaceDoorDisp(int face_no)
 
         DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, 0x7f);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG10);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG10);
         spev_str.pos_x = 50;
         spev_str.pos_y = 350;
 
         CopyStrDToStr(&ds, &spev_str);
         SetMessageV2(&ds);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, omen_no);
+        spev_str.str = (u_char *)GetEventUiMessage(omen_no);
 #ifdef BUILD_EU_VERSION
         spev_str.pos_x = 50;
 #else
@@ -7862,7 +7907,7 @@ void FaceDoorDisp(int face_no)
 
         if (face_no == 0)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG11);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG11);
 #ifdef BUILD_EU_VERSION
             spev_str.pos_x = lng;
 #else
@@ -7875,7 +7920,7 @@ void FaceDoorDisp(int face_no)
         }
         else if (face_no == 1)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG11);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG11);
 #ifdef BUILD_EU_VERSION
             spev_str.pos_x = lng;
 #else
@@ -7888,7 +7933,7 @@ void FaceDoorDisp(int face_no)
         }
         else if (face_no == 2)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG11);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG11);
 #ifdef BUILD_EU_VERSION
             spev_str.pos_x = lng;
 #else
@@ -7901,7 +7946,7 @@ void FaceDoorDisp(int face_no)
         }
         else
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG11);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG11);
 #ifdef BUILD_EU_VERSION
             spev_str.pos_x = lng;
 #else
@@ -7920,7 +7965,7 @@ void FaceDoorDisp(int face_no)
 
         DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, 0x7f);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG03);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG03);
         spev_str.pos_x = 50;
         spev_str.pos_y = 350;
 
@@ -7934,7 +7979,7 @@ void FaceDoorDisp(int face_no)
 
         DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, 0x7f);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV02_MSG12);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV02_MSG12);
         spev_str.pos_x = 50;
         spev_str.pos_y = 350;
 
@@ -7955,7 +8000,7 @@ void FaceDoorDisp(int face_no)
 #ifdef BUILD_EU_VERSION
         if (sys_wrk.language == LANG_FRENCH)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG22);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG22);
             spev_str.pos_y = 350;
             spev_str.pos_x = mx;
 
@@ -7966,7 +8011,7 @@ void FaceDoorDisp(int face_no)
         }
 #endif
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, omen_no);
+        spev_str.str = (u_char *)GetEventUiMessage(omen_no);
 #ifdef BUILD_EU_VERSION
         spev_str.pos_x = mx;
 #else
@@ -7990,7 +8035,7 @@ void FaceDoorDisp(int face_no)
 
         if (face_no == 0)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG16);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG16);
 #ifdef BUILD_EU_VERSION
             spev_str.pos_x = mx;
 #else
@@ -8003,7 +8048,7 @@ void FaceDoorDisp(int face_no)
         }
         else if (face_no == 1)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG16);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG16);
 #ifdef BUILD_EU_VERSION
             spev_str.pos_x = mx;
 #else
@@ -8016,7 +8061,7 @@ void FaceDoorDisp(int face_no)
         }
         else if (face_no == 2)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG16);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG16);
 #ifdef BUILD_EU_VERSION
             spev_str.pos_x = mx;
 #else
@@ -8029,7 +8074,7 @@ void FaceDoorDisp(int face_no)
         }
         else
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG16);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG16);
 #ifdef BUILD_EU_VERSION
             spev_str.pos_x = mx;
 #else
@@ -8041,14 +8086,14 @@ void FaceDoorDisp(int face_no)
             SetMessageV2(&ds);
         }
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV_MSG_YES);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV_MSG_YES);
         spev_str.pos_x = 75;
         spev_str.pos_y = 373;
 
         CopyStrDToStr(&ds, &spev_str);
         SetMessageV2(&ds);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV_MSG_NO);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV_MSG_NO);
         spev_str.pos_x = 180;
         spev_str.pos_y = 373;
 
@@ -8078,7 +8123,7 @@ void FaceDoorDisp(int face_no)
 #ifdef BUILD_EU_VERSION
         if (sys_wrk.language == LANG_FRENCH)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG21);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG21);
             spev_str.pos_x = mx;
             spev_str.pos_y = 342;
 
@@ -8089,7 +8134,7 @@ void FaceDoorDisp(int face_no)
         }
 #endif
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, omen_no);
+        spev_str.str = (u_char *)GetEventUiMessage(omen_no);
 #ifdef BUILD_EU_VERSION
         spev_str.pos_x = mx;
         spev_str.pos_y = 342;
@@ -8107,7 +8152,7 @@ void FaceDoorDisp(int face_no)
 
         if (face_no == 0)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG09);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG09);
 #ifdef BUILD_EU_VERSION
             spev_str.pos_x = mx;
             spev_str.pos_y = 342;
@@ -8121,7 +8166,7 @@ void FaceDoorDisp(int face_no)
         }
         else if (face_no == 1)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG09);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG09);
 #ifdef BUILD_EU_VERSION
             spev_str.pos_x = mx;
             spev_str.pos_y = 342;
@@ -8135,7 +8180,7 @@ void FaceDoorDisp(int face_no)
         }
         else if (face_no == 2)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG09);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG09);
 #ifdef BUILD_EU_VERSION
             spev_str.pos_x = mx;
             spev_str.pos_y = 342;
@@ -8149,7 +8194,7 @@ void FaceDoorDisp(int face_no)
         }
         else
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG09);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG09);
 #ifdef BUILD_EU_VERSION
             spev_str.pos_x = mx;
             spev_str.pos_y = 342;
@@ -8162,7 +8207,7 @@ void FaceDoorDisp(int face_no)
             SetMessageV2(&ds);
         }
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG20);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG20);
         spev_str.pos_x = 50;
 #ifdef BUILD_EU_VERSION
         spev_str.pos_y = 366;
@@ -8195,7 +8240,7 @@ void FaceDoorDisp(int face_no)
             {
                 mes2 = 71;
 
-                spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG19);
+                spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG19);
                 spev_str.pos_x = mx;
                 spev_str.pos_y = 350;
 
@@ -8209,7 +8254,7 @@ void FaceDoorDisp(int face_no)
                 mes2 = 79;
             }
 
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG18);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG18);
             spev_str.pos_x = mx;
             spev_str.pos_y = 350;
 
@@ -8218,21 +8263,21 @@ void FaceDoorDisp(int face_no)
 
             mx += GetStrWidth(spev_str.str) + 12;
 
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes2);
+            spev_str.str = (u_char *)GetEventUiMessage(mes2);
             spev_str.pos_x = mx;
             spev_str.pos_y = 350;
 
             CopyStrDToStr(&ds, &spev_str);
             SetMessageV2(&ds);
 #else
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG18);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG18);
             spev_str.pos_x = 50;
             spev_str.pos_y = 350;
 
             CopyStrDToStr(&ds, &spev_str);
             SetMessageV2(&ds);
 
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG19);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG19);
             spev_str.pos_x = 190;
             spev_str.pos_y = 350;
 
@@ -8254,7 +8299,7 @@ void FaceDoorDisp(int face_no)
             {
                 mes2 = 71;
 
-                spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG19);
+                spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG19);
                 spev_str.pos_x = 50;
                 spev_str.pos_y = 350;
 
@@ -8268,7 +8313,7 @@ void FaceDoorDisp(int face_no)
                 mes2 = SPEV21_MSG19;
             }
 
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, omen_no);
+            spev_str.str = (u_char *)GetEventUiMessage(omen_no);
             spev_str.pos_x = mx;
             spev_str.pos_y = 350;
 
@@ -8278,7 +8323,7 @@ void FaceDoorDisp(int face_no)
             mx += GetStrWidth(spev_str.str) + 12;
 
             if (face_no == 0) {
-                spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes2);
+                spev_str.str = (u_char *)GetEventUiMessage(mes2);
                 spev_str.pos_x = mx;
                 spev_str.pos_y = 350;
 
@@ -8287,7 +8332,7 @@ void FaceDoorDisp(int face_no)
             }
 
             else if (face_no == 1) {
-                spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes2);
+                spev_str.str = (u_char *)GetEventUiMessage(mes2);
                 spev_str.pos_x = mx;
                 spev_str.pos_y = 350;
 
@@ -8297,7 +8342,7 @@ void FaceDoorDisp(int face_no)
 
             else if (face_no == 2)
             {
-                spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes2);
+                spev_str.str = (u_char *)GetEventUiMessage(mes2);
                 spev_str.pos_x = mx;
                 spev_str.pos_y = 350;
 
@@ -8306,7 +8351,7 @@ void FaceDoorDisp(int face_no)
             }
             else if (face_no == 3)
             {
-                spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes2);
+                spev_str.str = (u_char *)GetEventUiMessage(mes2);
                 spev_str.pos_x = mx;
                 spev_str.pos_y = 350;
 
@@ -8319,7 +8364,7 @@ void FaceDoorDisp(int face_no)
 
             DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, 0x7f);
 
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, omen_no);
+            spev_str.str = (u_char *)GetEventUiMessage(omen_no);
             spev_str.pos_x = 50;
             spev_str.pos_y = 350;
 
@@ -8328,7 +8373,7 @@ void FaceDoorDisp(int face_no)
 
             if (face_no == 0)
             {
-                spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG19);
+                spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG19);
                 spev_str.pos_x = 140;
                 spev_str.pos_y = 350;
 
@@ -8337,7 +8382,7 @@ void FaceDoorDisp(int face_no)
             }
             else if (face_no == 1)
             {
-                spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG19);
+                spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG19);
                 spev_str.pos_x = 140;
                 spev_str.pos_y = 350;
 
@@ -8346,7 +8391,7 @@ void FaceDoorDisp(int face_no)
             }
             else if (face_no == 2)
             {
-                spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG19);
+                spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG19);
                 spev_str.pos_x = 105;
                 spev_str.pos_y = 350;
 
@@ -8355,7 +8400,7 @@ void FaceDoorDisp(int face_no)
             }
             else if (face_no == 3)
             {
-                spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG19);
+                spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG19);
                 spev_str.pos_x = 140;
                 spev_str.pos_y = 350;
 
@@ -8602,7 +8647,7 @@ void SurpriseDoorDisp(int face_no)
         DispSqrD(&dsq);
         DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, 0x7f);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV04_MSG01);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV04_MSG01);
         spev_str.pos_x = 50;
         spev_str.pos_y = 350;
 
@@ -8617,7 +8662,7 @@ void SurpriseDoorDisp(int face_no)
             DispSqrD(&dsq);
             DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, 0x7f);
 
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG15);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG15);
             spev_str.pos_x = 50;
             spev_str.pos_y = 350;
 
@@ -9210,15 +9255,15 @@ void SimenPillarDisp()
 
         DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, alpha_keep);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes1);
+        spev_str.str = (u_char *)GetEventUiMessage(mes1);
         lng1 = GetStrWidth(spev_str.str);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes2);
+        spev_str.str = (u_char *)GetEventUiMessage(mes2);
         lng2 = GetStrWidth(spev_str.str);
 
         if (sys_wrk.language == LANG_FRENCH)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG06);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG06);
             lng0 = GetStrWidth(spev_str.str);
 
             mx = 320 - ((lng0 + 12 + lng1 + 12) + lng2) / 2;
@@ -9236,7 +9281,7 @@ void SimenPillarDisp()
             mx = 320 - (lng1 + 12 + lng2) / 2;
         }
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes1);
+        spev_str.str = (u_char *)GetEventUiMessage(mes1);
         lng1 = GetStrWidth(spev_str.str);
 
         spev_str.pos_x = mx;
@@ -9249,7 +9294,7 @@ void SimenPillarDisp()
 
         if (omen_no == 0)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes2);
+            spev_str.str = (u_char *)GetEventUiMessage(mes2);
             spev_str.pos_x = mx;
             spev_str.pos_y = 350;
 
@@ -9258,7 +9303,7 @@ void SimenPillarDisp()
         }
         else if (omen_no == 1)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes2);
+            spev_str.str = (u_char *)GetEventUiMessage(mes2);
             spev_str.pos_x = mx;
             spev_str.pos_y = 350;
 
@@ -9267,7 +9312,7 @@ void SimenPillarDisp()
         }
         else if (omen_no == 2)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes2);
+            spev_str.str = (u_char *)GetEventUiMessage(mes2);
             spev_str.pos_x = mx;
             spev_str.pos_y = 350;
 
@@ -9276,7 +9321,7 @@ void SimenPillarDisp()
         }
         else
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes2);
+            spev_str.str = (u_char *)GetEventUiMessage(mes2);
             spev_str.pos_x = mx;
             spev_str.pos_y = 350;
 
@@ -9286,7 +9331,7 @@ void SimenPillarDisp()
 
         if (sys_wrk.language == LANG_SPANISH)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG06);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG06);
             spev_str.pos_x = mx + lng2;
             spev_str.pos_y = 350;
 
@@ -9296,7 +9341,7 @@ void SimenPillarDisp()
 #else
         DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, alpha_keep);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, omen_msgno);
+        spev_str.str = (u_char *)GetEventUiMessage(omen_msgno);
         spev_str.pos_x = 130;
         spev_str.pos_y = 350;
 
@@ -9305,7 +9350,7 @@ void SimenPillarDisp()
 
         if (omen_no == 0)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG00);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG00);
             spev_str.pos_x = 218;
             spev_str.pos_y = 350;
 
@@ -9314,7 +9359,7 @@ void SimenPillarDisp()
         }
         else if (omen_no == 1)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG00);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG00);
             spev_str.pos_x = 218;
             spev_str.pos_y = 350;
 
@@ -9323,7 +9368,7 @@ void SimenPillarDisp()
         }
         else if (omen_no == 2)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG00);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG00);
             spev_str.pos_x = 185;
             spev_str.pos_y = 350;
 
@@ -9332,7 +9377,7 @@ void SimenPillarDisp()
         }
         else
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG00);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG00);
             spev_str.pos_x = 218;
             spev_str.pos_y = 350;
 
@@ -9361,15 +9406,15 @@ void SimenPillarDisp()
             mes2 = 84;
         }
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, omen_msgno);
+        spev_str.str = (u_char *)GetEventUiMessage(omen_msgno);
         lng1 = GetStrWidth(spev_str.str);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes2);
+        spev_str.str = (u_char *)GetEventUiMessage(mes2);
         lng2 = GetStrWidth(spev_str.str);
 
         if (sys_wrk.language == LANG_FRENCH)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG01);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG01);
             lng0 = GetStrWidth(spev_str.str);
 
             mx = 320 - (((lng0 + 12) + lng1 + lng2) / 2);
@@ -9387,7 +9432,7 @@ void SimenPillarDisp()
             mx = 320 - (lng1 + 12 + lng2) / 2;
         }
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes1);
+        spev_str.str = (u_char *)GetEventUiMessage(mes1);
         spev_str.pos_x = mx;
         spev_str.pos_y = 350;
 
@@ -9405,7 +9450,7 @@ void SimenPillarDisp()
 
         if (omen_no == 0)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes2);
+            spev_str.str = (u_char *)GetEventUiMessage(mes2);
             spev_str.pos_x = mx;
             spev_str.pos_y = 350;
 
@@ -9414,7 +9459,7 @@ void SimenPillarDisp()
         }
         else if (omen_no == 1)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes2);
+            spev_str.str = (u_char *)GetEventUiMessage(mes2);
             spev_str.pos_x = mx;
             spev_str.pos_y = 350;
 
@@ -9423,7 +9468,7 @@ void SimenPillarDisp()
         }
         else if (omen_no == 2)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes2);
+            spev_str.str = (u_char *)GetEventUiMessage(mes2);
             spev_str.pos_x = mx;
             spev_str.pos_y = 350;
 
@@ -9432,7 +9477,7 @@ void SimenPillarDisp()
         }
         else
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes2);
+            spev_str.str = (u_char *)GetEventUiMessage(mes2);
             spev_str.pos_x = mx;
             spev_str.pos_y = 350;
 
@@ -9440,14 +9485,14 @@ void SimenPillarDisp()
             SetMessageV2(&ds);
         }
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV_MSG_YES);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV_MSG_YES);
         spev_str.pos_x = 215;
         spev_str.pos_y = 378;
 
         CopyStrDToStr(&ds, &spev_str);
         SetMessageV2(&ds);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV_MSG_NO);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV_MSG_NO);
         spev_str.pos_x = 320;
         spev_str.pos_y = 378;
 
@@ -9465,7 +9510,7 @@ void SimenPillarDisp()
 #else
         DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, alpha_keep);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, omen_msgno);
+        spev_str.str = (u_char *)GetEventUiMessage(omen_msgno);
         spev_str.pos_x = 130;
         spev_str.pos_y = 350;
 
@@ -9474,7 +9519,7 @@ void SimenPillarDisp()
 
         if (omen_no == 0)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG01);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG01);
             spev_str.pos_x = 218;
             spev_str.pos_y = 350;
 
@@ -9483,7 +9528,7 @@ void SimenPillarDisp()
         }
         else if (omen_no == 1)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG01);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG01);
             spev_str.pos_x = 218;
             spev_str.pos_y = 350;
 
@@ -9492,7 +9537,7 @@ void SimenPillarDisp()
         }
         else if (omen_no == 2)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG01);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG01);
             spev_str.pos_x = 185;
             spev_str.pos_y = 350;
 
@@ -9501,7 +9546,7 @@ void SimenPillarDisp()
         }
         else
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG01);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG01);
             spev_str.pos_x = 218;
             spev_str.pos_y = 350;
 
@@ -9509,14 +9554,14 @@ void SimenPillarDisp()
             SetMessageV2(&ds);
         }
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV_MSG_YES);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV_MSG_YES);
         spev_str.pos_x = 215;
         spev_str.pos_y = 378;
 
         CopyStrDToStr(&ds, &spev_str);
         SetMessageV2(&ds);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV_MSG_NO);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV_MSG_NO);
         spev_str.pos_x = 320;
         spev_str.pos_y = 378;
 
@@ -9538,7 +9583,7 @@ void SimenPillarDisp()
     {
         DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, alpha_keep);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG02);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG02);
         spev_str.pos_x = 50;
         spev_str.pos_y = 350;
 
@@ -9555,15 +9600,15 @@ void SimenPillarDisp()
 
         mes1 = omen_msgno;
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes1);
+        spev_str.str = (u_char *)GetEventUiMessage(mes1);
         lng1 = GetStrWidth(spev_str.str);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG03);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG03);
         lng2 = GetStrWidth(spev_str.str);
 
         if (sys_wrk.language == LANG_FRENCH)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG07);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG07);
             lng0 = GetStrWidth(spev_str.str);
 
             mx = 320 - ((lng0 + 12 + lng1 + 12) + lng2) / 2;
@@ -9581,7 +9626,7 @@ void SimenPillarDisp()
             mx = 320 - (lng1 + 12 + lng2) / 2;
         }
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes1);
+        spev_str.str = (u_char *)GetEventUiMessage(mes1);
         lng1 = GetStrWidth(spev_str.str);
 
         spev_str.pos_x = mx;
@@ -9594,7 +9639,7 @@ void SimenPillarDisp()
 
         if (omen_no == 0)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG03);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG03);
             spev_str.pos_x = mx;
             spev_str.pos_y = 350;
 
@@ -9603,7 +9648,7 @@ void SimenPillarDisp()
         }
         else if (omen_no == 1)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG03);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG03);
             spev_str.pos_x = mx;
             spev_str.pos_y = 350;
 
@@ -9612,7 +9657,7 @@ void SimenPillarDisp()
         }
         else if (omen_no == 2)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG03);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG03);
             spev_str.pos_x = mx;
             spev_str.pos_y = 350;
 
@@ -9621,7 +9666,7 @@ void SimenPillarDisp()
         }
         else
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG03);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG03);
             spev_str.pos_x = mx;
             spev_str.pos_y = 350;
 
@@ -9629,14 +9674,14 @@ void SimenPillarDisp()
             SetMessageV2(&ds);
         }
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV_MSG_YES);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV_MSG_YES);
         spev_str.pos_x = 215;
         spev_str.pos_y = 378;
 
         CopyStrDToStr(&ds, &spev_str);
         SetMessageV2(&ds);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV_MSG_NO);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV_MSG_NO);
         spev_str.pos_x = 320;
         spev_str.pos_y = 378;
 
@@ -9654,7 +9699,7 @@ void SimenPillarDisp()
 #else
         DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, alpha_keep);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, omen_msgno);
+        spev_str.str = (u_char *)GetEventUiMessage(omen_msgno);
         spev_str.pos_x = 130;
         spev_str.pos_y = 350;
 
@@ -9663,7 +9708,7 @@ void SimenPillarDisp()
 
         if (omen_no == 0)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG03);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG03);
             spev_str.pos_x = 218;
             spev_str.pos_y = 350;
 
@@ -9672,7 +9717,7 @@ void SimenPillarDisp()
         }
         else if (omen_no == 1)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG03);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG03);
             spev_str.pos_x = 218;
             spev_str.pos_y = 350;
 
@@ -9681,7 +9726,7 @@ void SimenPillarDisp()
         }
         else if (omen_no == 2)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG03);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG03);
             spev_str.pos_x = 187;
             spev_str.pos_y = 350;
 
@@ -9690,7 +9735,7 @@ void SimenPillarDisp()
         }
         else
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG03);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG03);
             spev_str.pos_x = 218;
             spev_str.pos_y = 350;
 
@@ -9698,14 +9743,14 @@ void SimenPillarDisp()
             SetMessageV2(&ds);
         }
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV_MSG_YES);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV_MSG_YES);
         spev_str.pos_x = 215;
         spev_str.pos_y = 378;
 
         CopyStrDToStr(&ds, &spev_str);
         SetMessageV2(&ds);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV_MSG_NO);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV_MSG_NO);
         spev_str.pos_x = 320;
         spev_str.pos_y = 378;
 
@@ -9730,7 +9775,7 @@ void SimenPillarDisp()
 
         DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, alpha_keep);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG05);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG05);
         spev_str.pos_x = 50;
 #ifdef BUILD_EU_VERSION
         spev_str.pos_y = 340;
@@ -9761,15 +9806,15 @@ void SimenPillarDisp()
             mes2 = SPEV21_MSG19;
         }
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes1);
+        spev_str.str = (u_char *)GetEventUiMessage(mes1);
         lng1 = GetStrWidth(spev_str.str);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes2);
+        spev_str.str = (u_char *)GetEventUiMessage(mes2);
         lng2 = GetStrWidth(spev_str.str);
 
         if (sys_wrk.language == LANG_FRENCH)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG19);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG19);
             lng0 = GetStrWidth(spev_str.str);
 
             mx = 320 - (((lng0 + 12) + lng1 + lng2) / 2);
@@ -9787,7 +9832,7 @@ void SimenPillarDisp()
             mx = 320 - ((lng1 + 12) + lng2) / 2;
         }
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes1);
+        spev_str.str = (u_char *)GetEventUiMessage(mes1);
         spev_str.pos_x = mx;
         spev_str.pos_y = 350;
 
@@ -9805,7 +9850,7 @@ void SimenPillarDisp()
 
         if (omen_no == 0)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes2);
+            spev_str.str = (u_char *)GetEventUiMessage(mes2);
             spev_str.pos_x = mx;
             spev_str.pos_y = 350;
 
@@ -9814,7 +9859,7 @@ void SimenPillarDisp()
         }
         else if (omen_no == 1)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes2);
+            spev_str.str = (u_char *)GetEventUiMessage(mes2);
             spev_str.pos_x = mx;
             spev_str.pos_y = 350;
 
@@ -9823,7 +9868,7 @@ void SimenPillarDisp()
         }
         else if (omen_no == 2)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes2);
+            spev_str.str = (u_char *)GetEventUiMessage(mes2);
             spev_str.pos_x = mx;
             spev_str.pos_y = 350;
 
@@ -9832,7 +9877,7 @@ void SimenPillarDisp()
         }
         else
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, mes2);
+            spev_str.str = (u_char *)GetEventUiMessage(mes2);
             spev_str.pos_x = mx;
             spev_str.pos_y = 350;
 
@@ -9842,7 +9887,7 @@ void SimenPillarDisp()
 #else
         DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, alpha_keep);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, omen_msgno);
+        spev_str.str = (u_char *)GetEventUiMessage(omen_msgno);
         spev_str.pos_x = 130;
         spev_str.pos_y = 350;
 
@@ -9851,7 +9896,7 @@ void SimenPillarDisp()
 
         if (omen_no == 0)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG19);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG19);
             spev_str.pos_x = 218;
             spev_str.pos_y = 350;
 
@@ -9860,7 +9905,7 @@ void SimenPillarDisp()
         }
         else if (omen_no == 1)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG19);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG19);
             spev_str.pos_x = 218;
             spev_str.pos_y = 350;
 
@@ -9869,7 +9914,7 @@ void SimenPillarDisp()
         }
         else if (omen_no == 2)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG19);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG19);
             spev_str.pos_x = 188;
             spev_str.pos_y = 350;
 
@@ -9878,7 +9923,7 @@ void SimenPillarDisp()
         }
         else
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG19);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV21_MSG19);
             spev_str.pos_x = 218;
             spev_str.pos_y = 350;
 
@@ -9894,7 +9939,7 @@ void SimenPillarDisp()
 
         DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, alpha_keep);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV34_MSG04);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG04);
         spev_str.pos_x = 50;
         spev_str.pos_y = 350;
 
@@ -9960,7 +10005,7 @@ void HanyouKaitenMain(int event_no)
         }
         else
         {
-            SetMessageAddr(GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG12));
+            SetMessageAddr(GetEventUiMessage(SPEV21_MSG12));
 
             if (SetMessage() != 0)
             {
@@ -9980,7 +10025,7 @@ void HanyouKaitenMain(int event_no)
         }
         else
         {
-            SetMessageAddr(GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG12));
+            SetMessageAddr(GetEventUiMessage(SPEV21_MSG12));
 
             if (SetMessage() != 0)
             {
@@ -10000,7 +10045,7 @@ void HanyouKaitenMain(int event_no)
         }
         else
         {
-            SetMessageAddr(GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG12));
+            SetMessageAddr(GetEventUiMessage(SPEV21_MSG12));
 
             if (SetMessage() != 0)
             {
@@ -10020,7 +10065,7 @@ void HanyouKaitenMain(int event_no)
         }
         else
         {
-            SetMessageAddr(GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG12));
+            SetMessageAddr(GetEventUiMessage(SPEV21_MSG12));
 
             if (SetMessage() != 0)
             {
@@ -10040,7 +10085,7 @@ void HanyouKaitenMain(int event_no)
         }
         else
         {
-            SetMessageAddr(GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG12));
+            SetMessageAddr(GetEventUiMessage(SPEV21_MSG12));
 
             if (SetMessage() != 0)
             {
@@ -10532,7 +10577,7 @@ void ZushiBonjiDisp(int bonji_no)
 
     if (spev_wrk.mode == ZSI_PZL_MODE_MSG1)
     {
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV42_MSG01);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV42_MSG01);
 
         spev_str.pos_x = 50;
         spev_str.pos_y = 350;
@@ -10540,11 +10585,12 @@ void ZushiBonjiDisp(int bonji_no)
 
         CopyStrDToStr(&ds, &spev_str);
         SetMessageV2(&ds);
+        return;
     }
 
     if (spev_wrk.mode == ZSI_PZL_MODE_MSG2)
     {
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV42_MSG06);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV42_MSG06);
         spev_str.pos_x = 50;
 #ifdef BUILD_EU_VERSION
         spev_str.pos_y = 340;
@@ -10555,18 +10601,23 @@ void ZushiBonjiDisp(int bonji_no)
 
         CopyStrDToStr(&ds, &spev_str);
         SetMessageV2(&ds);
+        return;
     }
 
     if (spev_wrk.mode == ZSI_PZL_MODE_BAD)
     {
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV42_MSG02);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV42_MSG02);
         spev_str.pos_x = 50;
         spev_str.pos_y = 350;
         spev_str.alpha = zushi_alpha[1];
 
         CopyStrDToStr(&ds, &spev_str);
         SetMessageV2(&ds);
+        return;
     }
+
+    if (next_button_prompt.alpha != 0)
+        return;
 
     for (i = 0; i < 1; i++)
     {
@@ -10747,11 +10798,11 @@ void ZushiBonjiMSGDisp()
 
     if (spev_wrk.mode == i)
     {
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV42_MSG00);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV42_MSG00);
     }
     else
     {
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV42_MSG05);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV42_MSG05);
     }
 
     spev_str.pos_x = 0x32;
@@ -10943,19 +10994,19 @@ void ZushiBonjiAfterDisp(int bonji_no)
 
     if (bonji_no == 60)
     {
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV60_MSG00);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV60_MSG00);
     }
     else if (bonji_no == 61)
     {
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV61_MSG00);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV61_MSG00);
     }
     else if (bonji_no == 62)
     {
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV62_MSG00);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV62_MSG00);
     }
     else
     {
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV63_MSG00);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV63_MSG00);
     }
 
     spev_str.pos_x = 50;
@@ -10978,7 +11029,7 @@ void KakejikuDoorMain()
 {
     if (spev_wrk.mode == 1)
     {
-        SetMessageAddr(GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV21_MSG12));
+        SetMessageAddr(GetEventUiMessage(SPEV21_MSG12));
 
         if (SetMessage() == 0)
         {
@@ -11404,7 +11455,7 @@ void IdoInOutDisp(int inout)
 
         if (inout == 1)
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV58_MSG00);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV58_MSG00);
             spev_str.pos_x = 195;
             spev_str.pos_y = 345;
             spev_str.alpha = spev_wrk.csr[0];
@@ -11414,7 +11465,7 @@ void IdoInOutDisp(int inout)
         }
         else
         {
-            spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV59_MSG00);
+            spev_str.str = (u_char *)GetEventUiMessage(SPEV59_MSG00);
             spev_str.pos_x = 320 - GetStrWidth(spev_str.str) / 2;
             spev_str.pos_y = 345;
             spev_str.alpha = spev_wrk.csr[0];
@@ -11423,7 +11474,7 @@ void IdoInOutDisp(int inout)
             SetMessageV2(&ds);
         }
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV_MSG_YES);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV_MSG_YES);
         spev_str.pos_x = 215;
         spev_str.pos_y = 373;
         spev_str.alpha = spev_wrk.csr[0];
@@ -11431,7 +11482,7 @@ void IdoInOutDisp(int inout)
         CopyStrDToStr(&ds, &spev_str);
         SetMessageV2(&ds);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV_MSG_NO);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV_MSG_NO);
         spev_str.pos_x = 315;
         spev_str.pos_y = 373;
         spev_str.alpha = spev_wrk.csr[0];
@@ -11963,7 +12014,7 @@ void ItemEventDisp()
         CopyStrDToStr(&ds, &spev_str);
         SetMessageV2(&ds);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV_MSG_YES);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV_MSG_YES);
         spev_str.pos_x = 100;
 #ifdef BUILD_EU_VERSION
         spev_str.pos_y = yy + 48;
@@ -11975,7 +12026,7 @@ void ItemEventDisp()
         CopyStrDToStr(&ds, &spev_str);
         SetMessageV2(&ds);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV_MSG_NO);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV_MSG_NO);
         spev_str.pos_x = 200;
 #ifdef BUILD_EU_VERSION
         spev_str.pos_y = yy + 48;
@@ -12246,7 +12297,7 @@ void NawakakeFalseDisp()
         CopyStrDToStr(&ds, &spev_str);
         SetMessageV2(&ds);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV_MSG_YES);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV_MSG_YES);
         spev_str.pos_x = 100;
 #ifdef BUILD_EU_VERSION
         spev_str.pos_y = yy + 48;
@@ -12258,7 +12309,7 @@ void NawakakeFalseDisp()
         CopyStrDToStr(&ds, &spev_str);
         SetMessageV2(&ds);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV_MSG_NO);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV_MSG_NO);
         spev_str.pos_x = 200;
 #ifdef BUILD_EU_VERSION
         spev_str.pos_y = yy + 48;
@@ -12292,7 +12343,7 @@ void NawakakeFalseDisp()
     {
         DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, spev_wrk.time);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV03_MSG07);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV03_MSG07);
         spev_str.pos_x = 50;
 #ifdef BUILD_EU_VERSION
         spev_str.pos_y = 340;
@@ -12309,7 +12360,7 @@ void NawakakeFalseDisp()
     {
         DrawMessageBox(0x2000, 19.0f, 328.0f, 592.0f, 96.0f, spev_wrk.time);
 
-        spev_str.str = (u_char *)GetIngameMSGAddr(IGMSG_SPEV_MSG, SPEV03_MSG08);
+        spev_str.str = (u_char *)GetEventUiMessage(SPEV03_MSG08);
         spev_str.pos_x = 50;
 #ifdef BUILD_EU_VERSION
         spev_str.pos_y = 340;

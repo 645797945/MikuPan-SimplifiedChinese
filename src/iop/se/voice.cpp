@@ -7,6 +7,8 @@
 #include "mikupan/debug/mikupan_logging_c.h"
 #include "sce/libsd.h"
 #include <SDL3/SDL_mutex.h>
+#include <SDL3/SDL_timer.h>
+#include <algorithm>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,6 +31,24 @@ static u_int voice_audio_revision;
 #define VOICE_MAX_BLOCKS_PER_FILL 128
 #define ADSR_LEVEL_BITS 15
 #define ADSR_LEVEL_MAX ((1 << ADSR_LEVEL_BITS) - 1)
+
+static constexpr int voice_rate = 48000;
+static constexpr int stereo_frame_bytes = 2 * sizeof(s16);
+static constexpr int adpcm_frames_per_interrupt = 0x800 / 16 * ADPCM_BLOCK_SAMPLES;
+
+struct VoiceCaptionClock
+{
+    int file = -1;
+    int64_t start_source_frames = 0;
+    int64_t decoded_source_frames = 0;
+    int64_t submitted_frames = 0;
+    int64_t observed_mixed_frames = 0;
+    int64_t played_frames = 0;
+    int64_t first_audible_frame = -1;
+    Uint64 mix_observed_at = 0;
+};
+
+static VoiceCaptionClock caption_clocks[VOICE_NUM];
 
 static s32 GetVoiceLeftVolume(const VOICE *v);
 static s32 GetVoiceRightVolume(const VOICE *v);
@@ -79,6 +99,7 @@ void VoicesInit()
     {
         VOICE *v = &voices[i];
 
+        caption_clocks[i] = {};
         voices[i].vNo = i;
         voices[i].size = 0;
         voices[i].isPlaying = false;
@@ -161,7 +182,7 @@ static bool EnsureVoiceStream(VOICE *v)
     SDL_zero(spec);
     spec.channels = 2;
     spec.format = SDL_AUDIO_S16;
-    spec.freq = 48000;
+    spec.freq = voice_rate;
 
     v->stream = SDL_CreateAudioStream(&spec, &spec);
     if (v->stream == NULL)
@@ -187,6 +208,7 @@ static bool EnsureVoiceStream(VOICE *v)
 static void StopVoicePlayback(int vNo)
 {
     VOICE *v = &voices[vNo];
+    caption_clocks[vNo] = {};
     v->isPlaying = v->endPending = false;
     v->adsr_level = 0;
     v->adsr_phase = VOICE_ADSR_OFF;
@@ -381,7 +403,7 @@ static bool EnsureResampler(VOICE *v, int channels)
         SDL_AudioSpec spec{};
         spec.channels = channels;
         spec.format = SDL_AUDIO_S16;
-        spec.freq = 48000;
+        spec.freq = voice_rate;
         v->resampler = SDL_CreateAudioStream(&spec, &spec);
         v->resampler_channels = channels;
         v->resampler_flushed = false;
@@ -444,6 +466,22 @@ static void FillOutput(int leftNo, int rightNo)
             MixOutput(frames, left, right);
             if (!SDL_PutAudioStreamData(left->stream, left->buffer, frames * 4))
             { failed = true; break; }
+            auto& clock = caption_clocks[leftNo];
+            if (leftNo >= 24 && left->sound_effect_sample >= 0
+                && clock.first_audible_frame < 0)
+            {
+                constexpr int audible_level = 96;
+                for (int i = 0; i < frames; ++i)
+                {
+                    if (abs(int(left->buffer[2 * i])) >= audible_level
+                        || abs(int(left->buffer[2 * i + 1])) >= audible_level)
+                    {
+                        clock.first_audible_frame = clock.submitted_frames + i;
+                        break;
+                    }
+                }
+            }
+            clock.submitted_frames += frames;
             continue;
         }
         if (!left->isPlaying || (right && !right->isPlaying))
@@ -471,6 +509,7 @@ static void FillOutput(int leftNo, int rightNo)
         if (!SDL_PutAudioStreamData(left->resampler, right ? interleaved : a,
                                     ADPCM_BLOCK_SAMPLES * channels * int(sizeof(s16))))
         { failed = true; break; }
+        caption_clocks[leftNo].decoded_source_frames += ADPCM_BLOCK_SAMPLES;
         ++blocks;
     }
     if (failed)
@@ -506,18 +545,96 @@ void VoiceRun()
     UnlockVoices();
 }
 
+static int64_t VoiceDeviceBufferFrames()
+{
+    SDL_AudioSpec device{};
+    int frames;
+    if (!audio_dev || !SDL_GetAudioDeviceFormat(audio_dev, &device, &frames)
+        || device.freq <= 0 || frames <= 0)
+        return 0;
+    return (int64_t{frames} * voice_rate + device.freq - 1) / device.freq;
+}
+
+static int64_t VoiceEstimatePlayedFrames(int vNo, int64_t device_buffer_frames)
+{
+    auto& clock = caption_clocks[vNo];
+    const auto& voice = voices[vNo];
+    if (!voice.stream || !clock.submitted_frames || !device_buffer_frames)
+        return 0;
+    const int queued = SDL_GetAudioStreamQueued(voice.stream);
+    if (queued < 0)
+        return 0;
+    const int64_t mixed = clock.submitted_frames - queued / stereo_frame_bytes;
+    if (mixed <= 0)
+        return 0;
+
+    // SDL reports the queue consumed by the mixer, which can lead the device by one buffer.
+    const Uint64 now = SDL_GetTicksNS();
+    if (mixed != clock.observed_mixed_frames)
+    {
+        clock.observed_mixed_frames = mixed;
+        clock.mix_observed_at = now;
+    }
+    const Uint64 since_mix = std::min(now - clock.mix_observed_at, Uint64{SDL_NS_PER_SECOND});
+    const int64_t elapsed_frames = since_mix * voice_rate / SDL_NS_PER_SECOND;
+    const int64_t pending_device = std::max(int64_t{0}, device_buffer_frames - elapsed_frames);
+    clock.played_frames = std::max(clock.played_frames, mixed - pending_device);
+    return clock.played_frames;
+}
+
+void VoiceSetAdpcmCaptionSource(int file, int start_count)
+{
+    LockVoices();
+    auto& clock = caption_clocks[0];
+    clock.file = file;
+    clock.start_source_frames = int64_t{start_count} * adpcm_frames_per_interrupt;
+    UnlockVoices();
+}
+
+int64_t VoiceGetAdpcmCaptionTime(int file)
+{
+    const int64_t device_buffer_frames = VoiceDeviceBufferFrames();
+    int64_t milliseconds = -1;
+    LockVoices();
+    const auto& voice = voices[0];
+    const auto& clock = caption_clocks[0];
+    if (clock.file == file && voice.resampler && voice.resampler_channels > 0)
+    {
+        const int64_t played = VoiceEstimatePlayedFrames(0, device_buffer_frames);
+        const int remaining_source = SDL_GetAudioStreamQueued(voice.resampler);
+        if (played > 0 && remaining_source >= 0)
+        {
+            const int64_t resampled = clock.decoded_source_frames
+                - remaining_source / (voice.resampler_channels * int(sizeof(s16)));
+            const int pitch = voice.pitch ? voice.pitch : 0x1000;
+            const int64_t unheard_source =
+                ((clock.submitted_frames - played) * pitch + 0xfff) / 0x1000;
+            const int64_t position =
+                clock.start_source_frames + std::max(int64_t{0}, resampled - unheard_source);
+            milliseconds = position * 1000 / voice_rate;
+        }
+    }
+    UnlockVoices();
+    return milliseconds;
+}
+
 int VoiceGetActiveSoundEffects(int* samples, int capacity)
 {
     int count = 0;
+    const int64_t device_buffer_frames = VoiceDeviceBufferFrames();
     LockVoices();
     for (int i = 24; i < VOICE_NUM && count < capacity; ++i)
     {
         const auto& voice = voices[i];
+        const auto& clock = caption_clocks[i];
         if (voice.sound_effect_sample >= 0 && voice.sound_effect_address == voice.ssa
-            && (voice.isPlaying || voice.endPending)
+            && clock.first_audible_frame >= 0
             && (voice.volL != 0 || voice.volR != 0))
         {
-            samples[count++] = voice.sound_effect_sample;
+            const int64_t played = VoiceEstimatePlayedFrames(i, device_buffer_frames);
+            if (played > clock.first_audible_frame
+                && (voice.isPlaying || voice.endPending || played < clock.submitted_frames))
+                samples[count++] = voice.sound_effect_sample;
         }
     }
     UnlockVoices();
@@ -539,6 +656,7 @@ static void KeyOnUnlocked(int vNo)
     }
 
     v->endPending = false;
+    caption_clocks[vNo] = {};
     if (vNo >= 24 && vNo < 48)
     {
         iop_stat.sev_stat[vNo - 24].status = VOICE_USE;
@@ -651,6 +769,7 @@ static void CloseVoiceUnlocked(int vNo)
 
     VOICE *v = &voices[vNo];
 
+    caption_clocks[vNo] = {};
     v->isPlaying = false;
     v->endPending = false;
     v->size = 0;
@@ -687,6 +806,7 @@ static void CloseVoicesUnlocked(void)
             iop_stat.sev_stat[i].status = VOICE_FREE;
         }
         voices[i].isPlaying = false;
+        caption_clocks[i] = {};
         voices[i].endPending = false;
         voices[i].size = 0;
         voices[i].adsr_level = 0;

@@ -2418,14 +2418,16 @@ int SubMessageV3(u_char *s, int pri, int delflg)
 
     if ((msdat.sta & 0x10) != 0)
     {
-        float ss;
-        ss = SgCosf((msdat.cnt * 6.0f * PI) / 180.0f);
+        const float pulse = SgCosf((msdat.cnt * 6.0f * PI) / 180.0f);
+        const float prompt_alpha = std::min<float>(msdat.alp, 80.0f + 24.0f * (pulse + 1.0f));
+        MikuPan_BeginLate2DOverlayQueue();
         DrawButtonTex(
             pri - 16,
             3,
             msdat.bx + (nxw + 24) * 0x13,
             msdat.by + (nyw + 24) * 2,
-            (ss + 1.0f) * 64.0f);
+            prompt_alpha);
+        MikuPan_EndLate2DOverlayQueue();
         msdat.cnt = msdat.cnt + 1;
     }
 

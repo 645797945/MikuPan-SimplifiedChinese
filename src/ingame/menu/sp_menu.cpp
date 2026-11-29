@@ -37,9 +37,9 @@
 
 static u_char SaveConte();
 static void WarningMsg(u_char msg, u_char csr0, u_char alp, u_char ha,
-                       MenuMouseArea* two_choice_areas);
+                       MenuMouseArea* two_choice_areas, bool album_footer);
 static void GetSvpNo(u_char *no);
-static void DspSavePoint(u_char csr1, u_char csr2, u_char alp, u_char type);
+static void DspSavePoint(u_char csr1, u_char csr2, u_char alp, u_char type, bool show_message_box);
 static void DspSpLenz(u_char dsp_no, u_char alp);
 static void DspSpCate(u_char csr1, u_char csr2, u_char alp);
 static void DspSpData(u_char csr2, u_char alp, u_char type);
@@ -1620,6 +1620,7 @@ void DspMemSavePoint(u_char msk, u_char msg, u_char fdt, u_char svp, u_char alt,
                      u_char csr0, u_char csr1, u_char csr2, u_char yes_no,
                      u_char alp_max, u_char type, MenuMouseArea* two_choice_areas)
 {
+    const bool album_footer = type == 2 && MikuPan_IsJapaneseGameData();
     int i;
     char num;
     u_char flg;
@@ -1691,7 +1692,8 @@ void DspMemSavePoint(u_char msk, u_char msg, u_char fdt, u_char svp, u_char alt,
 
     if (sv_dsp_sw.svp_alp != 0)
     {
-        DspSavePoint(csr1, csr2, sv_dsp_sw.svp_alp / 100.0f, type);
+        const bool empty_under_popup = album_footer && alt != 0xff && msg == 0xff;
+        DspSavePoint(csr1, csr2, sv_dsp_sw.svp_alp / 100.0f, type, !empty_under_popup);
     }
 
     fdt_add = (alp_max / 32) * 100;
@@ -1885,7 +1887,7 @@ void DspMemSavePoint(u_char msk, u_char msg, u_char fdt, u_char svp, u_char alt,
                         0xf000, 0);
         }
 
-        if (mcCheckDrawButton(msg) != 0)
+        if (!album_footer && mcCheckDrawButton(msg) != 0)
         {
             alpha = (SgSinf((btn_flsh_cnt * (PI * 2)) / 60.0f) + 1.0f) * 128.0f
                     * 0.5f;
@@ -1922,7 +1924,7 @@ void DspMemSavePoint(u_char msk, u_char msg, u_char fdt, u_char svp, u_char alt,
     }
 
     WarningMsg(alt, csr0, sv_dsp_sw.alt_alp / 100.0f,
-               sv_dsp_sw.yno_alp / 100.0f, two_choice_areas);
+               sv_dsp_sw.yno_alp / 100.0f, two_choice_areas, album_footer);
 
     if (!MikuPan_IsJapaneseGameData())
     {
@@ -1932,7 +1934,7 @@ void DspMemSavePoint(u_char msk, u_char msg, u_char fdt, u_char svp, u_char alt,
 }
 
 static void WarningMsg(u_char msg, u_char csr0, u_char alp, u_char ha,
-                       MenuMouseArea* two_choice_areas)
+                       MenuMouseArea* two_choice_areas, bool album_footer)
 {
     float pos_y;
     u_char alpha;
@@ -2042,7 +2044,7 @@ static void WarningMsg(u_char msg, u_char csr0, u_char alp, u_char ha,
                 PutStringYW(8, msg, 48, 211, 0x808080, alp, 0x1000, 0);
 #endif
 
-            if (mcCheckDrawButton(msg) != 0)
+            if (!album_footer && mcCheckDrawButton(msg) != 0)
             {
                 alpha = (SgSinf((btn_flsh_cnt * (PI * 2)) / 60.0f) + 1.0f)
                         * 128.0f * 0.5f;
@@ -2095,13 +2097,14 @@ char SaveCamChk()
     return 0;
 }
 
-static void DspSavePoint(u_char csr1, u_char csr2, u_char alp, u_char type)
+static void DspSavePoint(u_char csr1, u_char csr2, u_char alp, u_char type, bool show_message_box)
 {
     FlashStarYW(&flsh[1], 96, 64, 90, 0);
     DspSpLenz(csr1, alp);
     DspSpData(csr2, alp, type);
     DspSpCate(csr1, csr2, alp);
-    SpMsgWin(alp);
+    if (show_message_box)
+        SpMsgWin(alp);
     DspSaveTitle(type, 0, 0, alp, 5);
 }
 

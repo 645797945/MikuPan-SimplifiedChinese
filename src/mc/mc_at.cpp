@@ -161,12 +161,7 @@ static void HandleAlbumCardMouse()
         return;
     }
     if (acknowledge)
-    {
-        const float y = mcCheckMsgType(mc_ctrl.msg_no) == 0 ? 280.0f : 380.0f;
-        if (mouse.left_pressed && MikuPan_LegacyMouseHit(552, y, 24, 24))
-            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
         return;
-    }
     if (mouse.wheel_y && (input == AlbumCardInput::File || input == AlbumCardInput::Slot))
     {
         const bool over_list = input == AlbumCardInput::File

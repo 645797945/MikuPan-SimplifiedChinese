@@ -2,6 +2,7 @@
 
 #include "cdvd/iopcdvd.h"
 #include "iopmain.h"
+#include "se/voice.h"
 
 #include "intrman.h"
 #include "introld.h"
@@ -397,7 +398,15 @@ void IAdpcmPlay(ADPCM_CMD* acp)
         sceSdSetTransIntrHandler(channel, AdpcmTransCB, 0);
         sceSdSetSpu2IntrHandler(AdpcmSpu2IntrHander, iop_adpcm);
         sceSdSetAddr(iop_adpcm[channel].core | SD_A_IRQA, (AdpcmSpuBuf[channel] + 2048) & 0xFFFFFFF0);
+        VoiceLock();
         IaSetRegKon(channel);
+        if (channel == 0)
+        {
+            const auto& stream = iop_adpcm[channel];
+            const int start_count = stream.szFile == stream.szFile_bk ? 0 : stream.count;
+            VoiceSetAdpcmCaptionSource(stream.tune_no, start_count);
+        }
+        VoiceUnlock();
         sceSdSetCoreAttr(iop_adpcm[channel].core | 4, 1u);
         iop_adpcm[channel].stat = ADPCM_STAT_PLAY;
 

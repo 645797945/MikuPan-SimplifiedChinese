@@ -63,11 +63,10 @@ void DrawVoiceCaption()
         return;
 
     const int status = EAGetRetStat();
-    const int count = EAGetRetCount();
     const int file = EAGetRetTune();
-    // Each ADPCM interrupt consumes 0x800 bytes per channel, or 3584 samples at 48 kHz.
-    const auto* caption = status >= ADPCM_STAT_PLAY && status <= ADPCM_STAT_RTRANS
-        ? FindVoiceCaption(file, int64_t{count} * 3584 * 1000 / 48000) : nullptr;
+    const int64_t time = status >= ADPCM_STAT_PLAY && status <= ADPCM_STAT_RTRANS
+        ? VoiceGetAdpcmCaptionTime(file) : -1;
+    const auto* caption = time >= 0 ? FindVoiceCaption(file, time) : nullptr;
 
     const bool tape = caption && file >= AVT000_OGATA0_STR && file <= AVT007_TAKAMINE1_STR;
     const float preferred_y = tape ? (caption->second ? 382.0f : 372.0f) : 400.0f;
