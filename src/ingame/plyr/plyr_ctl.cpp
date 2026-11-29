@@ -97,17 +97,6 @@ static u_char dmg_step = 0;
 namespace {
 constexpr u_int kShutterHit = 0x400;
 constexpr u_int kShutterChance = 0x20000;
-constexpr u_int kShutterAimFlags = 0x20 | 0x40 | 0x100 | 0x200 | kShutterHit;
-
-struct ShutterTarget
-{
-    u_int flags;
-    u_char type;
-    u_char id;
-};
-
-ShutterTarget displayed_shutter_targets[EWRK_GHOST2 + 1]{};
-u_long displayed_shutter_frame;
 
 bool CanTakePhoto()
 {
@@ -115,10 +104,17 @@ bool CanTakePhoto()
         && (poss_item[plyr_wrk.film_no] != 0 || cam_custom_wrk.set_spe == 3);
 }
 
+bool PhotoShutterPressed()
+{
+    const auto shutter = MikuPan_KeyProfileUsesFinderShoulderToggle()
+        ? CIRCLE_PRESSED() : R1_PRESSED();
+    return CROSS_PRESSED() == 1 || shutter == 1;
+}
+
 bool IsShutterTarget(const ENE_WRK& enemy)
 {
     return (enemy.sta & 1) && enemy.hp != 0 && !(enemy.sta & 0x80000)
-        && enemy.tr_rate != 0;
+        && !(enemy.sta & 0x1000000) && enemy.tr_rate != 0;
 }
 
 u_int FurnPhotoAttributes(FURN_WRK* furniture)
@@ -1966,11 +1962,6 @@ void PSAchk5()
 
 void PlyrPhotoChk()
 {
-    u_short pad_shutter;
-    int se_no;
-
-    pad_shutter = 0;
-
     if (no_photo_tm != 0)
     {
         no_photo_tm -= 1;
@@ -1978,48 +1969,16 @@ void PlyrPhotoChk()
         return;
     }
 
-    if (!MikuPan_KeyProfileUsesFinderShoulderToggle())
-    {
-        pad_shutter = R1_PRESSED();
-    }
-    else
-    {
-        pad_shutter = CIRCLE_PRESSED();
-    }
-
-    if (CROSS_PRESSED() != 1 && pad_shutter != 1)
+    if (!PhotoShutterPressed())
     {
         return;
     }
 
     if (CanTakePhoto())
     {
-        // The shot can use the last presented chance while the next simulation
-        // frame updates the enemy or the deferred visibility query.
-        u_int restored_flags[EWRK_GHOST2 + 1]{};
-        const u_long elapsed = sys_wrk.count - displayed_shutter_frame;
-        if (elapsed <= 2)
-        {
-            for (int i = 0; i <= EWRK_GHOST2; ++i)
-            {
-                auto& enemy = ene_wrk[i];
-                const auto& target = displayed_shutter_targets[i];
-                if (target.flags && IsShutterTarget(enemy)
-                    && target.type == enemy.type && target.id == enemy.dat_no)
-                {
-                    restored_flags[i] = target.flags & ~enemy.sta;
-                    enemy.sta |= restored_flags[i];
-                }
-            }
-        }
-        memset(displayed_shutter_targets, 0, sizeof(displayed_shutter_targets));
         PhotoFlyChk();
         PhotoDmgChk();
         PhotoPointSet();
-        for (int i = 0; i <= EWRK_GHOST2; ++i)
-        {
-            ene_wrk[i].sta &= ~restored_flags[i];
-        }
 
         if (plyr_wrk.sta & 0x8000000)
         {
@@ -2073,7 +2032,6 @@ void PlyrPhotoChk()
 void EneFrameHitChk()
 {
     ENE_WRK *ew;
-    sceVu0FVECTOR tv;
     sceVu0FVECTOR rv;
     PP_JUDGE ppj;
     float dpe;
@@ -2084,6 +2042,7 @@ void EneFrameHitChk()
     u_char chk;
     u_char chk2;
 
+    const bool taking_photo = no_photo_tm == 0 && PhotoShutterPressed() && CanTakePhoto();
     chk2 = 0;
     chk = 0;
     ew = ene_wrk;
@@ -2126,51 +2085,51 @@ void EneFrameHitChk()
                     }
                 }
 
+                const bool in_capture_area = (ew->sta & 0x40) || dpe <= 510.0f;
                 if ((ew->sta & 0x1000000) == 0)
                 {
-                    ppj.num = 1;
-                    ppj.result[0] = 0;
-
-                    ppj.p[0][0] = ew->mpos.p0[0];
-                    ppj.p[0][1] = ew->mpos.p0[1];
-                    ppj.p[0][2] = ew->mpos.p0[2];
-                    ppj.p[0][3] = ew->mpos.p0[3];
-
-                    tv[2] = 200.0f;
-                    tv[0] = 0.0f;
-                    tv[1] = 0.0f;
-                    tv[3] = 0.0f;
-
-                    GetTrgtRot(ppj.p[0], camera.p, rv, 3);
-                    RotFvector(rv, tv);
-
-                    sceVu0AddVector(ppj.p[0], ppj.p[0], tv);
-
-
-                    // CheckPointDepth(&ppj);
-                    MikuPan_CheckPointDepthKeyed(
-                        &ppj, MIKUPAN_POINT_DEPTH_KEY_ENEMY_FRAME_HIT, i, 0);
-
-                    if (ppj.result[0] != 0 || dpe <= 300.f)
+                    bool visible = dpe <= 300.0f;
+                    if (!visible)
                     {
-                          ene_wrk[i].sta |= 0x200;
-                    }
-                }
+                        ppj.num = 1;
+                        sceVu0CopyVector(ppj.p[0], ew->mpos.p0);
+                        sceVu0FVECTOR offset = {0.0f, 0.0f, 200.0f, 0.0f};
+                        GetTrgtRot(ppj.p[0], camera.p, rv, 3);
+                        RotFvector(rv, offset);
+                        sceVu0AddVector(ppj.p[0], ppj.p[0], offset);
 
-                if (ew->sta & 0x40 || (dpe <= 510.0f && ew->sta & 0x20))
-                {
-                    if (ew->sta & 0x200 && ew->tr_rate != 0)
-                    {
-                        ene_wrk[i].sta |= 0x400;
-
-                        if (ew->type == 0 || ew->type == 1)
+                        if (taking_photo && in_capture_area && ew->tr_rate != 0)
                         {
-                            PlyrChargeCtrl(1, ew);
+                            // The shutter uses this frame's scene depth. A queued
+                            // query can still describe the preceding camera pose.
+                            GetCamI2DPos(ppj.p[0], &tx, &ty);
+                            visible = MikuPan_GPUDepthQueryPointVisibleWorldScreen(
+                                ppj.p[0], tx, ty) > 0;
                         }
                         else
                         {
-                            plyr_wrk.charge_rate = 3.0f;
+                            MikuPan_CheckPointDepthKeyed(
+                                &ppj, MIKUPAN_POINT_DEPTH_KEY_ENEMY_FRAME_HIT, i, 0);
+                            visible = ppj.result[0] != 0;
                         }
+                    }
+
+                    if (visible)
+                    {
+                        ew->sta |= 0x200;
+                    }
+                }
+
+                if (in_capture_area && (ew->sta & 0x200) && ew->tr_rate != 0)
+                {
+                    ew->sta |= kShutterHit;
+                    if (ew->type == 0 || ew->type == 1)
+                    {
+                        PlyrChargeCtrl(1, ew);
+                    }
+                    else
+                    {
+                        plyr_wrk.charge_rate = 3.0f;
                     }
                 }
             }
@@ -5880,27 +5839,22 @@ void PlayerWarpRoomLoadReq()
 
 int ShutterChanceChk()
 {
-    memset(displayed_shutter_targets, 0, sizeof(displayed_shutter_targets));
     if (plyr_wrk.mode != PMODE_FINDER || (plyr_wrk.sta & 0x1000)
         || no_photo_tm != 0 || !CanTakePhoto())
     {
         return 0;
     }
 
-    displayed_shutter_frame = sys_wrk.count;
-    int visible = 0;
     for (int i = 0; i <= EWRK_GHOST2; ++i)
     {
         const auto& enemy = ene_wrk[i];
         if (IsShutterTarget(enemy)
             && (enemy.sta & (kShutterHit | kShutterChance)) == (kShutterHit | kShutterChance))
         {
-            displayed_shutter_targets[i] = {enemy.sta & (kShutterAimFlags | kShutterChance),
-                                             enemy.type, enemy.dat_no};
-            visible = 1;
+            return 1;
         }
     }
-    return visible;
+    return 0;
 }
 
 void PlayerWarpReq2(u_char dat_no)

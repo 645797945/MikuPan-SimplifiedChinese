@@ -10,6 +10,8 @@
 #define MIKUPAN_POINT_DEPTH_KEY_FURN_FRAME_POINT 3
 #define MIKUPAN_POINT_DEPTH_KEY_FURN_HINT 4
 
+uint32_t MikuPan_EnemyInstanceId(int slot);
+
 static inline void MikuPan_CheckPointDepthKeyed(PP_JUDGE *ppj, int kind,
                                                 int object_id,
                                                 int point_base)
@@ -19,6 +21,13 @@ static inline void MikuPan_CheckPointDepthKeyed(PP_JUDGE *ppj, int kind,
     if (ppj == NULL)
     {
         return;
+    }
+
+    // An earlier occupant of this enemy slot can still have a pending GPU result.
+    if (kind == MIKUPAN_POINT_DEPTH_KEY_ENEMY_IN_DISPLAY
+        || kind == MIKUPAN_POINT_DEPTH_KEY_ENEMY_FRAME_HIT)
+    {
+        object_id = static_cast<int>(MikuPan_EnemyInstanceId(object_id));
     }
 
     for (i = 0; i < ppj->num; i++)

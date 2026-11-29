@@ -76,6 +76,18 @@ static u_short es_adpcm_tm = 0;
 
 #define ADDRESS 0x7e0000
 
+static uint32_t next_enemy_instance_id;
+static uint32_t enemy_instance_ids[EWRK_AUTO + 1];
+
+uint32_t MikuPan_EnemyInstanceId(int slot)
+{
+    if (slot < EWRK_GHOST0 || slot > EWRK_AUTO || !(ene_wrk[slot].sta & 1))
+    {
+        return 0;
+    }
+    return enemy_instance_ids[slot];
+}
+
 void EneCtrlMain()
 {
     u_char i;
@@ -528,6 +540,8 @@ void InitEneWrk(u_char wrk_no)
     ew = &ene_wrk[wrk_no];
 
     *ew = {};
+    next_enemy_instance_id = (next_enemy_instance_id % 0x7fffffffu) + 1;
+    enemy_instance_ids[wrk_no] = next_enemy_instance_id;
 
     InitMoveBox(&ew->move_box);
 
