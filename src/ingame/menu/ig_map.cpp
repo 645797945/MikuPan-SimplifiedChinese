@@ -12,6 +12,7 @@
 #include "ingame/info/inf_disp.h"
 #include "ingame/map/door_ctl.h"
 #include "ingame/map/map_ctrl.h"
+#include "ingame/menu/ig_file.h"
 #include "ingame/menu/ig_menu.h"
 #include "ingame/menu/ig_spd_menu.h"
 #include "ingame/menu/item.h"
@@ -20,7 +21,6 @@
 #include "mikupan/io/mikupan_controller.h"
 #include "mikupan/mikupan_memory.h"
 #include "mikupan/mikupan_utils.h"
-#include "mikupan/rendering/mikupan_font_textures.h"
 #include "mikupan/rendering/mikupan_gpu.h"
 #include "mikupan/rendering/mikupan_renderer.h"
 #include "mikupan/ui/mikupan_ui.h"
@@ -128,8 +128,7 @@ static void MikuPan_MapMouseInput(void)
     }
 
     if (mouse.right_pressed
-        || (mouse.left_pressed && !MikuPanFonts::UsesChineseGlyphGrid()
-            && MikuPan_LegacyMouseHit(map_command_x, map_back_y, 127, 24)))
+        || (mouse.left_pressed && MikuPan_LegacyMouseHit(map_command_x, map_back_y, 127, 24)))
     {
         MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
     }
@@ -1473,10 +1472,11 @@ static void DspLayOut(short int pos_x, short int pos_y, u_char alpha)
 #endif
     PutSpriteYW(MAP_FNT_ZOOM, MAP_FNT_MOOV, pos_x, pos_y + 30, 0.0f, 0x808080, alpha, 1.0f, 1.0f, 0, 0xff, 1, 0, 0);
 
-    if (!MikuPanFonts::UsesChineseGlyphGrid())
+    DrawBoundButton(0x1e000, MIKUPAN_CONTROLLER_TRIANGLE,
+                    pos_x + map_command_x, pos_y + map_back_y, alpha);
+    if (!DrawChineseMenuCaption(MNU_GRB_CAP_EXIT, pos_x + map_command_x + 27,
+                                pos_y + map_back_y + 4, alpha, 0x1e000))
     {
-        DrawButtonTex(0x1e000, 1, pos_x + map_command_x, pos_y + map_back_y, alpha);
-
 #ifndef BUILD_EU_VERSION
         ssd = spr_dat[MAP_FNT_DOT1];
 

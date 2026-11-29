@@ -4,6 +4,7 @@
 #include "ig_menu.h"
 
 #include <cstdio>
+#include <cstring>
 
 #include "mikupan/mikupan_memory.h"
 #include "mikupan/mikupan_textoverride.h"
@@ -13,6 +14,7 @@
 #include "mikupan/ui/mikupan_rml_options.h"
 #include "graphics/graph2d/effect.h"
 #include "graphics/graph2d/effect_sub.h"
+#include "graphics/graph2d/message_prompts.h"
 // #include "graphics/graph2d/tim2.h"
 #include "graphics/motion/mdlwork.h"
 #include "ingame/info/inf_disp.h"
@@ -576,6 +578,78 @@ static uint32_t GetJapaneseMessageOffset(u_char* data, uint32_t size,
     return target >= first && target < size ? target : 0;
 }
 
+static void PatchJapaneseTutorialPrompts(u_char category, int message_no,
+                                         u_char* text, uint32_t size)
+{
+    struct Prompt
+    {
+        uint16_t offset;
+        const char* original;
+        InlinePromptGlyph glyph;
+    };
+    static constexpr Prompt menu[] = {
+        {16, "\xf0\x09", InlinePromptGlyph::Menu},
+    };
+    static constexpr Prompt camera[] = {
+        {42, "\xf0\x08", InlinePromptGlyph::RaiseCamera},
+        {90, "\xf0\x06", InlinePromptGlyph::Shutter},
+        {106, "\x12\x36", InlinePromptGlyph::ShutterAlternate},
+        {145, "\xf1\x60\xf0\x9b\xf3\xc4\xf3\xc5", InlinePromptGlyph::FinderAim},
+        {181, "\xf0\x09", InlinePromptGlyph::QuickTurn},
+        {219, "\xf1\x15\xf0\x9b\xf3\xc4\xf3\xc5", InlinePromptGlyph::FinderMove},
+    };
+    static constexpr Prompt combat[] = {
+        {24, "\xf0\x08", InlinePromptGlyph::RaiseCamera},
+        {47, "\xf0\x06", InlinePromptGlyph::Shutter},
+    };
+    static constexpr Prompt upgrade[] = {
+        {62, "\xf0\x09", InlinePromptGlyph::Menu},
+        {243, "\x0c\x36", InlinePromptGlyph::SpecialAbility},
+    };
+    struct Tutorial
+    {
+        int category;
+        int number;
+        uint16_t length;
+        const Prompt* prompts;
+        int count;
+    };
+    static constexpr Tutorial tutorials[] = {
+        {2, 37, 57, menu, 1},
+        {20, 33, 252, camera, 6},
+        {20, 35, 242, combat, 2},
+        {20, 36, 304, upgrade, 2},
+    };
+    for (const auto& tutorial : tutorials)
+    {
+        if (category != tutorial.category || message_no != tutorial.number)
+            continue;
+        if (size != tutorial.length || text[size - 1] != 0xff)
+            return;
+
+        for (int j = 0; j < tutorial.count; ++j)
+        {
+            const auto& prompt = tutorial.prompts[j];
+            const size_t length = std::strlen(prompt.original);
+            if (prompt.offset + length >= size
+                || std::memcmp(text + prompt.offset, prompt.original, length) != 0)
+                return;
+        }
+
+        // The file reader counts pages from adjacent archive pointers.
+        // Keep both offsets and every original page terminator in place.
+        for (int j = 0; j < tutorial.count; ++j)
+        {
+            const auto& prompt = tutorial.prompts[j];
+            auto* replacement = text + prompt.offset;
+            replacement[0] = 0xf4;
+            replacement[1] = static_cast<u_char>(prompt.glyph);
+            std::memset(replacement + 2, 0xfc, std::strlen(prompt.original) - 2);
+        }
+        return;
+    }
+}
+
 static int64_t GetJapaneseIngameMessage(u_char type, int msg_no, int group = -1)
 {
     static u_char empty_message[] = {0xff};
@@ -613,8 +687,17 @@ static int64_t GetJapaneseIngameMessage(u_char type, int msg_no, int group = -1)
     }
 
     const uint32_t message = GetJapaneseMessageOffset(data, size, category, msg_no);
-    return message != 0
-        ? reinterpret_cast<int64_t>(data + message) : empty;
+    if (message == 0)
+        return empty;
+
+    auto* text = data + message;
+    if (group < 0 && MikuPanFonts::UsesChineseGlyphGrid() && (type == 2 || type == 20))
+    {
+        const uint32_t next = GetJapaneseMessageOffset(data, size, category, msg_no + 1);
+        if (next > message)
+            PatchJapaneseTutorialPrompts(type, msg_no, text, next - message);
+    }
+    return reinterpret_cast<int64_t>(text);
 }
 #endif
 

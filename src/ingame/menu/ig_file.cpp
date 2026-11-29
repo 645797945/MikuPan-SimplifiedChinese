@@ -1950,6 +1950,18 @@ void RelationShip()
     }
 }
 
+static constexpr MenuMouseArea japanese_relationship_controls{432, 5, 201, 74};
+static constexpr MenuMouseArea japanese_relationship_group_keys{468, 54, 48, 24};
+
+static MenuMouseArea RelationshipGroupKeyArea(bool japanese)
+{
+    if (japanese)
+        return japanese_relationship_group_keys;
+
+    const auto& keys = spr_dat[MAP_FNT_L1R1];
+    return {keys.x - 45.0f, keys.y + rel_csr.offy + 97.0f, 48, 24};
+}
+
 static void RelationshipMouseInput()
 {
     MikuPan_LegacyMouseState mouse;
@@ -1962,12 +1974,11 @@ static void RelationshipMouseInput()
     }
     if (rel_csr.attribute & 1)
         return;
-    const auto& group_keys = spr_dat[MAP_FNT_L1R1];
-    const float group_x = group_keys.x - 45;
-    const float group_y = group_keys.y + rel_csr.offy + (MikuPan_IsJapaneseGameData() ? 100 : 97);
-    if (mouse.left_pressed && MikuPan_LegacyMouseHit(group_x, group_y, 48, 24))
+    const bool japanese = MikuPan_IsJapaneseGameData();
+    const auto group_keys = RelationshipGroupKeyArea(japanese);
+    if (mouse.left_pressed && group_keys.Hit())
     {
-        MikuPan_QueueLegacyControllerButton(mouse.x < group_x + 24
+        MikuPan_QueueLegacyControllerButton(mouse.x < group_keys.x + group_keys.width * 0.5f
             ? MIKUPAN_CONTROLLER_L1 : MIKUPAN_CONTROLLER_R1);
         return;
     }
@@ -1977,6 +1988,8 @@ static void RelationshipMouseInput()
             ? MIKUPAN_CONTROLLER_L1 : MIKUPAN_CONTROLLER_R1);
         return;
     }
+    if (japanese && japanese_relationship_controls.Hit())
+        return;
     if (!mouse.moved && !mouse.left_pressed)
         return;
 
@@ -2850,6 +2863,7 @@ void RelDspBackGrd()
 {
     const bool japanese = MikuPan_IsJapaneseGameData();
     const bool show_controls = !japanese || !(rel_csr.attribute & 0x1);
+    const int control_priority = japanese ? 0x12000 : 0x14000;
     int i;
     int j;
     SPRT_DAT ssd;
@@ -2921,7 +2935,7 @@ void RelDspBackGrd()
         ssd = {heading, 1, 11, 246, 50, 190, 32 + rel_csr.offy, 0x1e000, 0x80};
         CopySprDToSpr(&ds, &ssd);
         DispRelationshipLabel(ds);
-        ssd_fnt = {instructions, 1, 1, 126, 95, 500, 122, 0x1e000, 0x80};
+        ssd_fnt = {instructions, 1, 1, 126, 95, 536, 7, control_priority, 0x80};
         ssd_sakka = {group_names, 1, 1, 87, 25, 25, 97, 0x1e000, 0x80};
         ssd_himuro = {group_names, 1, 26, 87, 25, 26, 337, 0x1e000, 0x80};
         ssd_hina = {group_names, 1, 51, 87, 25, 512, 375, 0x1e000, 0x80};
@@ -2975,25 +2989,38 @@ void RelDspBackGrd()
 
     PutSpriteYW(MAP_BACK_MASK1, MAP_BACK_MASK4, 0.0f, 0.0f, 0.0f, 0x808080, 80.0f, 2.6890757f, 2.698795f, 1, 0xff, 1, 0, 0);
 
-    const auto label = [&](SPRT_DAT sprite) {
-        sprite.y += rel_csr.offy;
+    const auto label = [&](SPRT_DAT sprite, int offset_y, float scale = 1.0f) {
+        sprite.y += offset_y;
         CopySprDToSpr(&ds, &sprite);
+        ds.scw = ds.sch = scale;
+        ds.csx = ds.x;
+        ds.csy = ds.y;
         ds.tex1 = SCE_GS_SET_TEX1_1(1, 0, SCE_GS_LINEAR, SCE_GS_LINEAR_MIPMAP_LINEAR, 0, 0, 0);
         DispRelationshipLabel(ds);
     };
-    label(ssd_sakka);
+    label(ssd_sakka, rel_csr.offy);
     if (ingame_wrk.msn_no > 1 || (japanese && ingame_wrk.clear_count != 0))
-        label(ssd_muna);
-    label(ssd_himuro);
-    label(ssd_hina);
+        label(ssd_muna, rel_csr.offy);
+    label(ssd_himuro, rel_csr.offy);
+    label(ssd_hina, rel_csr.offy);
 
     if (show_controls)
     {
+        if (japanese)
+        {
+            const auto& panel = japanese_relationship_controls;
+            SetSquareS(0x13000, panel.x - 320, panel.y - 224,
+                       panel.x + panel.width - 320, panel.y + panel.height - 224,
+                       0x40, 0x40, 0x40, 0x60);
+        }
+        else
+        {
 #ifdef BUILD_EU_VERSION
-        SetSquareS(0x1e000, 100.0f, rel_csr.offy - 0x80, 310.0f, rel_csr.offy - 13, 0x40, 0x40, 0x40, 0x40);
+            SetSquareS(0x1e000, 100.0f, rel_csr.offy - 0x80, 310.0f, rel_csr.offy - 13, 0x40, 0x40, 0x40, 0x40);
 #else
-        SetSquareS(0x1e000, 100.0f, rel_csr.offy - (japanese ? 0x63 : 0x80), 300.0f, rel_csr.offy - 13, 0x40, 0x40, 0x40, 0x40);
+            SetSquareS(0x1e000, 100.0f, rel_csr.offy - 0x80, 300.0f, rel_csr.offy - 13, 0x40, 0x40, 0x40, 0x40);
 #endif
+        }
 
         SetSprFile(MikuPan_GetHostAddress(SPRT_ADDRESS));
         if (!japanese)
@@ -3001,18 +3028,18 @@ void RelDspBackGrd()
             ssd_fnt.w += 30;
             ssd_fnt.x -= 18;
         }
-        label(ssd_fnt);
+        label(ssd_fnt, japanese ? 0 : rel_csr.offy, japanese ? 0.75f : 1.0f);
         SetSprFile(MikuPan_GetHostAddress(SPRT_ADDRESS_2));
 
-        DrawButtonTex(0x14000, 3, spr_dat[MAP_DIRECTION].x - 45,
-                      spr_dat[MAP_DIRECTION].y + rel_csr.offy + (japanese ? 75 : 69), 0x64);
-        DrawBoundDirections(0x14000, spr_dat[MAP_DIRECTION].x - 85,
-                            spr_dat[MAP_DIRECTION].y + rel_csr.offy + (japanese ? 100 : 97), 0x64);
-        const auto& floor_keys = spr_dat[MAP_FNT_L1R1];
-        const float key_x = floor_keys.x - 45;
-        const float key_y = floor_keys.y + rel_csr.offy + (japanese ? 100 : 97);
-        DrawBoundButton(0x14000, MIKUPAN_CONTROLLER_L1, key_x, key_y, 0x64);
-        DrawBoundButton(0x14000, MIKUPAN_CONTROLLER_R1, key_x + 24, key_y, 0x64);
+        const auto& directions = spr_dat[MAP_DIRECTION];
+        const auto group_keys = RelationshipGroupKeyArea(japanese);
+        DrawButtonTex(control_priority, 3, japanese ? 476 : directions.x - 45,
+                      japanese ? 6 : directions.y + rel_csr.offy + 69, 0x64);
+        DrawBoundDirections(control_priority, japanese ? 436 : directions.x - 85,
+                            japanese ? 31 : directions.y + rel_csr.offy + 97, 0x64);
+        DrawBoundButton(control_priority, MIKUPAN_CONTROLLER_L1, group_keys.x, group_keys.y, 0x64);
+        DrawBoundButton(control_priority, MIKUPAN_CONTROLLER_R1,
+                        group_keys.x + group_keys.width * 0.5f, group_keys.y, 0x64);
 
         if (!japanese)
         {
@@ -3022,7 +3049,7 @@ void RelDspBackGrd()
             ssd.alpha = alpha;
             ssd.x = 474;
             ssd.y = 96;
-            label(ssd);
+            label(ssd, rel_csr.offy);
         }
     }
 
@@ -3203,6 +3230,33 @@ void TestPk2DataSou(long long sendtexaddr)
     SimpleDispSprtDS(&ssd, (u_int)sendtexaddr, ttest_count, NULL, NULL, 0x64);
 }
 
+bool DrawChineseMenuCaption(u_short label, int x, int y, u_char alpha, int priority)
+{
+    if (!MikuPan_IsJapaneseGameData() || !MikuPanFonts::UsesChineseGlyphGrid()
+        || label < MNU_GRB_CAP_MENU || label > MNU_GRB_CAP_PROTECT)
+        return false;
+
+    // Glyph codes from the Simplified Chinese SLPS-25074 font atlas.
+    static constexpr u_char labels[][5] = {
+        {0xf2, 0xbe, 0xf1, 0xd4, 0xff}, // 菜单
+        {0xf2, 0xfe, 0xf0, 0x32, 0xff}, // 移动
+        {0xf1, 0x72, 0xf0, 0x1d, 0xff}, // 返回
+        {0xb0, 0x82, 0xff},             // 使用
+        {0xf0, 0xaf, 0xf0, 0xd5, 0xff}, // 选择
+        {0x6c, 0x59, 0xf3, 0x12, 0xff}, // 下一页
+        {0x83, 0x8f, 0xff},             // 放大
+        {0xf0, 0x75, 0xf0, 0xdf, 0xff}, // 保护
+    };
+    static_assert(std::size(labels) == MNU_GRB_CAP_PROTECT - MNU_GRB_CAP_MENU + 1);
+    u_char text[sizeof(labels[0])];
+    memcpy(text, labels[label - MNU_GRB_CAP_MENU], sizeof(text));
+    STR_DAT style{text, x, y, 0, 0x80, 0x80, 0x80, alpha, priority};
+    DISP_STR draw;
+    CopyStrDToStr(&draw, &style);
+    SetMessageV2(&draw);
+    return true;
+}
+
 void DispCaption(int no, u_char alp)
 {
     int i;
@@ -3257,13 +3311,10 @@ void DispCaption(int no, u_char alp)
     for (i = 0; i < 4 && cdp->cds[i].str != 0; i++)
     {
         cdsp = &cdp->cds[i];
-        if (MikuPanFonts::UsesChineseGlyphGrid()
-            && cdsp->str >= MNU_GRB_CAP_MENU && cdsp->str <= MNU_GRB_CAP_PROTECT)
-        {
-            continue;
-        }
-
         DrawButtonTexNZ(0xa000, cdsp->mark, clp->x + cdsp->x, clp->y + cdsp->y + 1, alp);
+        if (DrawChineseMenuCaption(cdsp->str, clp->x + cdsp->x + 27,
+                                   clp->y + cdsp->y + 4, alp, pri))
+            continue;
 
         ssd = spr_dat[cdsp->str];
 

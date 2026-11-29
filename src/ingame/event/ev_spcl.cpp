@@ -858,6 +858,17 @@ enum class PuzzleLabelSheet { Star, StarMoves, Dial, Doll, Statue, Candle, Shrin
 
 static void DispPuzzleLabel(SPRT_SDAT* sprite, int tex_index, u_char fade, PuzzleLabelSheet sheet)
 {
+    SPRT_SDAT text_only;
+    if (sheet == PuzzleLabelSheet::Doll)
+    {
+        constexpr int icon_width = 43;
+        text_only = *sprite;
+        text_only.u += icon_width;
+        text_only.x += icon_width;
+        text_only.w -= icon_width;
+        sprite = &text_only;
+    }
+
     if (MikuPan_IsJapaneseGameData() && MikuPanFonts::UsesChineseGlyphGrid())
     {
         static const auto atlas = [] {
@@ -876,34 +887,25 @@ static void DispPuzzleLabel(SPRT_SDAT* sprite, int tex_index, u_char fade, Puzzl
         }();
         if (atlas.id)
         {
-            // The doll sprite contains controller artwork to the left of its text.
-            struct Offset { int u, v, icon_width; };
+            struct Offset { int u, v; };
             static constexpr Offset offsets[] = {
-                {  0,   0,  0}, // Star
-                {  0, 132,  0}, // StarMoves
-                {256,   0,  0}, // Dial
-                {255, -46, 43}, // Doll
-                {256, 216,  0}, // Statue
-                {-322, 97,  0}, // Candle
-                {  0, 380,  0}, // Shrine
+                {  0,   0}, // Star
+                {  0, 132}, // StarMoves
+                {256,   0}, // Dial
+                {255, -46}, // Doll
+                {256, 216}, // Statue
+                {-322, 97}, // Candle
+                {  0, 380}, // Shrine
             };
             const auto& offset = offsets[static_cast<int>(sheet)];
-            if (offset.icon_width)
-            {
-                auto icons = *sprite;
-                icons.w = offset.icon_width;
-                icons.h = 32;
-                SimpleDispSprt(&icons, MikuPan_GetHostAddress(EVENT_ADDRESS), tex_index,
-                               nullptr, nullptr, fade);
-            }
             SPRT_DAT data{};
             data.tex0 = SCE_GS_SET_TEX0_1(0, 8, SCE_GS_PSMCT32, 9, 9, 1,
                 SCE_GS_MODULATE, 0, SCE_GS_PSMCT32, 0, 0, 0);
-            data.u = sprite->u + offset.u + offset.icon_width;
+            data.u = sprite->u + offset.u;
             data.v = sprite->v + offset.v;
-            data.w = sprite->w - offset.icon_width;
+            data.w = sprite->w;
             data.h = sprite->h;
-            data.x = sprite->x + offset.icon_width;
+            data.x = sprite->x;
             data.y = sprite->y;
             data.pri = sprite->pri << 12;
             data.alpha = sprite->alp * fade / 100;
@@ -918,6 +920,11 @@ static void DispPuzzleLabel(SPRT_SDAT* sprite, int tex_index, u_char fade, Puzzl
         SimpleDispSprtLNR(sprite, MikuPan_GetHostAddress(EVENT_ADDRESS), tex_index, nullptr, nullptr, fade, 0);
     else
         SimpleDispSprt(sprite, MikuPan_GetHostAddress(EVENT_ADDRESS), tex_index, nullptr, nullptr, fade);
+}
+
+static void DrawPuzzleDirectionPad(const SPRT_SDAT& slot, u_char alpha)
+{
+    DrawBoundDirectionPad(0xa000, slot.x + (slot.w - 42) / 2.0f, slot.y, alpha, false);
 }
 
 void SimpleDispSprtDatCopy(SPRT_SDAT *org, SPRT_SDAT *cpy)
@@ -2443,7 +2450,7 @@ void StarPuzzleDisp()
     DispPuzzleLabel(&spev00_sp_cpf2[0], 20, alp_rate, PuzzleLabelSheet::StarMoves);
     DispPuzzleLabel(&spev00_sp_cpf2[moves], 20, alp_rate, PuzzleLabelSheet::StarMoves);
 
-    SimpleDispSprt(spev00_sp_cap, MikuPan_GetHostAddress(EVENT_ADDRESS), 19, NULL, NULL, alp_rate);
+    DrawPuzzleDirectionPad(spev00_sp_cap[0], alp_rate);
 
     DrawButtonTex(0xa000, 3, spev00_cbt_pos[0][0], spev00_cbt_pos[0][1], alp_rate);
     DrawButtonTex(0xa000, 1, spev00_cbt_pos[1][0], spev00_cbt_pos[1][1], alp_rate);
@@ -3233,48 +3240,29 @@ void DialKeyDoorDisp()
         }
     }
 
-    SimpleDispSprtDatCopy(spev01_sp_cpf, &ssd);
+    auto move_label = spev01_sp_cpf[1];
+    move_label.h /= 2;
+    move_label.v += move_label.h;
+    move_label.y = 25;
+    move_label.alp = spev_wrk.csr[1];
+    DispPuzzleLabel(&move_label, 18, alp_rate, PuzzleLabelSheet::Dial);
 
-    ssd.alp = spev_wrk.csr[1];
+    auto confirm_label = spev01_sp_cpf[0];
+    confirm_label.y = 51;
+    confirm_label.alp = spev_wrk.csr[1];
+    DispPuzzleLabel(&confirm_label, 18, alp_rate, PuzzleLabelSheet::Dial);
 
-    DispPuzzleLabel(&ssd, 18, alp_rate, PuzzleLabelSheet::Dial);
-
+    auto cancel_label = spev01_sp_cpf[dkey_wrk.count == 0 ? 1 : 2];
     if (dkey_wrk.count == 0)
-    {
-        SimpleDispSprtDatCopy(&spev01_sp_cpf[1], &ssd);
+        cancel_label.h /= 2;
+    cancel_label.y = 77;
+    cancel_label.alp = spev_wrk.csr[1];
+    DispPuzzleLabel(&cancel_label, 18, alp_rate, PuzzleLabelSheet::Dial);
 
-        ssd.h = spev01_sp_cpf[1].h / 2;
-        ssd.alp = spev_wrk.csr[1];
-
-        DispPuzzleLabel(&ssd, 18, alp_rate, PuzzleLabelSheet::Dial);
-    }
-    else
-    {
-        SimpleDispSprtDatCopy(&spev01_sp_cpf[2], &ssd);
-
-        ssd.y = spev01_sp_cpf[1].y;
-        ssd.alp = spev_wrk.csr[1];
-
-        DispPuzzleLabel(&ssd, 18, alp_rate, PuzzleLabelSheet::Dial);
-    }
-
-    SimpleDispSprtDatCopy(&spev01_sp_cpf[1], &ssd);
-
-    ssd.h = spev01_sp_cpf[1].h / 2;
-    ssd.v = spev01_sp_cpf[1].v + ssd.h;
-    ssd.y = spev01_sp_cpf[1].y + ssd.h;
-    ssd.alp = spev_wrk.csr[1];
-
-    DispPuzzleLabel(&ssd, 18, alp_rate, PuzzleLabelSheet::Dial);
-
-    SimpleDispSprtDatCopy(spev01_sp_cap, &ssd);
-
-    ssd.alp = spev_wrk.csr[1];
-
-    SimpleDispSprt(&ssd, MikuPan_GetHostAddress(EVENT_ADDRESS), 19, NULL, NULL, alp_rate);
-
-    DrawButtonTex(0xa000, 3, spev01_cbt_pos[0][0], spev01_cbt_pos[0][1], spev_wrk.csr[1]);
-    DrawButtonTex(0xa000, 1, spev01_cbt_pos[1][0], spev01_cbt_pos[1][1], spev_wrk.csr[1]);
+    const u_char prompt_alpha = spev_wrk.csr[1] * alp_rate / 100;
+    DrawBoundDirectionPad(0xa000, 26, 22, prompt_alpha, false);
+    DrawButtonTex(0xa000, 3, 35, 49, prompt_alpha);
+    DrawButtonTex(0xa000, 1, 35, 75, prompt_alpha);
 
     if (dkey_wrk.mode == DIAL_KEY_MODE_GOOD)
     {
@@ -4789,6 +4777,7 @@ void SpecialEventDisp003(int no)
     }
 
     DispPuzzleLabel(&spev03_sp_cap[0], 11, 100, PuzzleLabelSheet::Doll);
+    DrawBoundDirectionPad(0xa000, spev03_sp_cap[0].x, spev03_sp_cap[0].y, 0x80, true);
 #ifdef BUILD_EU_VERSION
     SimpleDispSprt(&spev03_sp_cap[1], MikuPan_GetHostAddress(EVENT_ADDRESS), 11, NULL, NULL, 0x64);
     SimpleDispSprt(&spev03_sp_cap[2], MikuPan_GetHostAddress(EVENT_ADDRESS), 11, NULL, NULL, 0x64);
@@ -5572,16 +5561,17 @@ void SpecialEventDisp004()
         SimpleDispSprt(&spev04_sp_bd2[i], MikuPan_GetHostAddress(EVENT_ADDRESS), 9, NULL, NULL, 0x64);
     }
 
-    SimpleDispSprtDatCopy(&spev04_sp_cpt[0], &ssd);
-#ifdef BUILD_EU_VERSION
-#else
-
-    ssd.u += 12;
-    ssd.w -= 24;
-    ssd.x += 12;
-
+    const bool japanese_game_data = MikuPan_IsJapaneseGameData();
+    if (!japanese_game_data)
+    {
+        SimpleDispSprtDatCopy(&spev04_sp_cpt[0], &ssd);
+#ifndef BUILD_EU_VERSION
+        ssd.u += 12;
+        ssd.w -= 24;
+        ssd.x += 12;
 #endif
-    SimpleDispSprt(&ssd, MikuPan_GetHostAddress(EVENT_ADDRESS), 10, NULL, NULL, 0x64);
+        SimpleDispSprt(&ssd, MikuPan_GetHostAddress(EVENT_ADDRESS), 10, NULL, NULL, 0x64);
+    }
 
     SimpleDispSprtDatCopy(&spev04_sp_cap[0], &ssd);
 #ifdef BUILD_EU_VERSION
@@ -5593,6 +5583,8 @@ void SpecialEventDisp004()
 #endif
     DispPuzzleLabel(&ssd, 11, 100, PuzzleLabelSheet::Statue);
 
+    if (japanese_game_data)
+        DrawBoundDirectionPad(0xa000, 427, 335, 0x64, spev_wrk.mode == BTZ_PZL_MODE_SLCT);
     if (spev_wrk.mode == BTZ_PZL_MODE_SLCT)
     {
 #ifdef BUILD_EU_VERSION
@@ -6589,7 +6581,7 @@ void SpecialEventDisp014(int no)
     }
 
     DispPuzzleLabel(&spev20_sp_cpf[0], 11, 100, PuzzleLabelSheet::Candle);
-    SimpleDispSprt(&spev20_sp_cdl5[0], MikuPan_GetHostAddress(EVENT_ADDRESS), 15, NULL, NULL, 0x64);
+    DrawPuzzleDirectionPad(spev20_sp_cdl5[0], 0x64);
 
     DrawButtonTex(0xa000, 3, spev20_cbt_pos[0][0], spev20_cbt_pos[0][1], 0x64);
     DrawButtonTex(0xa000, 2, spev20_cbt_pos[1][0], spev20_cbt_pos[1][1], 0x64);
@@ -10566,7 +10558,7 @@ void ZushiBonjiDisp(int bonji_no)
         DispPuzzleLabel(&spev21_sp_cpf[i], 17, 100, PuzzleLabelSheet::Shrine);
     }
 
-    SimpleDispSprtLNR(spev21_sp_cap, MikuPan_GetHostAddress(EVENT_ADDRESS), 18, NULL, NULL, 0x64, 0);
+    DrawPuzzleDirectionPad(spev21_sp_cap[0], 0x64);
 
     DrawButtonTex(0xa000, 3, spev21_sp_cap[1].x, spev21_sp_cap[1].y, 0x64);
     DrawButtonTex(0xa000, 1, spev21_sp_cap[2].x, spev21_sp_cap[2].y, 0x64);

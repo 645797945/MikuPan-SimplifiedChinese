@@ -38,6 +38,12 @@ CameraCell CameraFilmCell(int index, bool japanese)
                     : CameraCell{short(204 + (index / 2) * 205), short(129 + (index % 2) * 49), 197, 45};
 }
 
+CameraCell CameraPowerCell(int index, bool japanese)
+{
+    return japanese ? CameraCell{378, short(118 + index * 40), 236, 38}
+                    : CameraCell{204, short(129 + index * 32), 402, 30};
+}
+
 CameraCell CameraAbilityCell(int index, bool special, bool japanese)
 {
     return japanese ? CameraCell{short((special ? 406 : 184) + index * 42), 282, 40, 40}
@@ -54,109 +60,61 @@ CameraCell CameraChoiceCell(int index, bool japanese)
     return japanese ? CameraCell{short(212 + index * japanese_choice_spacing), 382, 90, 27}
                     : CameraCell{short(178 + index * 132), 380, 120, 27};
 }
-}
 
-static void MikuPan_CameraMenuMouseInput(void)
+CameraCell CameraMouseCell(int cursor, int index, bool japanese)
 {
-    MikuPan_LegacyMouseState mouse;
-    if (!MikuPan_LegacyMouseGetState(&mouse))
+    switch (cursor)
     {
-        return;
-    }
-
-    const bool japanese = MikuPan_IsJapaneseGameData();
-    for (int i = 0; i < 4; i++)
-    {
-        const auto cell = CameraCommandCell(i, japanese);
-        if (!MikuPan_LegacyMouseHit(cell.x, cell.y, cell.w, cell.h))
-        {
-            continue;
-        }
-        if (mouse.moved && cmr_menu_wrk.csr[0] != i)
-        {
-            cmr_menu_wrk.csr[0] = i;
-            SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 1);
-        }
-        if (mouse.left_pressed)
-        {
-            cmr_menu_wrk.csr[0] = i;
-            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
-        }
-        break;
-    }
-    if (mouse.right_pressed)
-    {
-        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
+    case 0:
+        return CameraCommandCell(index, japanese);
+    case 1:
+        return poss_item[index + 1] || flm_exp_flg[index + 1]
+            ? CameraFilmCell(index, japanese) : CameraCell{};
+    case 2:
+        return CameraPowerCell(index, japanese);
+    case 3:
+        return cam_custom_wrk.func_sub[index] ? CameraAbilityCell(index, false, japanese) : CameraCell{};
+    case 4:
+        return cam_custom_wrk.func_spe[index] ? CameraAbilityCell(index, true, japanese) : CameraCell{};
+    default:
+        return CameraChoiceCell(index, japanese);
     }
 }
 
-static void MikuPan_CameraFilmMouseInput(void)
+void CameraMouseInput(char& error)
 {
     MikuPan_LegacyMouseState mouse;
     if (!MikuPan_LegacyMouseGetState(&mouse))
-    {
         return;
-    }
-
-    const bool japanese = MikuPan_IsJapaneseGameData();
-    for (int i = 0; i < 4; i++)
-    {
-        const auto cell = CameraFilmCell(i, japanese);
-        if (!MikuPan_LegacyMouseHit(cell.x, cell.y, cell.w, cell.h))
-        {
-            continue;
-        }
-        if (mouse.moved && cmr_menu_wrk.csr[1] != i)
-        {
-            cmr_menu_wrk.csr[1] = i;
-            SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 1);
-        }
-        if (mouse.left_pressed)
-        {
-            cmr_menu_wrk.csr[1] = i;
-            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
-        }
-        break;
-    }
-    if (mouse.right_pressed)
-    {
-        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
-    }
-}
-
-static void MikuPan_CameraYesNoMouseInput(void)
-{
-    MikuPan_LegacyMouseState mouse;
-    if (!MikuPan_LegacyMouseGetState(&mouse))
-    {
-        return;
-    }
-
-    const bool japanese = MikuPan_IsJapaneseGameData();
-    for (int i = 0; i < 2; i++)
-    {
-        const auto cell = CameraChoiceCell(i, japanese);
-        if (!MikuPan_LegacyMouseHit(cell.x, cell.y, cell.w, cell.h))
-        {
-            continue;
-        }
-        if (mouse.moved && cmr_menu_wrk.csr[5] != i)
-        {
-            cmr_menu_wrk.csr[5] = i;
-            SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 1);
-        }
-        if (mouse.left_pressed)
-        {
-            cmr_menu_wrk.csr[5] = i;
-            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
-        }
-        break;
-    }
 
     if (mouse.right_pressed)
     {
         MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
+        return;
     }
+    if (!mouse.moved && !mouse.left_pressed)
+        return;
+
+    constexpr int cell_counts[] = {4, 4, 3, 5, 5, 2};
+    const int cursor = cmr_menu_wrk.yn_mode ? 5 : (cmr_menu_wrk.mode + 1) % 5;
+    const bool japanese = MikuPan_IsJapaneseGameData();
+    for (int i = 0; i < cell_counts[cursor]; ++i)
+    {
+        const auto cell = CameraMouseCell(cursor, i, japanese);
+        if (!MikuPan_LegacyMouseHit(cell.x, cell.y, cell.w, cell.h))
+            continue;
+
+        if (cmr_menu_wrk.csr[cursor] != i)
+        {
+            cmr_menu_wrk.csr[cursor] = i;
+            error = 0;
+            SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 1);
+        }
+        if (mouse.left_pressed)
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
+        break;
+    }
+}
 }
 
 int camera_power_up_point[3][3] = {
@@ -239,10 +197,8 @@ void CameraCustomMain()
 {
     static char err;
 
-    if (yw2d.pad_lock == 0 && cmr_menu_wrk.yn_mode != 0)
-    {
-        MikuPan_CameraYesNoMouseInput();
-    }
+    if (yw2d.pad_lock == 0)
+        CameraMouseInput(err);
 
     switch(cmr_menu_wrk.mode)
     {
@@ -270,7 +226,6 @@ void CameraCustomMenuSlct(char *err)
 {
     if (yw2d.pad_lock == 0)
     {
-        MikuPan_CameraMenuMouseInput();
         if (TRIANGLE_PRESSED() == 1)
         {
             SeStartFix(SE_CANCEL, 0, 0x1000, 0x1000, 1);
@@ -328,7 +283,6 @@ void CameraCustomFilm(char *err)
     const bool japanese = MikuPan_IsJapaneseGameData();
     if (yw2d.pad_lock == 0)
     {
-        MikuPan_CameraFilmMouseInput();
         if (TRIANGLE_PRESSED() == 1)
         {
             SeStartFix(SE_CANCEL, 0, 0x1000, 0x1000, 1);
@@ -1558,8 +1512,7 @@ void CameraDsp(short int pos_x, short int pos_y, u_char alp, u_char msg)
     };
     cursor(CameraCommandCell(cmr_menu_wrk.csr[0], japanese), 0, 0xa000);
     cursor(CameraFilmCell(cmr_menu_wrk.csr[1], japanese), 1, japanese ? 0x3000 : 0x2000);
-    cursor(japanese ? CameraCell{378, short(118 + cmr_menu_wrk.csr[2] * power_row_step), 236, 38}
-                    : CameraCell{204, short(129 + cmr_menu_wrk.csr[2] * power_row_step), 402, 30}, 2, 0xa000);
+    cursor(CameraPowerCell(cmr_menu_wrk.csr[2], japanese), 2, 0xa000);
     cursor(CameraAbilityCell(cmr_menu_wrk.csr[3], false, japanese), 3, 0xa000);
     cursor(CameraAbilityCell(cmr_menu_wrk.csr[4], true, japanese), 4, 0xa000);
 

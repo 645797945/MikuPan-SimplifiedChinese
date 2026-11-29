@@ -10,6 +10,7 @@
 #include "graphics/graph2d/message.h"
 #include "graphics/graph2d/tim2.h"
 #include "graphics/graph3d/sglib.h"
+#include "ingame/info/inf_disp.h"
 #include "ingame/menu/ig_album.h"
 #include "ingame/menu/ig_camra.h"
 #include "ingame/menu/ig_file.h"
@@ -2571,6 +2572,34 @@ static void DrawJapaneseAlbumSlot(int side, int x, int priority, u_char alpha)
     }
 }
 
+static void DrawJapaneseAlbumSidePrompt(int sprite, int x, int y, int priority, u_char alpha)
+{
+    constexpr int arrow_width = 24;
+    constexpr int button_width = 24;
+    const bool previous = sprite == ALBM_CAPT_L1;
+    auto arrow = spr_dat[sprite];
+    arrow.x += x;
+    arrow.y += y;
+    const int button_x = arrow.x + (arrow.w - arrow_width - button_width) / 2
+        + (previous ? arrow_width : 0);
+    const int button_y = arrow.y + (arrow.h - button_width) / 2;
+
+    // Keep only the arrow from the original shoulder-button sprite.
+    if (!previous)
+    {
+        arrow.x += arrow.w - arrow_width;
+        arrow.u += arrow.w - arrow_width;
+    }
+    arrow.w = arrow_width;
+    arrow.pri = priority;
+    arrow.alpha = alpha;
+    DISP_SPRT draw;
+    CopySprDToSpr(&draw, &arrow);
+    DispSprD(&draw);
+    DrawBoundButton(priority, previous ? MIKUPAN_CONTROLLER_L1 : MIKUPAN_CONTROLLER_R1,
+                    button_x, button_y, alpha);
+}
+
 void InfoWin(u_char mode, u_char side, u_char alp)
 {
     u_char alp0;
@@ -2642,8 +2671,7 @@ void InfoWin(u_char mode, u_char side, u_char alp)
         {
             if (japanese)
             {
-                PutSpriteYW(ALBM_CAPT_L1, ALBM_CAPT_L1, -52.0f, -6.0f, 0.0f,
-                            0x808080, alp1, 1.0f, 1.0f, 0, 0x30000, 1, 0, 0);
+                DrawJapaneseAlbumSidePrompt(ALBM_CAPT_L1, -52, -6, 0x30000, alp1);
             }
             else if (dm_albm.side_chng_wait != 0)
             {
@@ -2725,8 +2753,7 @@ void InfoWin(u_char mode, u_char side, u_char alp)
         {
             if (japanese)
             {
-                PutSpriteYW(ALBM_CAPT_R1, ALBM_CAPT_R1, 53.0f, adj2 + 1, 0.0f,
-                            0x808080, alp0, 1.0f, 1.0f, 0, 0x2b000, 1, 0, 0);
+                DrawJapaneseAlbumSidePrompt(ALBM_CAPT_R1, 53, adj2 + 1, 0x2b000, alp0);
             }
             else if (dm_albm.side_chng_wait != 0)
             {

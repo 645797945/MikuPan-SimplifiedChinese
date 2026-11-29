@@ -13,6 +13,7 @@
 #include "ingame/menu/item.h"
 #include "main/glob.h"
 #include "mikupan/io/mikupan_controller.h"
+#include "mikupan/io/mikupan_file.h"
 #include "os/eeiop/eese.h"
 #include "os/key_cnf.h"
 #include "os/pad.h"
@@ -929,6 +930,36 @@ void SimpleHorLine(short int (*p_stp)[3], u_char r, u_char g, u_char b, u_char a
     }
 }
 
+static void DspJapanesePadBindings(u_char alpha)
+{
+    constexpr u_int pri = 0x3c000;
+    struct Binding
+    {
+        int logical;
+        float x;
+        float y;
+    };
+    // Keep the control positions aligned with the original callout lines.
+    static constexpr Binding bindings[] = {
+        {MIKUPAN_CONTROLLER_L2,       216, 124},
+        {MIKUPAN_CONTROLLER_L1,       216, 149},
+        {MIKUPAN_CONTROLLER_R2,       397, 124},
+        {MIKUPAN_CONTROLLER_R1,       397, 149},
+        {MIKUPAN_CONTROLLER_SELECT,   284, 207},
+        {MIKUPAN_CONTROLLER_START,    330, 207},
+        {MIKUPAN_CONTROLLER_TRIANGLE, 397, 191},
+        {MIKUPAN_CONTROLLER_SQUARE,   372, 215},
+        {MIKUPAN_CONTROLLER_CIRCLE,   422, 215},
+        {MIKUPAN_CONTROLLER_CROSS,    397, 239},
+    };
+    for (const auto& binding : bindings)
+        DrawBoundButton(pri, binding.logical, binding.x, binding.y, alpha);
+    DrawBoundDirectionPad(pri, 215, 201, alpha, true);
+    const bool swapped = MikuPan_KeyProfileSwapsFinderSticks() != 0;
+    DrawBoundFinderStick(pri, 252, 270, alpha, !swapped);
+    DrawBoundFinderStick(pri, 342, 270, alpha, swapped);
+}
+
 static void DspPadType(u_char alpha, u_char ttl)
 {
     int i;
@@ -1205,10 +1236,17 @@ static void DspPadType(u_char alpha, u_char ttl)
     CopySprDToSpr(&ds, &ssd);
     DispSprD(&ds);
 
-    PutSpriteYW(MENU_OPT_CNT00, MENU_OPT_CNT04, 0.0f, -82.0f, 0.0f, 0x808080, alpha, 1.0f, 1.0f, 0, 0xff, 1, 0, 0);
+    const bool japanese = MikuPan_IsJapaneseGameData();
+    if (japanese)
+    {
+        DspJapanesePadBindings(alpha);
+    }
+    else
+    {
+        PutSpriteYW(MENU_OPT_CNT00, MENU_OPT_CNT04, 0.0f, -82.0f, 0.0f, 0x808080, alpha, 1.0f, 1.0f, 0, 0xff, 1, 0, 0);
+    }
 
-#ifdef BUILD_EU_VERSION
-#else
+#ifndef BUILD_EU_VERSION
     DrawButtonTex(0x2d000, 1, 600.0f, mov ? 215.0f : 195.0f, alpha);
     DrawButtonTex(0x2d000, 2, 600.0f, 247.0f, alpha);
     DrawButtonTex(0x2d000, 3, 600.0f, 299.0f, alpha);

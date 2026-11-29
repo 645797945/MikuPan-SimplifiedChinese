@@ -2,6 +2,7 @@
 #include "typedefs.h"
 #include "enums.h"
 #include "message.h"
+#include "message_prompts.h"
 
 #include "tim2_new.h"
 #include "mikupan/mikupan_memory.h"
@@ -9,6 +10,7 @@
 #include "mikupan/rendering/mikupan_font_textures.h"
 
 #include <algorithm>
+#include <cmath>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -22,6 +24,7 @@
 #include "main/glob.h"
 #include "mc/mc_main.h"
 #include "os/eeiop/eese.h"
+#include "os/key_cnf.h"
 #include "mikupan/rendering/mikupan_renderer.h"
 #ifdef BUILD_EU_VERSION
 #include "graphics/graph2d/subtitles.h"
@@ -53,6 +56,7 @@ int *mes_ex_nums[] = { &mc_ctrl.port_mes };
 static MES_DAT msdat;
 static MESV22 mesv22;
 static int message_font_bank = -1;
+static int selected_font_texture_bank = -1;
 static constexpr float message_screen_bottom = 448.0f;
 static float lower_message_box_top = message_screen_bottom;
 
@@ -66,6 +70,18 @@ static constexpr int latin_columns = 21;
 static constexpr int latin_rows = 4;
 static constexpr int latin_glyphs = latin_columns * latin_rows;
 static constexpr int voice_caption_laugh_glyph = 0xf5;
+static constexpr int inline_prompt_width = 18;
+static constexpr int inline_stick_width = inline_prompt_width * 4;
+
+static void DrawInlinePrompt(InlinePromptGlyph glyph, u_int pri, float x, float y,
+                             u_char alpha);
+
+static bool IsInlinePrompt(int bank, int glyph)
+{
+    return bank == 6 && MikuPanFonts::UsesChineseGlyphGrid()
+        && glyph >= static_cast<int>(InlinePromptGlyph::Menu)
+        && glyph <= static_cast<int>(InlinePromptGlyph::FinderMove);
+}
 
 static bool IsChineseGlyph(int bank, int glyph)
 {
@@ -93,6 +109,13 @@ static bool ResolveChineseGlyphCell(int bank, int& glyph, int& atlas_bank, int& 
 
 static int MessageGlyphWidth(int bank, int glyph)
 {
+    if (IsInlinePrompt(bank, glyph))
+    {
+        const auto prompt = static_cast<InlinePromptGlyph>(glyph);
+        return prompt == InlinePromptGlyph::FinderAim || prompt == InlinePromptGlyph::FinderMove
+            ? inline_stick_width : inline_prompt_width;
+    }
+
     if (IsChineseGlyph(bank, glyph))
     {
         return chinese_draw_size;
@@ -1087,7 +1110,6 @@ static void SetFontTex(int path, int flg, int bank, bool encoded_bank)
 static void SetFontTex(int flg, int bank, bool encoded_bank)
 #endif
 {
-    static int selected_bank = -1;
     sceGsTex0 tex0;
 
     if (encoded_bank)
@@ -1099,14 +1121,14 @@ static void SetFontTex(int flg, int bank, bool encoded_bank)
         }
     }
 
-    if (flg != 0 && bank == selected_bank)
+    if (flg != 0 && bank == selected_font_texture_bank)
     {
         return;
     }
 
     MikuPan_SetFontTexture(bank);
 
-    selected_bank = bank;
+    selected_font_texture_bank = bank;
 
     tex0 = *(sceGsTex0 *)&fntdat[bank].tex0;
 
@@ -1199,6 +1221,18 @@ static void SetFontPat(int path, int pri, int fn, int x, int y, int fw, u_char r
 static void SetFontPat(int pri, int fn, int x, int y, int fw, u_char r, u_char g, u_char b, u_char a)
 #endif
 {
+    if (IsInlinePrompt(message_font_bank, fn))
+    {
+        // Message panels use the late overlay queue, so keep the entire
+        // inline prompt over the panel and draw its keycap before its label.
+        MikuPan_BeginLate2DOverlayQueue();
+        DrawInlinePrompt(static_cast<InlinePromptGlyph>(fn), pri, x, y, a);
+        MikuPan_EndLate2DOverlayQueue();
+        if (selected_font_texture_bank >= 0)
+            MikuPan_SetFontTexture(selected_font_texture_bank);
+        return;
+    }
+
     int px2;
     int py2;
     u_int tw1;
@@ -2593,45 +2627,48 @@ static void DrawPromptRectangle(u_int pri, int x, int y, int w, int h,
 }
 
 static void DrawButtonPromptText(u_int pri, float x, float y, u_char alp,
-                                 const MikuPan_ButtonPrompt& prompt, bool no_depth_write)
+                                 const MikuPan_ButtonPrompt& prompt, bool no_depth_write,
+                                 float size_scale)
 {
     constexpr int slot = 24;
     constexpr int glyph_width = 12;
     constexpr int glyph_height = 14;
     constexpr int advance = 8;
-    const char* text = prompt.text;
-    if (prompt.shape == MIKUPAN_PROMPT_DIRECTION)
-    {
-        if (strcmp(text, "Up") == 0)
-            text = "^";
-        else if (strcmp(text, "Down") == 0)
-            text = "v";
-        else if (strcmp(text, "Left") == 0)
-            text = "<";
-        else if (strcmp(text, "Right") == 0)
-            text = ">";
-    }
-    const auto length = strlen(text);
-    const float width = advance * static_cast<float>(length) + (glyph_width - advance);
-    const int left = static_cast<int>(x) + 1;
-    const int top = static_cast<int>(y) + 3;
+    enum class Arrow { None, Up, Down, Left, Right };
+    Arrow arrow = Arrow::None;
+    const char* const text = prompt.text;
+    if (strcmp(text, "Up") == 0)
+        arrow = Arrow::Up;
+    else if (strcmp(text, "Down") == 0)
+        arrow = Arrow::Down;
+    else if (strcmp(text, "Left") == 0)
+        arrow = Arrow::Left;
+    else if (strcmp(text, "Right") == 0)
+        arrow = Arrow::Right;
     const bool round = prompt.shape == MIKUPAN_PROMPT_FACE || prompt.shape == MIKUPAN_PROMPT_STICK;
-    const int face_width = round ? 20 : 22;
-    const float scale = std::min(1.05f, (face_width - 4) / width);
+    const auto box = [&](int left, int top, int w, int h, u_char color, u_int priority_offset = 1) {
+        const int pixel_left = std::lround(x + (left + 1) * size_scale);
+        const int pixel_top = std::lround(y + (top + 3) * size_scale);
+        const int pixel_right = std::lround(x + (left + 1 + w) * size_scale);
+        const int pixel_bottom = std::lround(y + (top + 3 + h) * size_scale);
+        DrawPromptRectangle(pri + priority_offset, pixel_left, pixel_top,
+                            std::max(1, pixel_right - pixel_left),
+                            std::max(1, pixel_bottom - pixel_top), color, alp);
+    };
 
     if (prompt.shape == MIKUPAN_PROMPT_STICK)
     {
-        DrawPromptRectangle(pri + 1, left + 3, top + 1, 16, 12, 0xb8, alp);
-        DrawPromptRectangle(pri + 1, left + 4, top + 2, 14, 10, 0x26, alp);
-        DrawPromptRectangle(pri + 1, left + 9, top + 13, 4, 3, 0xb8, alp);
-        DrawPromptRectangle(pri + 1, left + 6, top + 16, 10, 2, 0xb8, alp);
+        box(3, 1, 16, 12, 0xb8);
+        box(4, 2, 14, 10, 0x26);
+        box(9, 13, 4, 3, 0xb8);
+        box(6, 16, 10, 2, 0xb8);
     }
     else if (round)
     {
-        DrawPromptRectangle(pri + 1, left + 5, top, 12, 18, 0xb8, alp);
-        DrawPromptRectangle(pri + 1, left + 2, top + 3, 18, 12, 0xb8, alp);
-        DrawPromptRectangle(pri + 1, left + 6, top + 1, 10, 16, 0x26, alp);
-        DrawPromptRectangle(pri + 1, left + 3, top + 4, 16, 10, 0x26, alp);
+        box(5, 0, 12, 18, 0xb8);
+        box(2, 3, 18, 12, 0xb8);
+        box(6, 1, 10, 16, 0x26);
+        box(3, 4, 16, 10, 0x26);
     }
     else
     {
@@ -2639,18 +2676,42 @@ static void DrawButtonPromptText(u_int pri, float x, float y, u_char alp,
         const bool shoulder = prompt.shape == MIKUPAN_PROMPT_SHOULDER;
         const int inset = trigger ? 3 : 0;
         const int height = shoulder ? 15 : 18;
-        DrawPromptRectangle(pri + 1, left + inset, top, 22 - inset * 2, height, 0xb8, alp);
-        DrawPromptRectangle(pri + 1, left + inset + 1, top + 1, 20 - inset * 2,
-                            height - 3, 0x26, alp);
+        box(inset, 0, 22 - inset * 2, height, 0xb8);
+        box(inset + 1, 1, 20 - inset * 2, height - 3, 0x26);
     }
 
+    if (arrow != Arrow::None)
+    {
+        constexpr int arrow_size = 12;
+        const auto arrow_part = [&](int left, int top, int width, int height) {
+            if (arrow == Arrow::Down)
+                top = arrow_size - top - height;
+            else if (arrow == Arrow::Left || arrow == Arrow::Right)
+            {
+                if (arrow == Arrow::Right)
+                    top = arrow_size - top - height;
+                std::swap(left, top);
+                std::swap(width, height);
+            }
+            box(5 + left, 3 + top, width, height, 0xff, 0);
+        };
+        for (int row = 0; row < 5; ++row)
+            arrow_part(5 - row, row, 2 + row * 2, 1);
+        arrow_part(5, 5, 2, 7);
+        return;
+    }
+
+    const auto length = strlen(text);
+    const float width = advance * static_cast<float>(length) + (glyph_width - advance);
+    const int face_width = round ? 20 : 22;
+    const float scale = size_scale * std::min(1.05f, (face_width - 4) / width);
     DISP_SPRT glyph{};
     glyph.r = glyph.g = glyph.b = 0x80;
     glyph.alpha = alp;
     glyph.w = glyph_width;
     glyph.h = glyph_height;
-    glyph.x = x + (slot - width * scale) * 0.5f;
-    glyph.y = y + ((prompt.shape == MIKUPAN_PROMPT_SHOULDER ? 21 : slot)
+    glyph.x = x + (slot * size_scale - width * scale) * 0.5f;
+    glyph.y = y + ((prompt.shape == MIKUPAN_PROMPT_SHOULDER ? 21 : slot) * size_scale
                    - glyph_height * scale) * 0.5f;
     glyph.z = 0x0fffffff - pri;
     MikuPan_SetFontTexture(0);
@@ -2670,12 +2731,12 @@ static void DrawButtonPromptText(u_int pri, float x, float y, u_char alp,
     }
 }
 
-static void DrawButtonPrompt(u_int pri, int logical, float x, float y, u_char alp, bool no_depth_write)
+static void DrawButtonGlyph(u_int pri, const MikuPan_ButtonPrompt& prompt, float x, float y,
+                            u_char alp, bool no_depth_write, float size_scale)
 {
     if (alp == 0)
         return;
 
-    const auto prompt = MikuPan_GetButtonPrompt(logical);
     int sprite = -1;
     switch (prompt.face)
     {
@@ -2684,7 +2745,7 @@ static void DrawButtonPrompt(u_int pri, int logical, float x, float y, u_char al
     case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE:   sprite = 2; break;
     case SDL_GAMEPAD_BUTTON_LABEL_CROSS:    sprite = 3; break;
     default:
-        DrawButtonPromptText(pri, x, y, alp, prompt, no_depth_write);
+        DrawButtonPromptText(pri, x, y, alp, prompt, no_depth_write, size_scale);
         return;
     }
 
@@ -2699,8 +2760,133 @@ static void DrawButtonPrompt(u_int pri, int logical, float x, float y, u_char al
         ds.zbuf = SCE_GS_SET_ZBUF_1(0x8c, SCE_GS_PSMCT24, 1);
     ds.x = x;
     ds.y = y;
+    if (size_scale != 1.0f)
+    {
+        // The late sprite queue accepts linearly filtered sprites.
+        ds.tex1 = SCE_GS_SET_TEX1_1(1, 0, SCE_GS_LINEAR, SCE_GS_LINEAR_MIPMAP_LINEAR, 0, 0, 0);
+        ds.scw = ds.sch = size_scale;
+        ds.csx = x;
+        ds.csy = y;
+    }
 
     DispSprD(&ds);
+}
+
+static void DrawButtonPrompt(u_int pri, int logical, float x, float y, u_char alp,
+                             bool no_depth_write, float size_scale = 1.0f)
+{
+    DrawButtonGlyph(pri, MikuPan_GetButtonPrompt(logical), x, y, alp, no_depth_write, size_scale);
+}
+
+static MikuPan_ButtonPrompt InlineKeyboardPrompt(int scancode)
+{
+    const char* name = scancode > 0 && scancode < SDL_SCANCODE_COUNT
+        ? SDL_GetScancodeName(static_cast<SDL_Scancode>(scancode)) : nullptr;
+    return {SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN, name && *name ? name : "-", MIKUPAN_PROMPT_KEY};
+}
+
+static MikuPan_ButtonPrompt InlineActionPrompt(int mode, int action, int special_action)
+{
+    if (!MikuPan_GamepadPromptsActive() && special_action >= 0)
+    {
+        const auto binding = mikupan_special_action_map[special_action];
+        if (binding.kind == MIKUPAN_INPUT_BIND_KEYBOARD)
+            return InlineKeyboardPrompt(binding.code);
+        if (binding.kind == MIKUPAN_INPUT_BIND_MOUSE_BUTTON)
+        {
+            constexpr const char* buttons[] = {"-", "LMB", "MMB", "RMB", "M4", "M5"};
+            return {SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN, buttons[binding.code], MIKUPAN_PROMPT_MOUSE};
+        }
+        if (binding.kind == MIKUPAN_INPUT_BIND_MOUSE_WHEEL)
+            return {SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN, binding.code > 0 ? "MW Up" : "MW Dn",
+                    MIKUPAN_PROMPT_MOUSE};
+    }
+
+    constexpr int buttons[] = {
+        MIKUPAN_CONTROLLER_DPAD_UP, MIKUPAN_CONTROLLER_DPAD_DOWN,
+        MIKUPAN_CONTROLLER_DPAD_LEFT, MIKUPAN_CONTROLLER_DPAD_RIGHT,
+        MIKUPAN_CONTROLLER_TRIANGLE, MIKUPAN_CONTROLLER_CROSS,
+        MIKUPAN_CONTROLLER_SQUARE, MIKUPAN_CONTROLLER_CIRCLE,
+        MIKUPAN_CONTROLLER_L1, MIKUPAN_CONTROLLER_L2,
+        MIKUPAN_CONTROLLER_R1, MIKUPAN_CONTROLLER_R2,
+        MIKUPAN_CONTROLLER_START, MIKUPAN_CONTROLLER_SELECT,
+        MIKUPAN_CONTROLLER_L3, MIKUPAN_CONTROLLER_R3,
+    };
+    const int target = MikuPan_IsCustomActionProfileEnabled()
+        ? MikuPan_GetCustomActionProfileTarget(mode, action)
+        : MikuPan_GetDefaultActionProfileTarget(action);
+    return MikuPan_GetButtonPrompt(target >= 0 ? buttons[target] : -1);
+}
+
+static void DrawInlinePrompt(InlinePromptGlyph glyph, u_int pri, float x, float y, u_char alpha)
+{
+    constexpr auto unknown = SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN;
+    const auto draw = [=](const MikuPan_ButtonPrompt& prompt, float offset = 0.0f) {
+        DrawButtonGlyph(pri, prompt, x + offset, y, alpha, true, inline_prompt_width / 24.0f);
+    };
+    if (glyph == InlinePromptGlyph::FinderAim || glyph == InlinePromptGlyph::FinderMove)
+    {
+        const bool aim = glyph == InlinePromptGlyph::FinderAim;
+        const bool use_right = aim == bool(MikuPan_KeyProfileSwapsFinderSticks());
+        const int stick = use_right ? MIKUPAN_STICK_RX : MIKUPAN_STICK_LX;
+        if (MikuPan_GamepadPromptsActive())
+        {
+            const int axis_x = mikupan_stick_controller_map[stick].axis;
+            const int axis_y = mikupan_stick_controller_map[stick + 1].axis;
+            if (axis_x == SDL_GAMEPAD_AXIS_LEFTX && axis_y == SDL_GAMEPAD_AXIS_LEFTY)
+                draw({unknown, "LS", MIKUPAN_PROMPT_STICK});
+            else if (axis_x == SDL_GAMEPAD_AXIS_RIGHTX && axis_y == SDL_GAMEPAD_AXIS_RIGHTY)
+                draw({unknown, "RS", MIKUPAN_PROMPT_STICK});
+            else
+            {
+                draw(MikuPan_GetGamepadAxisPrompt(static_cast<SDL_GamepadAxis>(axis_x)));
+                draw(MikuPan_GetGamepadAxisPrompt(static_cast<SDL_GamepadAxis>(axis_y)),
+                     inline_prompt_width);
+            }
+        }
+        else if (aim)
+        {
+            draw({unknown, "Mouse", MIKUPAN_PROMPT_MOUSE});
+        }
+        else
+        {
+            const auto& horizontal = mikupan_stick_keyboard_map[stick];
+            const auto& vertical = mikupan_stick_keyboard_map[stick + 1];
+            draw(InlineKeyboardPrompt(vertical.neg_scancode));
+            draw(InlineKeyboardPrompt(horizontal.neg_scancode), inline_prompt_width);
+            draw(InlineKeyboardPrompt(vertical.pos_scancode), inline_prompt_width * 2);
+            draw(InlineKeyboardPrompt(horizontal.pos_scancode), inline_prompt_width * 3);
+        }
+        return;
+    }
+
+    constexpr int normal = MIKUPAN_ACTION_PROFILE_MODE_NORMAL;
+    constexpr int finder = MIKUPAN_ACTION_PROFILE_MODE_FINDER;
+    const bool shoulder_toggle = MikuPan_KeyProfileUsesFinderShoulderToggle() != 0;
+    switch (glyph)
+    {
+    case InlinePromptGlyph::Menu:
+        draw(InlineActionPrompt(normal, 4, -1));
+        break;
+    case InlinePromptGlyph::RaiseCamera:
+        draw(InlineActionPrompt(normal, shoulder_toggle ? 10 : 7, MIKUPAN_SPECIAL_ACTION_RAISE_CAMERA));
+        break;
+    case InlinePromptGlyph::Shutter:
+        draw(InlineActionPrompt(finder, shoulder_toggle ? 7 : 10, MIKUPAN_SPECIAL_ACTION_TAKE_PHOTO));
+        break;
+    case InlinePromptGlyph::ShutterAlternate:
+        draw(InlineActionPrompt(finder, 5, -1));
+        break;
+    case InlinePromptGlyph::QuickTurn:
+        draw(InlineActionPrompt(finder, 6, -1));
+        break;
+    case InlinePromptGlyph::SpecialAbility:
+        draw(InlineActionPrompt(finder, 8, MIKUPAN_SPECIAL_ACTION_SPECIAL_ABILITY));
+        break;
+    case InlinePromptGlyph::FinderAim:
+    case InlinePromptGlyph::FinderMove:
+        break;
+    }
 }
 
 static void DrawLegacyButton(u_int pri, int type, float x, float y, u_char alp, bool no_depth_write)
@@ -2725,6 +2911,28 @@ void DrawBoundDirections(u_int pri, float x, float y, u_char alp)
         DrawBoundButton(pri, direction, x, y, alp);
         x += 24.0f;
     }
+}
+
+void DrawBoundDirectionPad(u_int pri, float x, float y, u_char alp, bool four_way)
+{
+    if (!four_way)
+    {
+        DrawButtonPrompt(pri, MIKUPAN_CONTROLLER_DPAD_LEFT, x, y + 6, alp, false, 0.8f);
+        DrawButtonPrompt(pri, MIKUPAN_CONTROLLER_DPAD_RIGHT, x + 22, y + 6, alp, false, 0.8f);
+        return;
+    }
+
+    constexpr float scale = 0.6f;
+    DrawButtonPrompt(pri, MIKUPAN_CONTROLLER_DPAD_UP, x + 14, y, alp, false, scale);
+    DrawButtonPrompt(pri, MIKUPAN_CONTROLLER_DPAD_LEFT, x, y + 15, alp, false, scale);
+    DrawButtonPrompt(pri, MIKUPAN_CONTROLLER_DPAD_DOWN, x + 14, y + 15, alp, false, scale);
+    DrawButtonPrompt(pri, MIKUPAN_CONTROLLER_DPAD_RIGHT, x + 28, y + 15, alp, false, scale);
+}
+
+void DrawBoundFinderStick(u_int pri, float x, float y, u_char alpha, bool aim)
+{
+    DrawInlinePrompt(aim ? InlinePromptGlyph::FinderAim : InlinePromptGlyph::FinderMove,
+                     pri, x, y, alpha);
 }
 
 void DrawButtonTex(u_int pri, int type, float x, float y, u_char alp)

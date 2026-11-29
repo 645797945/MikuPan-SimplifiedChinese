@@ -5,6 +5,7 @@
 #include "mode_slct.h"
 
 #include "mikupan/mikupan_memory.h"
+#include "mikupan/io/mikupan_controller.h"
 #include "mikupan/ui/mikupan_rml_mode_select.h"
 #include "mikupan/ui/mikupan_rml_options.h"
 
@@ -390,7 +391,86 @@ void ModeSlctCtrl(u_char mode)
     }
 }
 
-// u_char sm_slct_num[3] = {6, 2, 4};
+static bool ModeSelectSpriteHit(int id, int x = 0, int y = 0, int vertical_inset = 0)
+{
+    const auto& sprite = msel_sprt[id];
+    return MikuPan_LegacyMouseHit(sprite.x + x, sprite.y + y + vertical_inset,
+                                 sprite.w, sprite.h - 2 * vertical_inset);
+}
+
+static void BattleMenuMouseInput(u_char mode)
+{
+    MikuPan_LegacyMouseState mouse;
+    if (!MikuPan_LegacyMouseGetState(&mouse))
+        return;
+    if (mouse.right_pressed)
+    {
+        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
+        return;
+    }
+
+    if (mode == MS_BATTLE_MODE && dsp_ms.side != 0)
+    {
+        if (mouse.left_pressed && ModeSelectSpriteHit(TM_BM_PLAY_S, 0x13a, 99))
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_DPAD_LEFT);
+        else if (mouse.left_pressed && ModeSelectSpriteHit(TM_BM_PLAY_S, 0x248, 99))
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_DPAD_RIGHT);
+        else if (mouse.left_pressed && MikuPan_LegacyMouseHit(352, 99, 232, 40))
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
+        return;
+    }
+
+    if (mode == MS_BATTLE_MODE)
+    {
+        constexpr int rows[] = {TM_BM_COSTUME, TM_BM_CAMERA, TM_BM_PHOT, TM_BM_SAVE,
+                                TM_BM_MISSION_SELECT, TM_BM_EXIT};
+        constexpr int offsets[] = {-25, -20, -15, -10, -5, 0};
+        if (!mouse.moved && !mouse.left_pressed)
+            return;
+        for (int i = 0; i < 6; ++i)
+        {
+            if (!ModeSelectSpriteHit(rows[i], 0, offsets[i], 4)
+                && !(i == 1 && ModeSelectSpriteHit(TM_BM_SETTING, 0, offsets[i], 4)))
+                continue;
+            if (dsp_ms.csr[1] != i)
+            {
+                dsp_ms.csr[1] = i;
+                SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 0);
+            }
+            if (mouse.left_pressed)
+                MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
+            return;
+        }
+        return;
+    }
+
+    const int page = btl_wrk.stage_no / 5;
+    const bool over_list = MikuPan_LegacyMouseHit(56, 128, 460, 5 * 40);
+    if (page > 0 && ((mouse.left_pressed && ModeSelectSpriteHit(TM_NS_NEXT_TRI, 0x17, 0xcb))
+                     || (over_list && mouse.wheel_y > 0)))
+    {
+        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_DPAD_LEFT);
+        return;
+    }
+    if (page < 3 && page < CheckClearStage()
+        && ((mouse.left_pressed && ModeSelectSpriteHit(TM_NS_NEXT_TRI, 0x24b, 0xcb))
+            || (over_list && mouse.wheel_y < 0)))
+    {
+        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_DPAD_RIGHT);
+        return;
+    }
+    if (!over_list || (!mouse.moved && !mouse.left_pressed))
+        return;
+    const int selected = page * 5 + static_cast<int>(mouse.y - 128) / 40;
+    if (btl_wrk.stage_no != selected)
+    {
+        btl_wrk.stage_no = selected;
+        SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 0);
+    }
+    if (mouse.left_pressed)
+        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
+}
+
 char ModeSlctPad(u_char mode)
 {
     u_char rtrn;
@@ -399,6 +479,9 @@ char ModeSlctPad(u_char mode)
     int level;
     int rml_command = MIKUPAN_RML_MODE_SELECT_COMMAND_NONE;
     int rml_selection = -1;
+
+    if (mode == MS_BATTLE_MODE || mode == MS_MISSION_SELECT)
+        BattleMenuMouseInput(mode);
 
     if ((mode == 0 || mode == 1) && MikuPan_RmlModeSelectIsAvailable() != 0)
     {
