@@ -1862,7 +1862,6 @@ void DispatchPadAction(MikuPanRmlPadAction action)
 
     // The options screen plays its own sounds, only for what actually moved
     // or changed.
-    MikuPan_RmlOptionsNoteInputDevice(1);
     switch (action)
     {
         case MIKUPAN_RML_PAD_UP:
@@ -1996,6 +1995,49 @@ void UpdateGamepadNavigation(void)
 
 } // namespace
 
+static std::string InputGlyphRml(const char* shape, const char* label)
+{
+    return std::string("<span class=\"input-glyph ") + shape + "\">" + label + "</span>";
+}
+
+std::string MikuPan_RmlKeyGlyph(const char* label)
+{
+    return InputGlyphRml("input-key", label);
+}
+
+std::string MikuPan_RmlMouseGlyph(const char* label)
+{
+    return InputGlyphRml("input-mouse", label);
+}
+
+std::string MikuPan_RmlGamepadGlyph(SDL_GamepadButton button)
+{
+    const auto prompt = MikuPan_GetGamepadButtonPrompt(button);
+    const char* label = prompt.text;
+    switch (prompt.face)
+    {
+        case SDL_GAMEPAD_BUTTON_LABEL_CROSS:    label = "&#215;"; break;
+        case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE:   label = "&#9675;"; break;
+        case SDL_GAMEPAD_BUTTON_LABEL_SQUARE:   label = "&#9633;"; break;
+        case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE: label = "&#9651;"; break;
+        default: break;
+    }
+    return InputGlyphRml(prompt.shape == MIKUPAN_PROMPT_FACE ? "input-face" : "input-shoulder",
+                         label);
+}
+
+MikuPan_RmlNavigationHints MikuPan_RmlUiNavigationHints()
+{
+    if (MikuPan_MousePromptsActive())
+        return {MikuPan_RmlMouseGlyph(MikuPan_Translate("Wheel")), MikuPan_RmlMouseGlyph("LMB"),
+                MikuPan_RmlMouseGlyph("RMB")};
+    if (!MikuPan_GamepadPromptsActive())
+        return {MikuPan_RmlKeyGlyph("&#8593;") + MikuPan_RmlKeyGlyph("&#8595;"),
+                MikuPan_RmlKeyGlyph("Enter"), MikuPan_RmlKeyGlyph("Esc")};
+
+    return {InputGlyphRml("input-shoulder", "D-Pad"), MikuPan_RmlGamepadGlyph(SDL_GAMEPAD_BUTTON_SOUTH),
+            MikuPan_RmlGamepadGlyph(SDL_GAMEPAD_BUTTON_EAST)};
+}
 
 extern "C" {
 
@@ -2007,19 +2049,6 @@ void MikuPan_RmlUiRequestItemIcons(void)
 int MikuPan_RmlUiItemIconsReady(void)
 {
     return MikuPanItemIconAssetsReady() ? 1 : 0;
-}
-
-MikuPan_RmlNavigationHints MikuPan_RmlUiNavigationHints(void)
-{
-    if (!MikuPan_GamepadPromptsActive())
-        return {MikuPan_Translate("Arrow keys"), "Enter / Space", "Esc"};
-
-    const auto label = [](SDL_GamepadButton button) {
-        return MikuPan_Translate(MikuPan_ControllerBindingLabel({
-            MIKUPAN_CONTROLLER_BIND_BUTTON, button}));
-    };
-    return {MikuPan_Translate("D-Pad / Stick"), label(SDL_GAMEPAD_BUTTON_SOUTH),
-            label(SDL_GAMEPAD_BUTTON_EAST)};
 }
 
 void MikuPan_RmlUiInit(SDL_Window* window)
@@ -2157,6 +2186,19 @@ void MikuPan_RmlUiProcessEvent(SDL_Event* event)
                                             mouse.y,
                                             ConvertKeyModifiers());
 
+            if (event->button.button == SDL_BUTTON_RIGHT)
+            {
+                if (MikuPan_RmlSavePointInputEnabled())
+                {
+                    MikuPan_RmlSavePointHandleCancel();
+                    break;
+                }
+                if (MikuPan_RmlSaveLoadIsOpen())
+                {
+                    MikuPan_RmlSaveLoadHandleCancel();
+                    break;
+                }
+            }
             const int button = ConvertMouseButton(event->button.button);
             if (button >= 0)
             {
@@ -2287,7 +2329,6 @@ void MikuPan_RmlUiProcessEvent(SDL_Event* event)
                 {
                     break;
                 }
-                MikuPan_RmlOptionsNoteInputDevice(0);
                 if (key == Rml::Input::KI_UP
                     && MikuPan_RmlOptionsHandleVerticalInput(-1))
                 {

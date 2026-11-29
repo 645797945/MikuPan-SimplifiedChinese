@@ -1,3 +1,40 @@
+.input-glyph
+{
+    display: inline-block;
+    min-width: 12dp;
+    padding: 0 3dp;
+    margin: 0 2dp;
+    border: 1dp #a78e67;
+    background-color: #14100c;
+    color: #f3e8d2;
+    font-size: 10dp;
+    line-height: 13dp;
+    text-align: center;
+    vertical-align: middle;
+}
+
+.input-key
+{
+    border-bottom: 2dp #a78e67;
+    border-radius: 2dp;
+}
+
+.input-face
+{
+    border-radius: 8dp;
+}
+
+.input-shoulder
+{
+    border-radius: 5dp 5dp 2dp 2dp;
+}
+
+.input-mouse
+{
+    border-radius: 6dp 6dp 4dp 4dp;
+    border-color: #aeaeac;
+}
+
 body.font-wenkai,
 body.font-wenkai .mode-select-film-title,
 body.font-wenkai .mode-select-main-label,

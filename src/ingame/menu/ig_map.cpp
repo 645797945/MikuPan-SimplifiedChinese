@@ -1455,7 +1455,7 @@ static void DspLayOut(short int pos_x, short int pos_y, u_char alpha)
     CmnWindow(1, pos_x, pos_y, alpha, 0x80);
 
     PutSpriteYW(MAP_FNT_PRESENT, MAP_FNT_PRESENT, pos_x, pos_y, 0.0f, 0x808080, alpha, 1.0f, 1.0f, 0, 0xff, 1, 0, 0);
-    DrawButtonTex(0x1e000, 3, pos_x + 475, pos_y + 55, alpha);
+    DrawBoundButton(0x1e000, MIKUPAN_CONTROLLER_CROSS, pos_x + 475, pos_y + 55, alpha);
 
     PutSpriteYW(MAP_DIRECTION, MAP_DIRECTION, pos_x, pos_y + 30, 0.0f, 0x808080, alpha, 1.0f, 1.0f, 0, 0xff, 1, 0, 0);
 #ifdef BUILD_EU_VERSION
@@ -1511,7 +1511,11 @@ static void DspLayOut(short int pos_x, short int pos_y, u_char alpha)
 
     if (map.visit_flr > 1)
     {
-        PutSpriteYW(MAP_FNT_L1R1, MAP_FNT_L1R1, pos_x, pos_y + 30, 0.0f, 0x808080, alpha, 1.0f, 1.0f, 0, 0xff, 1, 0, 0);
+        const auto& floor_keys = spr_dat[MAP_FNT_L1R1];
+        DrawBoundButton(floor_keys.pri, MIKUPAN_CONTROLLER_L1,
+                        floor_keys.x + pos_x, floor_keys.y + pos_y + 30, alpha);
+        DrawBoundButton(floor_keys.pri, MIKUPAN_CONTROLLER_R1,
+                        floor_keys.x + pos_x + 24, floor_keys.y + pos_y + 30, alpha);
 #ifdef BUILD_EU_VERSION
 #else
         PutSpriteYW(MAP_FNT_DOT3, MAP_FNT_DOT3, pos_x, pos_y + 30, 0.0f, 0x808080, alpha, 1.0f, 1.0f, 0, 0xff, 1, 0, 0);

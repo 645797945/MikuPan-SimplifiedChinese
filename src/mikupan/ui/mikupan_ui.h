@@ -37,6 +37,7 @@ int MikuPan_GetRenderResolutionOptionCount(void);
 int MikuPan_GetSelectedRenderResolutionOption(void);
 const char *MikuPan_GetRenderResolutionOptionLabel(int index);
 int MikuPan_SelectRenderResolutionOption(int index);
+void MikuPan_ApplyResolutionSettings(const MikuPan_ConfigRenderer *settings);
 int MikuPan_GetAspectMode(void);
 void MikuPan_SetAspectMode(int mode);
 float MikuPan_GetAspectCustom(void);

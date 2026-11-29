@@ -90,6 +90,7 @@ int SetMessageV3_2(u_char *s, int pri);
 void MesPassCheck();
 int MesStatusCheck();
 void DrawButtonTex(u_int pri, int type, float x, float y, u_char alp);
+void DrawBoundButton(u_int pri, int logical, float x, float y, u_char alp);
 void DrawButtonTexNZ(u_int pri, int type, float x, float y, u_char alp);
 void DrawMessageBox(u_int pri, float x, float y, float sizew, float sizeh, u_char alp,
                     bool modal = false);

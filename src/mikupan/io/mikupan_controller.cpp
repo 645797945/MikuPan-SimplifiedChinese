@@ -35,6 +35,7 @@ static int remap_stick_mode = 0;
 
 SDL_Gamepad *mikupan_gamepad = NULL;
 static bool gamepad_prompts = false;
+static bool mouse_prompts = false;
 static int mikupan_preferred_gamepad_index = MIKUPAN_CONTROLLER_AUTO_INDEX;
 static unsigned short mikupan_rumble_low = 0;
 static unsigned short mikupan_rumble_high = 0;
@@ -357,6 +358,11 @@ void MikuPan_ControllerProcessEvent(const SDL_Event *event)
     {
         legacy_mouse_pending_moved = 1;
         MikuPan_OnMouseInputDetected();
+        if (event->motion.xrel != 0 || event->motion.yrel != 0)
+        {
+            mouse_prompts = true;
+            gamepad_prompts = false;
+        }
     }
     else if (event->type == SDL_EVENT_MOUSE_BUTTON_DOWN)
     {
@@ -398,6 +404,7 @@ void MikuPan_ControllerProcessEvent(const SDL_Event *event)
     if (event->type == SDL_EVENT_KEY_DOWN && !event->key.repeat)
     {
         gamepad_prompts = false;
+        mouse_prompts = false;
         pending_capture_binding.kind = MIKUPAN_INPUT_BIND_KEYBOARD;
         pending_capture_binding.code = event->key.scancode;
         pending_capture_binding_valid = 1;
@@ -405,6 +412,7 @@ void MikuPan_ControllerProcessEvent(const SDL_Event *event)
     else if (event->type == SDL_EVENT_MOUSE_BUTTON_DOWN)
     {
         gamepad_prompts = false;
+        mouse_prompts = true;
         pending_capture_binding.kind = MIKUPAN_INPUT_BIND_MOUSE_BUTTON;
         pending_capture_binding.code = event->button.button;
         pending_capture_binding_valid = 1;
@@ -412,6 +420,7 @@ void MikuPan_ControllerProcessEvent(const SDL_Event *event)
     else if (event->type == SDL_EVENT_MOUSE_WHEEL && event->wheel.y != 0.0f)
     {
         gamepad_prompts = false;
+        mouse_prompts = true;
         const int direction = event->wheel.y > 0.0f ? 1 : -1;
         runtime_wheel_steps += direction;
         if (runtime_wheel_steps > 8)
@@ -430,7 +439,10 @@ void MikuPan_ControllerProcessEvent(const SDL_Event *event)
     if (event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN)
     {
         if (mikupan_gamepad && event->gbutton.which == SDL_GetGamepadID(mikupan_gamepad))
+        {
             gamepad_prompts = true;
+            mouse_prompts = false;
+        }
         MikuPan_OnControllerInputDetected();
     }
     else if (event->type == SDL_EVENT_GAMEPAD_AXIS_MOTION)
@@ -439,7 +451,10 @@ void MikuPan_ControllerProcessEvent(const SDL_Event *event)
         if (value >= 12000 || value <= -12000)
         {
             if (mikupan_gamepad && event->gaxis.which == SDL_GetGamepadID(mikupan_gamepad))
+            {
                 gamepad_prompts = true;
+                mouse_prompts = false;
+            }
             MikuPan_OnControllerInputDetected();
         }
     }
@@ -815,16 +830,14 @@ int MikuPan_OpenController()
     return mikupan_gamepad != NULL ? 1 : 0;
 }
 
-void MikuPan_ControllerResetBindings(void)
+void MikuPan_ResetKeyboardMappings(void)
 {
     for (int i = 0; i < MIKUPAN_CONTROLLER_LOGICAL_COUNT; i++)
     {
-        mikupan_controller_map[i] = mikupan_controller_map_defaults[i];
         mikupan_keyboard_map[i] = mikupan_keyboard_map_defaults[i];
     }
     for (int i = 0; i < MIKUPAN_STICK_COUNT; i++)
     {
-        mikupan_stick_controller_map[i] = mikupan_stick_controller_map_defaults[i];
         mikupan_stick_keyboard_map[i] = mikupan_stick_keyboard_map_defaults[i];
     }
     for (int i = 0; i < MIKUPAN_SPECIAL_ACTION_COUNT; i++)
@@ -832,21 +845,49 @@ void MikuPan_ControllerResetBindings(void)
         mikupan_special_action_map[i] = mikupan_special_action_map_defaults[i];
         special_action_previous_down[i] = 0;
     }
-    camera_activation_mode = MIKUPAN_CAMERA_ACTIVATION_HOLD;
     camera_toggle_press_pending = 0;
     camera_hold_engaged = 0;
     camera_hold_release_pending = 0;
     special_film_swap_direction = 0;
     runtime_wheel_steps = 0;
     MikuPan_InputBindingCaptureReset();
+}
+
+void MikuPan_ResetGamepadMappings(void)
+{
+    for (int i = 0; i < MIKUPAN_CONTROLLER_LOGICAL_COUNT; i++)
+    {
+        mikupan_controller_map[i] = mikupan_controller_map_defaults[i];
+    }
+    for (int i = 0; i < MIKUPAN_STICK_COUNT; i++)
+    {
+        mikupan_stick_controller_map[i].axis = mikupan_stick_controller_map_defaults[i].axis;
+    }
+    MikuPan_InputBindingCaptureReset();
+}
+
+void MikuPan_ResetControlOptions(void)
+{
+    MikuPan_SetCameraActivationMode(MIKUPAN_CAMERA_ACTIVATION_HOLD);
+    for (int i = 0; i < MIKUPAN_STICK_COUNT; i++)
+    {
+        mikupan_stick_controller_map[i].invert = mikupan_stick_controller_map_defaults[i].invert;
+    }
     finder_mouse_enabled = 1;
     finder_mouse_sensitivity = 1.0f;
     MikuPan_FinderGyroResetSettings();
     MikuPan_SetControllerRumbleEnabled(1);
     MikuPan_SetFinderDpadFilmSwapEnabled(0);
-    MikuPan_SetMirrorStoneHudEnabled(0);
     MikuPan_ResetCustomActionProfile();
     MikuPan_SetCustomActionProfileEnabled(0);
+}
+
+void MikuPan_ControllerResetBindings(void)
+{
+    MikuPan_ResetKeyboardMappings();
+    MikuPan_ResetGamepadMappings();
+    MikuPan_ResetControlOptions();
+    MikuPan_SetMirrorStoneHudEnabled(0);
 }
 
 void MikuPan_ControllerStoreBindingsToConfig(void)
@@ -1801,6 +1842,11 @@ static const char *MikuPan_KeyboardPromptLabel(SDL_Scancode scancode)
     switch (scancode)
     {
     case SDL_SCANCODE_RETURN:       return "Enter";
+    case SDL_SCANCODE_ESCAPE:       return "Esc";
+    case SDL_SCANCODE_UP:           return "Up";
+    case SDL_SCANCODE_DOWN:         return "Down";
+    case SDL_SCANCODE_LEFT:         return "Left";
+    case SDL_SCANCODE_RIGHT:        return "Right";
     case SDL_SCANCODE_BACKSPACE:    return "Bksp";
     case SDL_SCANCODE_PAGEDOWN:     return "PgDn";
     case SDL_SCANCODE_PAGEUP:       return "PgUp";
@@ -1846,16 +1892,52 @@ int MikuPan_GamepadPromptsActive(void)
     return mikupan_gamepad && gamepad_prompts;
 }
 
+int MikuPan_MousePromptsActive(void)
+{
+    return mouse_prompts && !MikuPan_GamepadPromptsActive();
+}
+
+MikuPan_ButtonPrompt MikuPan_GetGamepadButtonPrompt(SDL_GamepadButton button)
+{
+    constexpr auto unknown = SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN;
+    const auto face = mikupan_gamepad ? SDL_GetGamepadButtonLabel(mikupan_gamepad, button)
+                                     : unknown;
+    if (const char* label = MikuPan_GamepadButtonFaceLabel(mikupan_gamepad, button))
+        return {face, label, MIKUPAN_PROMPT_FACE};
+
+    switch (button)
+    {
+        case SDL_GAMEPAD_BUTTON_DPAD_UP:    return {unknown, "Up", MIKUPAN_PROMPT_DIRECTION};
+        case SDL_GAMEPAD_BUTTON_DPAD_DOWN:  return {unknown, "Down", MIKUPAN_PROMPT_DIRECTION};
+        case SDL_GAMEPAD_BUTTON_DPAD_LEFT:  return {unknown, "Left", MIKUPAN_PROMPT_DIRECTION};
+        case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return {unknown, "Right", MIKUPAN_PROMPT_DIRECTION};
+        case SDL_GAMEPAD_BUTTON_LEFT_STICK: return {unknown, "L3", MIKUPAN_PROMPT_STICK};
+        case SDL_GAMEPAD_BUTTON_RIGHT_STICK:return {unknown, "R3", MIKUPAN_PROMPT_STICK};
+        case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:
+        case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER:
+        {
+            const char* label = MikuPan_GamepadShoulderLabel(mikupan_gamepad, button);
+            return {unknown, label ? label : button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER ? "LB" : "RB",
+                    MIKUPAN_PROMPT_SHOULDER};
+        }
+        case SDL_GAMEPAD_BUTTON_SOUTH: return {unknown, "A", MIKUPAN_PROMPT_FACE};
+        case SDL_GAMEPAD_BUTTON_EAST:  return {unknown, "B", MIKUPAN_PROMPT_FACE};
+        case SDL_GAMEPAD_BUTTON_WEST:  return {unknown, "X", MIKUPAN_PROMPT_FACE};
+        case SDL_GAMEPAD_BUTTON_NORTH: return {unknown, "Y", MIKUPAN_PROMPT_FACE};
+        default: return {unknown, MikuPan_GamepadButtonFallbackLabel(button), MIKUPAN_PROMPT_SHOULDER};
+    }
+}
+
 MikuPan_ButtonPrompt MikuPan_GetButtonPrompt(int logical_button)
 {
     constexpr auto unknown = SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN;
     if (logical_button < 0 || logical_button >= MIKUPAN_CONTROLLER_LOGICAL_COUNT)
-        return {unknown, "-"};
+        return {unknown, "-", MIKUPAN_PROMPT_KEY};
 
     if (!MikuPan_GamepadPromptsActive())
     {
         const auto scancode = static_cast<SDL_Scancode>(mikupan_keyboard_map[logical_button]);
-        return {unknown, MikuPan_KeyboardPromptLabel(scancode)};
+        return {unknown, MikuPan_KeyboardPromptLabel(scancode), MIKUPAN_PROMPT_KEY};
     }
 
     const auto binding = mikupan_controller_map[logical_button];
@@ -1864,27 +1946,25 @@ MikuPan_ButtonPrompt MikuPan_GetButtonPrompt(int logical_button)
         const auto button = static_cast<SDL_GamepadButton>(binding.code);
         if (button <= SDL_GAMEPAD_BUTTON_INVALID || button >= SDL_GAMEPAD_BUTTON_COUNT
             || !SDL_GamepadHasButton(mikupan_gamepad, button))
-            return {unknown, "-"};
+            return {unknown, "-", MIKUPAN_PROMPT_KEY};
 
-        const auto face = SDL_GetGamepadButtonLabel(mikupan_gamepad, button);
-        const char *text = MikuPan_GamepadButtonFaceLabel(mikupan_gamepad, button);
-        if (!text)
-            text = MikuPan_GamepadShoulderLabel(mikupan_gamepad, button);
-        return {face, text ? text : MikuPan_GamepadButtonFallbackLabel(button)};
+        return MikuPan_GetGamepadButtonPrompt(button);
     }
     if (binding.kind == MIKUPAN_CONTROLLER_BIND_AXIS)
     {
         const auto axis = static_cast<SDL_GamepadAxis>(binding.code);
         if (axis <= SDL_GAMEPAD_AXIS_INVALID || axis >= SDL_GAMEPAD_AXIS_COUNT
             || !SDL_GamepadHasAxis(mikupan_gamepad, axis))
-            return {unknown, "-"};
+            return {unknown, "-", MIKUPAN_PROMPT_KEY};
 
-        const char *text = MikuPan_GamepadTriggerAxisLabel(mikupan_gamepad, axis);
-        if (!text)
-            text = SDL_GetGamepadStringForAxis(axis);
-        return {unknown, text && *text ? text : "-"};
+        const char* label = MikuPan_GamepadTriggerAxisLabel(mikupan_gamepad, axis);
+        if (axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)
+            return {unknown, label ? label : axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? "LT" : "RT",
+                    MIKUPAN_PROMPT_TRIGGER};
+        constexpr const char* axes[] = {"LX", "LY", "RX", "RY"};
+        return {unknown, axes[axis], MIKUPAN_PROMPT_STICK};
     }
-    return {unknown, "-"};
+    return {unknown, "-", MIKUPAN_PROMPT_KEY};
 }
 
 const char *MikuPan_InputBindingLabel(MikuPan_InputBinding binding)

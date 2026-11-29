@@ -1,5 +1,6 @@
 #include "mikupan/ui/mikupan_rml_options.h"
 #include "mikupan/ui/mikupan_rml_save_load.h"
+#include "mikupan/ui/mikupan_rmlui.h"
 
 #include "main/glob.h"
 #include "mikupan/ui/mikupan_ui.h"
@@ -276,6 +277,7 @@ struct Confirm
     Rml::Element* choices = nullptr;
     Rml::Element* yes = nullptr;
     Rml::Element* no = nullptr;
+    Rml::Element* prompts = nullptr;
     bool open = false;
     bool yes_selected = false;
     std::function<void()> on_yes;
@@ -284,6 +286,7 @@ struct Confirm
     uint64_t deadline = 0;
     std::string note_text;
     std::string shown_note;
+    std::string shown_prompts;
 };
 
 struct Capture
@@ -334,7 +337,6 @@ struct OptionsState
     bool in_game = false;
     bool exit_requested = false;
     bool dirty = false;
-    bool using_pad = false;
     bool pointer_active = false;
     uint64_t input_block_until = 0;
     RowRef dragging;
@@ -510,13 +512,16 @@ void ConfirmSelect(bool yes)
 void ConfirmShowNote(const std::string& note)
 {
     Confirm& c = g_opt.confirm;
-    if (c.note == nullptr || note == c.shown_note)
+    if (c.note == nullptr)
     {
         return;
     }
-    c.note->SetInnerRML(Escape(note));
     c.note->SetClass("hidden", note.empty());
-    c.shown_note = note;
+    if (note != c.shown_note)
+    {
+        c.note->SetInnerRML(Escape(note));
+        c.shown_note = note;
+    }
 }
 
 std::string SecondsLeft(uint64_t deadline)
@@ -546,16 +551,19 @@ void ConfirmOpen(const std::string& text, const std::string& note,
         c.text->SetInnerRML(Escape(text));
     }
     c.note_text = note;
-    c.shown_note.clear();
     c.deadline = countdown_ms != 0 ? SDL_GetTicks() + countdown_ms : 0;
     ConfirmShowNote(note);
     if (c.choices != nullptr)
     {
         c.choices->SetClass("hidden", false);
     }
+    if (c.prompts != nullptr)
+        c.prompts->SetClass("hidden", false);
     c.on_yes = std::move(on_yes);
     c.on_no = std::move(on_no);
     c.open = true;
+    g_opt.pointer_active = false;
+    g_opt.dragging = RowRef();
     ConfirmSelect(false);
     c.root->SetClass("hidden", false);
 }
@@ -674,7 +682,8 @@ void BeginCapture(CaptureKind kind, int target, const std::string& label)
     {
         c.choices->SetClass("hidden", true);
     }
-    c.shown_note.clear();
+    if (c.prompts != nullptr)
+        c.prompts->SetClass("hidden", true);
     ShowCaptureNote();
     c.root->SetClass("hidden", false);
 }
@@ -1186,6 +1195,30 @@ std::string TailOf(const std::string& text, size_t max_bytes)
 
 void ApplyDeferred(Row& row);
 
+MikuPan_ConfigRenderer CurrentResolutionSettings()
+{
+    auto settings = mikupan_configuration.renderer;
+    settings.window_mode = MikuPan_GetWindowMode();
+    settings.msaa_index = MikuPan_GetSelectedMSAAOption();
+    return settings;
+}
+
+void PreviewResolution(const MikuPan_ConfigRenderer& before,
+                       std::function<void()> on_keep)
+{
+    ConfirmOpen(T("Keep this display setting?"), "", std::move(on_keep),
+                [before] { MikuPan_ApplyResolutionSettings(&before); }, kDisplayRevertMs);
+}
+
+Row RestorePageDefaults(std::function<void()> restore)
+{
+    return Action("Defaults", Fixed("Restore this page to its default settings."),
+                  "Restore", [restore] {
+                      ConfirmOpen(T("Restore this page to its default settings?"), "",
+                                  restore, nullptr);
+                  });
+}
+
 Row DisplayChoice(const char* label, Text help, std::function<int()> count,
                   std::function<const char*(int)> name,
                   std::function<int()> get, std::function<void(int)> set)
@@ -1268,6 +1301,38 @@ Page DisplayPage(void)
                [](float nits) { MikuPan_SetHdrPeakLuminance(nits); },
                Format("%.0f nits")),
         HdrOn));
+    rows.push_back(RestorePageDefaults([] {
+        const auto before = CurrentResolutionSettings();
+        const auto& defaults = mikupan_default_configuration.renderer;
+        auto target = before;
+        target.window = defaults.window;
+        target.window_mode = defaults.window_mode;
+        const auto restore = [] {
+            const auto& d = mikupan_default_configuration.renderer;
+            MikuPan_SetVsync(d.vsync);
+            MikuPan_SetAspectMode(d.aspect_mode);
+            MikuPan_SetAspectCustom(d.aspect_custom);
+            MikuPan_SetBrightness(d.brightness);
+            MikuPan_SetGamma(d.gamma);
+            MikuPan_SetContrast(d.contrast);
+            MikuPan_SetShadowDepth(d.shadow_depth);
+            MikuPan_SetHdrEnabled(d.hdr_enabled);
+            MikuPan_SetHdrPaperWhite(d.hdr_paper_white);
+            MikuPan_SetHdrPeakLuminance(d.hdr_peak_luminance);
+            MarkDirty();
+        };
+        if (before.window_mode != target.window_mode
+            || before.window.width != target.window.width
+            || before.window.height != target.window.height)
+        {
+            MikuPan_ApplyResolutionSettings(&target);
+            PreviewResolution(before, restore);
+        }
+        else
+        {
+            restore();
+        }
+    }));
     return page;
 }
 
@@ -1371,6 +1436,36 @@ Page GraphicsPage(void)
             "Adjust", [] { OpenPanel(PANEL_CRT); });
         rows.push_back(std::move(crt));
     }
+    rows.push_back(RestorePageDefaults([] {
+        const auto before = CurrentResolutionSettings();
+        const auto& defaults = mikupan_default_configuration.renderer;
+        auto target = before;
+        target.render = defaults.render;
+        target.render_mode = defaults.render_mode;
+        target.render_scale_percent = defaults.render_scale_percent;
+        const auto restore = [] {
+            const auto& d = mikupan_default_configuration.renderer;
+            MikuPan_SelectGpuDriverOption(0);
+            MikuPan_SelectMSAAOption(d.msaa_index);
+            MikuPan_SetShadowResolution(d.shadow_resolution);
+            MikuPan_SetLightingMode(d.lighting_mode);
+            MikuPan_SelectDitherModeOption(d.dither_mode);
+            mikupan_configuration.renderer.finder_viewport_mask_mode = d.finder_viewport_mask_mode;
+            MikuPan_ResetCrtSettings();
+            MarkDirty();
+        };
+        if (before.render_mode != target.render_mode
+            || before.render.width != target.render.width
+            || before.render.height != target.render.height)
+        {
+            MikuPan_ApplyResolutionSettings(&target);
+            PreviewResolution(before, restore);
+        }
+        else
+        {
+            restore();
+        }
+    }));
     return page;
 }
 
@@ -1382,6 +1477,10 @@ Page AudioPage(void)
         [] { return MikuPan_GetAudioMasterVolume(); },
         [](float volume) { MikuPan_SetAudioMasterVolume(volume); },
         Percent(100.0f)));
+    page.rows.push_back(RestorePageDefaults([] {
+        MikuPan_SetAudioMasterVolume(mikupan_default_configuration.audio.master);
+        MarkDirty();
+    }));
     return page;
 }
 
@@ -1489,6 +1588,23 @@ Page GamePage(void)
         rows.push_back(std::move(folder));
     }
 #endif
+    rows.push_back(RestorePageDefaults([] {
+        const auto& d = mikupan_default_configuration;
+        MikuPan_SelectFlashlightStyleOption(d.flashlight_style);
+        MikuPan_SetKeepFinderRaisedForApparitionsEnabled(d.keep_finder_raised_for_apparitions);
+        mikupan_configuration.number_door_fix_localization = d.number_door_fix_localization;
+        MikuPan_SetImprovedMovementCollisionsEnabled(d.input.improved_movement_collisions_enabled);
+        mikupan_configuration.renderer.hd_font_textures = d.renderer.hd_font_textures;
+        MikuPan_SetHdFontTexturesEnabled(d.renderer.hd_font_textures);
+        mikupan_configuration.minimap_enabled = d.minimap_enabled;
+        MikuPan_SetMirrorStoneHudEnabled(d.input.mirror_stone_hud_enabled);
+        mikupan_configuration.cursor_auto_hide_enabled = d.cursor_auto_hide_enabled;
+        MikuPan_SelectFontOption(d.selected_font);
+        MikuPan_SelectThemeOption(d.selected_theme);
+        MikuPan_SetUiFontScale(d.font_scale);
+        mikupan_configuration.album_photo_png_export_enabled = d.album_photo_png_export_enabled;
+        MarkDirty();
+    }));
     return page;
 }
 
@@ -1636,17 +1752,10 @@ Page ControlsPage(void)
                }),
         [] { return MikuPan_FinderGyroSettingsAreDefault() == 0; }));
 
-    rows.push_back(Heading(""));
-    rows.push_back(Action(
-        "Defaults", Fixed("Restore keyboard, mouse, and controller bindings."),
-        "Restore", [] {
-            ConfirmOpen(T("Restore every control and binding to its default?"), "",
-                        [] {
-                            MikuPan_ResetControllerBindingsFromUi();
-                            MarkDirty();
-                        },
-                        nullptr);
-        }));
+    rows.push_back(RestorePageDefaults([] {
+        MikuPan_ResetControlOptions();
+        MarkDirty();
+    }));
     return page;
 }
 
@@ -1729,9 +1838,11 @@ Page CameraPage(void)
     rows.push_back(slider("Field of View", 20.0f, 90.0f, 1.0f, &Settings::fov_deg, "%.0f°"));
     rows.push_back(slider("Look Speed", 0.25f, 3.0f, 0.05f, &Settings::look_speed, "%.2fx"));
     rows.push_back(slider("Camera Smoothing", 0.0f, 0.8f, 0.05f, &Settings::smoothing, "%.2f"));
-    rows.push_back(When(Action("Reset Camera Settings", {}, "Reset",
-                               MikuPan_ResetThirdPersonCameraConfiguration),
-                        shoulder_on));
+    rows.push_back(RestorePageDefaults([] {
+        MikuPan_FirstPersonSetEnabled(0);
+        mikupan_configuration.third_person_camera = mikupan_default_configuration.third_person_camera;
+        MarkDirty();
+    }));
 
     return page;
 }
@@ -1783,6 +1894,10 @@ Page KeyboardPage(void)
     rows.push_back(KeyboardStickRow("Aim Down", MIKUPAN_STICK_RY, true));
     rows.push_back(KeyboardStickRow("Aim Left", MIKUPAN_STICK_RX, false));
     rows.push_back(KeyboardStickRow("Aim Right", MIKUPAN_STICK_RX, true));
+    rows.push_back(RestorePageDefaults([] {
+        MikuPan_ResetKeyboardMappings();
+        MarkDirty();
+    }));
     return page;
 }
 
@@ -1828,6 +1943,10 @@ Page ControllerPage(void)
             [i] { mikupan_stick_controller_map[i].axis = -1; }));
         rows.back().help = Fixed("Select it, then move a stick to bind its axis.");
     }
+    rows.push_back(RestorePageDefaults([] {
+        MikuPan_ResetGamepadMappings();
+        MarkDirty();
+    }));
     return page;
 }
 
@@ -2090,6 +2209,19 @@ void Changed(void)
     MarkDirty();
 }
 
+Row* PendingDisplayRow()
+{
+    for (Page& page : g_opt.pages)
+    {
+        for (Row& row : page.rows)
+        {
+            if (row.pending >= 0)
+                return &row;
+        }
+    }
+    return nullptr;
+}
+
 bool SetSlider(Row& row, float value)
 {
     value = std::clamp(value, row.min, row.max);
@@ -2135,6 +2267,10 @@ void Adjust(Row& row, int direction)
         const int current = std::clamp(row.get(), 0, count - 1);
         if (row.deferred)
         {
+            if (Row* pending = PendingDisplayRow(); pending && pending != &row)
+            {
+                pending->pending = -1;
+            }
             const int from = row.pending >= 0 ? row.pending : current;
             const int next = StepChoice(row, from, direction);
             row.pending = next == current ? -1 : next;
@@ -2173,12 +2309,10 @@ void ApplyDeferred(Row& row)
     {
         return;
     }
+    const auto settings = CurrentResolutionSettings();
     row.set(target);
-    Changed();
     PlayDecide();
-    std::function<void(int)> set = row.set;
-    ConfirmOpen(T("Keep this display setting?"), "", nullptr,
-                [set, before] { set(before); }, kDisplayRevertMs);
+    PreviewResolution(settings, Changed);
 }
 
 void Activate(Row& row)
@@ -2343,11 +2477,6 @@ void Select(int index, bool scroll)
     if (page.selected >= 0 && page.selected < static_cast<int>(page.rows.size()))
     {
         Row& previous = page.rows[static_cast<size_t>(page.selected)];
-        if (page.selected != index)
-        {
-            /* A display change not applied goes when the cursor leaves it. */
-            previous.pending = -1;
-        }
         if (previous.element != nullptr)
         {
             previous.element->SetClass("selected", false);
@@ -2419,13 +2548,6 @@ void ShowPage(int index, bool sound)
         return;
     }
     index = (index % count + count) % count;
-    if (index != g_opt.page && g_opt.page >= 0 && g_opt.page < count)
-    {
-        for (Row& row : g_opt.pages[static_cast<size_t>(g_opt.page)].rows)
-        {
-            row.pending = -1;
-        }
-    }
     for (int p = 0; p < count; p++)
     {
         Page& page = g_opt.pages[static_cast<size_t>(p)];
@@ -2498,7 +2620,7 @@ void HandleHorizontal(int direction)
 {
     if (g_opt.confirm.open)
     {
-        ConfirmSelect(!g_opt.confirm.yes_selected);
+        ConfirmSelect(direction < 0);
         PlayCursor();
         return;
     }
@@ -2514,6 +2636,14 @@ void HandleActivate(void)
     {
         ConfirmAnswer(g_opt.confirm.yes_selected);
         return;
+    }
+    if (g_opt.panel_kind == PANEL_NONE)
+    {
+        if (Row* pending = PendingDisplayRow())
+        {
+            ApplyDeferred(*pending);
+            return;
+        }
     }
     if (Row* row = SelectedRow())
     {
@@ -2549,15 +2679,15 @@ void HandleBack(void)
         ConfirmAnswer(false);
         return;
     }
-    if (Row* row = SelectedRow(); row != nullptr && row->pending >= 0)
-    {
-        row->pending = -1;
-        PlayCancel();
-        return;
-    }
     if (g_opt.panel_kind != PANEL_NONE)
     {
         CancelPanel();
+        return;
+    }
+    if (Row* row = PendingDisplayRow())
+    {
+        row->pending = -1;
+        PlayCancel();
         return;
     }
     RequestExit();
@@ -2723,6 +2853,14 @@ void HandlePointer(Rml::Event& event)
         Rml::Element* no = AncestorWithId(target, "confirm-no");
         if (yes == nullptr && no == nullptr)
         {
+            Rml::Element* prompt = nullptr;
+            if (event == Rml::EventId::Click && HasAncestorClass(target, "prompt", &prompt))
+            {
+                if (prompt->GetId() == "prompt-confirm-modal")
+                    HandleActivate();
+                else if (prompt->GetId() == "prompt-cancel-modal")
+                    HandleBack();
+            }
             return;
         }
         if (hover)
@@ -2798,6 +2936,11 @@ void HandlePointer(Rml::Event& event)
         {
             HandleActivate();
         }
+        else if (id == "prompt-apply-resolution")
+        {
+            if (Row* pending = PendingDisplayRow())
+                ApplyDeferred(*pending);
+        }
         return;
     }
     if (!on_current)
@@ -2840,62 +2983,6 @@ void Listener::ProcessEvent(Rml::Event& event)
  *  Help and prompts.
  * ------------------------------------------------------------------------ */
 
-std::string PadButtonName(SDL_GamepadButton button)
-{
-    SDL_Gamepad* gp = MikuPan_GetController();
-    if (button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER
-        || button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)
-    {
-        const bool left = button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER;
-        switch (gp != nullptr ? SDL_GetGamepadType(gp) : SDL_GAMEPAD_TYPE_UNKNOWN)
-        {
-            case SDL_GAMEPAD_TYPE_PS3:
-            case SDL_GAMEPAD_TYPE_PS4:
-            case SDL_GAMEPAD_TYPE_PS5:
-                return left ? "L1" : "R1";
-            case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
-            case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
-                return left ? "L" : "R";
-            default:
-                return left ? "LB" : "RB";
-        }
-    }
-
-    switch (gp != nullptr ? SDL_GetGamepadButtonLabel(gp, button)
-                          : SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN)
-    {
-        case SDL_GAMEPAD_BUTTON_LABEL_A:
-            return "A";
-        case SDL_GAMEPAD_BUTTON_LABEL_B:
-            return "B";
-        case SDL_GAMEPAD_BUTTON_LABEL_X:
-            return "X";
-        case SDL_GAMEPAD_BUTTON_LABEL_Y:
-            return "Y";
-        case SDL_GAMEPAD_BUTTON_LABEL_CROSS:
-            return T("Cross");
-        case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE:
-            return T("Circle");
-        case SDL_GAMEPAD_BUTTON_LABEL_SQUARE:
-            return T("Square");
-        case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE:
-            return T("Triangle");
-        default:
-            break;
-    }
-    switch (button)
-    {
-        case SDL_GAMEPAD_BUTTON_SOUTH:
-            return "A";
-        case SDL_GAMEPAD_BUTTON_EAST:
-            return "B";
-        case SDL_GAMEPAD_BUTTON_WEST:
-            return "X";
-        default:
-            return "Y";
-    }
-}
-
 struct Prompt
 {
     const char* key;
@@ -2910,18 +2997,31 @@ std::string PromptsRml(const std::vector<Prompt>& prompts)
     std::string rml;
     for (const Prompt& prompt : prompts)
     {
-        std::string key = g_opt.using_pad ? PadButtonName(prompt.pad) : T(prompt.key);
-        if (g_opt.using_pad && prompt.pad_pair != SDL_GAMEPAD_BUTTON_INVALID)
+        std::string glyph;
+        if (MikuPan_GamepadPromptsActive())
         {
-            key += " / " + PadButtonName(prompt.pad_pair);
+            glyph = MikuPan_RmlGamepadGlyph(prompt.pad);
+            if (prompt.pad_pair != SDL_GAMEPAD_BUTTON_INVALID)
+                glyph += MikuPan_RmlGamepadGlyph(prompt.pad_pair);
+        }
+        else if (MikuPan_MousePromptsActive())
+        {
+            glyph = MikuPan_RmlMouseGlyph("LMB");
+        }
+        else if (prompt.pad_pair != SDL_GAMEPAD_BUTTON_INVALID)
+        {
+            glyph = MikuPan_RmlKeyGlyph("Q") + MikuPan_RmlKeyGlyph("E");
+        }
+        else
+        {
+            glyph = MikuPan_RmlKeyGlyph(prompt.key);
         }
         rml += "<span class=\"prompt\"";
         if (prompt.id != nullptr)
         {
             rml += " id=\"" + std::string(prompt.id) + "\"";
         }
-        rml += "><span class=\"key\">" + Escape(key) + "</span>"
-               + Escape(T(prompt.action)) + "</span>";
+        rml += ">" + glyph + " " + Escape(T(prompt.action)) + "</span>";
     }
     return rml;
 }
@@ -2956,9 +3056,11 @@ void RefreshHelpAndPrompts(void)
     if (g_opt.confirm.open)
     {
         prompts.push_back({"Enter", SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_INVALID,
-                           "Confirm", "prompt-select"});
+                           "Confirm", "prompt-confirm-modal"});
         prompts.push_back({"Esc", SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_INVALID,
-                           "Cancel", "prompt-back"});
+                           "Cancel", "prompt-cancel-modal"});
+        SetIfChanged(g_opt.confirm.prompts, g_opt.confirm.shown_prompts, PromptsRml(prompts));
+        return;
     }
     else if (!CaptureActive())
     {
@@ -2973,9 +3075,10 @@ void RefreshHelpAndPrompts(void)
             prompts.push_back({"Del", SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_INVALID,
                                "Unbind", "prompt-clear"});
         }
-        const bool apply = row != nullptr && row->deferred && row->pending >= 0;
+        const bool apply = g_opt.panel_kind == PANEL_NONE && PendingDisplayRow() != nullptr;
         prompts.push_back({"Enter", SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_INVALID,
-                           apply ? "Apply" : "Select", "prompt-select"});
+                           apply ? "Apply" : "Select",
+                           apply ? "prompt-apply-resolution" : "prompt-select"});
         prompts.push_back({"Esc", SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_INVALID,
                            g_opt.panel_kind != PANEL_NONE ? "Cancel" : "Back",
                            "prompt-back"});
@@ -3057,6 +3160,8 @@ void ResetForOpen(bool in_game)
     g_opt.shown_panel_help.clear();
     g_opt.shown_panel_prompts.clear();
     g_opt.panel_kind = PANEL_NONE;
+    if (g_opt.confirm.open)
+        ConfirmAnswer(false);
     ConfirmClose();
     SetBodyClass("ingame", in_game);
     SetBodyClass("panel-open", false);
@@ -3102,7 +3207,8 @@ void CloseInternal(void)
         g_opt.capture = Capture();
         MikuPan_InputBindingCaptureReset();
     }
-    ConfirmClose();
+    if (g_opt.confirm.open)
+        ConfirmAnswer(false);
     if (g_opt.panel_kind != PANEL_NONE)
     {
         g_opt.panel_kind = PANEL_NONE;
@@ -3165,6 +3271,7 @@ bool LoadOptionsDocument(void)
     g_opt.confirm.choices = get("confirm-choices");
     g_opt.confirm.yes = get("confirm-yes");
     g_opt.confirm.no = get("confirm-no");
+    g_opt.confirm.prompts = get("confirm-prompts");
     if (g_opt.tabs == nullptr || g_opt.pages_root == nullptr)
     {
         g_opt.document->Close();
@@ -3376,11 +3483,6 @@ int MikuPan_RmlOptionsHandleVerticalInput(int direction)
         HandleVertical(direction < 0 ? -1 : 1);
     }
     return 1;
-}
-
-void MikuPan_RmlOptionsNoteInputDevice(int pad)
-{
-    g_opt.using_pad = pad != 0;
 }
 
 /* The screen has the one look; the theme is the ImGui overlay's alone. */

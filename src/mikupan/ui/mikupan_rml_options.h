@@ -31,8 +31,6 @@ void MikuPan_RmlOptionsHandleAltConfirm(void);
 void MikuPan_RmlOptionsHandleSection(int direction);
 int MikuPan_RmlOptionsHandleHorizontalInput(int direction);
 int MikuPan_RmlOptionsHandleVerticalInput(int direction);
-/* Which device the prompts name: nonzero for the controller. */
-void MikuPan_RmlOptionsNoteInputDevice(int pad);
 void MikuPan_RmlOptionsApplyTheme(int theme);
 void MikuPan_RmlOptionsApplyFont(int font);
 void MikuPan_RmlOptionsApplyLanguage(int language);

@@ -1768,6 +1768,33 @@ int MikuPan_SelectRenderResolutionOption(int index)
     return 1;
 }
 
+void MikuPan_ApplyResolutionSettings(const MikuPan_ConfigRenderer* settings)
+{
+    auto& renderer = mikupan_configuration.renderer;
+    const MikuPan_Resolution old_window = renderer.window;
+    MikuPan_SetWindowMode(settings->window_mode);
+    renderer.window = settings->window;
+    renderer.render = settings->render;
+    renderer.render_mode = settings->render_mode;
+    renderer.render_scale_percent = settings->render_scale_percent;
+    render_resolution_width = settings->render.width;
+    render_resolution_height = settings->render.height;
+    msaa_samples = settings->msaa_index;
+    renderer.msaa_index = msaa_samples;
+
+    if (window_mode == MIKUPAN_WINDOW_WINDOWED
+        && (renderer.window.width != old_window.width
+            || renderer.window.height != old_window.height))
+    {
+        MikuPan_ApplyWindowedSizeNow(renderer.window.width, renderer.window.height);
+    }
+    MikuPan_RefreshWindowBackedRenderResolution();
+    const SDL_DisplayID display = SDL_GetPrimaryDisplay();
+    const SDL_DisplayMode* mode = display != 0 ? SDL_GetDesktopDisplayMode(display) : nullptr;
+    MikuPan_PopulateWindowSizeList(display, mode);
+    MikuPan_PopulateResolutionList(display, mode);
+}
+
 int MikuPan_GetMSAA(void)
 {
     if (MikuPan_IsSuperSamplingEnabledInternal())

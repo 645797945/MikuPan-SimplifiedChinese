@@ -5,18 +5,26 @@
 #include "SDL3/SDL_video.h"
 
 #ifdef __cplusplus
+#include <string>
+#include "SDL3/SDL_gamepad.h"
+
+struct MikuPan_RmlNavigationHints
+{
+    std::string move;
+    std::string confirm;
+    std::string cancel;
+};
+std::string MikuPan_RmlKeyGlyph(const char* label);
+std::string MikuPan_RmlMouseGlyph(const char* label);
+std::string MikuPan_RmlGamepadGlyph(SDL_GamepadButton button);
+MikuPan_RmlNavigationHints MikuPan_RmlUiNavigationHints();
+
 extern "C" {
 #endif
 
 void MikuPan_RmlUiInit(SDL_Window* window);
 void MikuPan_RmlUiRequestItemIcons(void);
 int MikuPan_RmlUiItemIconsReady(void);
-typedef struct MikuPan_RmlNavigationHints {
-    const char* move;
-    const char* confirm;
-    const char* cancel;
-} MikuPan_RmlNavigationHints;
-MikuPan_RmlNavigationHints MikuPan_RmlUiNavigationHints(void);
 void MikuPan_RmlUiStartFrame(void);
 void MikuPan_RmlUiRender(void);
 void MikuPan_RmlUiProcessEvent(SDL_Event* event);

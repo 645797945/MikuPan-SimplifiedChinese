@@ -9,6 +9,7 @@ extern "C" {
 #endif
 
 extern MikuPan_Config mikupan_configuration;
+extern const MikuPan_Config mikupan_default_configuration;
 
 enum
 {

@@ -507,18 +507,6 @@ body.panel-open #film
     color: #e8ddc7;
 }
 
-.key
-{
-    display: inline-block;
-    padding: 0 4dp;
-    margin-right: 4dp;
-    border: 1dp #5b4b33;
-    background-color: #14100c;
-    color: #e8ddc7;
-    font-size: 9.5dp;
-    line-height: 12dp;
-}
-
 /* ---- the side panel (calibration, CRT) -------------------------------- */
 
 /* Both panels keep to the PS2's screen in the middle of the picture, however
@@ -729,6 +717,11 @@ body.panel-open #film
 #confirm-choices.hidden
 {
     display: none;
+}
+
+#confirm-prompts
+{
+    margin-top: 6dp;
 }
 
 .confirm-choice

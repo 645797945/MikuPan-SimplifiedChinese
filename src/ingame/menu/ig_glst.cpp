@@ -13,9 +13,11 @@
 #include "ingame/menu/ig_menu.h"
 #include "ingame/menu/item.h"
 #include "main/glob.h"
+#include "mikupan/io/mikupan_controller.h"
 #include "mikupan/io/mikupan_file.h"
 #include "os/eeiop/cdvd/eecdvd.h"
 #include "os/eeiop/eese.h"
+#include <algorithm>
 
 static void IngameMenuGlstData();
 static void IngameMenuGlstDataDisp();
@@ -73,8 +75,51 @@ void StartGlstModeInit()
     glist_photo.tex = 0;
 }
 
+static void GhostListMouseInput()
+{
+    MikuPan_LegacyMouseState mouse;
+    if (yw2d.pad_lock || menu_glist.mode != 0 || !MikuPan_LegacyMouseGetState(&mouse))
+        return;
+
+    if (mouse.right_pressed)
+    {
+        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
+        return;
+    }
+    if (menu_glist.all_num == 0 || !MikuPan_LegacyMouseHit(59, 105, 254, 300))
+        return;
+
+    auto& selection = ig_menu_wrk.csr[1];
+    const int count = menu_glist.all_num;
+    int next = selection;
+    if (mouse.wheel_y)
+    {
+        menu_glist.lst_top = std::clamp<int>(menu_glist.lst_top - mouse.wheel_y,
+                                            0, std::max(0, count - 10));
+        next = std::clamp<int>(next, menu_glist.lst_top,
+                               std::min<int>(count - 1, menu_glist.lst_top + 9));
+    }
+    else if (mouse.moved || mouse.left_pressed)
+    {
+        const int row = static_cast<int>(mouse.y - 105) / 30;
+        const int hit = menu_glist.lst_top + row;
+        if (hit >= count)
+            return;
+        next = hit;
+        if (mouse.left_pressed)
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
+    }
+    if (next != selection)
+    {
+        selection = next;
+        glist_photo.mode = 0;
+        SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 1);
+    }
+}
+
 void IngameMenuGlst()
 {
+    GhostListMouseInput();
     IngameMenuGlstDisp();
 
     switch (menu_glist.mode)

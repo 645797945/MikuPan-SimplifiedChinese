@@ -10,10 +10,12 @@
 #include "ingame/photo/photo.h"
 #include "ingame/photo/pht_make.h"
 #include "main/glob.h"
+#include "mikupan/io/mikupan_controller.h"
 #include "mikupan/io/mikupan_file.h"
 #include "mikupan/mikupan_memory.h"
 #include "os/eeiop/eese.h"
 #include "typedefs.h"
+#include <algorithm>
 
 static void IngameAlbumMenu(u_char *csr0, u_char *csr1, u_char *pic, u_char *mode, u_char *list_top);
 static void CmndMenuVrgn(u_char *csr0, u_char *csr1, u_char *pic, u_char *mode, u_char *list_top);
@@ -88,8 +90,118 @@ void StartAlbumModeInit()
     InitPhotoExpand();
 }
 
+static void AlbumMouseInput()
+{
+    MikuPan_LegacyMouseState mouse;
+    if (yw2d.pad_lock || !MikuPan_LegacyMouseGetState(&mouse))
+        return;
+
+    auto& photo = ig_menu_wrk.csr[1];
+    auto& top = ig_menu_wrk.csr[3];
+    auto& command = ig_menu_wrk.csr[5];
+    auto& secondary = ig_menu_wrk.csr_bak[0];
+    const auto mode = ig_menu_wrk.csr[2];
+    const int count = pfile_wrk.pic_num;
+    if (mouse.right_pressed)
+    {
+        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
+        return;
+    }
+    if (count == 0)
+        return;
+
+    if (command != 0xff)
+    {
+        if (command == NRM_ALBM_CMD_DEL && secondary != 0xff)
+        {
+            for (int i = 0; i < 2; ++i)
+            {
+                if (!MikuPan_LegacyMouseHit(229 + i * 110, 202, 72, 56))
+                    continue;
+                if (mouse.moved || mouse.left_pressed)
+                    secondary = i;
+                if (mouse.left_pressed)
+                    MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
+                return;
+            }
+            return;
+        }
+
+        int x = 385;
+        int y = 54;
+        if (mode == ALBM_MODE_ALL)
+        {
+            const int column = photo % 8;
+            x = 35 + column * 72 + (column < 4 ? 72 : -140);
+        }
+        else if (mode == ALBM_MODE_LST)
+        {
+            x = MikuPan_IsJapaneseGameData() ? 552 : 485;
+            y = MikuPan_IsJapaneseGameData() ? 64 : 54;
+        }
+        const bool submenu = secondary != 0xff;
+        if (submenu && !(mode == ALBM_MODE_LST && MikuPan_IsJapaneseGameData()))
+        {
+            x += mode == ALBM_MODE_ALL && photo % 8 < 4 ? 120 : -120;
+        }
+        if (submenu && command == NRM_ALBM_CMD_SORT)
+            y += 38;
+        const int rows = submenu ? (command == NRM_ALBM_CMD_SORT ? 3 : 2)
+                                 : (ingame_wrk.clear_count && mode != ALBM_MODE_BIG ? 4 : 2);
+        for (int i = 0; i < rows; ++i)
+        {
+            if (!MikuPan_LegacyMouseHit(x + 34, y + 35 + i * 38, 84, 34))
+                continue;
+            auto& selection = submenu ? secondary : command;
+            if (selection != i && (mouse.moved || mouse.left_pressed))
+            {
+                selection = i;
+                SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 1);
+            }
+            if (mouse.left_pressed)
+                MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
+            return;
+        }
+        return;
+    }
+
+    int next = photo;
+    if (mouse.wheel_y)
+    {
+        next = std::clamp(next - mouse.wheel_y, 0, count - 1);
+        if (mode == ALBM_MODE_LST)
+            top = std::clamp<int>(top, std::max(0, next - 5), next);
+    }
+    else if (mouse.moved || mouse.left_pressed)
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            const int grid_x = 35 + i % 8 * 72 + yw2d.io_x[5];
+            const int grid_y = 85 + i / 8 * 57 + yw2d.io_y[5];
+            const int row = i - top;
+            const bool hit = mode == ALBM_MODE_ALL
+                ? MikuPan_LegacyMouseHit(grid_x, grid_y, 68, 54)
+                : mode == ALBM_MODE_LST && row >= 0 && row < 6
+                    && MikuPan_LegacyMouseHit(yw2d.io_x[4] + 44,
+                                             yw2d.io_y[4] + 93 + 24 * row, 572, 24);
+            if (!hit)
+                continue;
+            next = i;
+            if (mouse.left_pressed)
+                MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
+            break;
+        }
+    }
+    if (photo != next)
+    {
+        photo = next;
+        SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 1);
+    }
+}
+
 void IngameMenuAlbum(char is_outgame)
 {
+    AlbumMouseInput();
     IngameAlbumDisp(ig_menu_wrk.csr[1], ig_menu_wrk.csr[3], ig_menu_wrk.csr[2], is_outgame);
 
     if (pfile_wrk.pic_num == 0)
@@ -1237,10 +1349,7 @@ void IngameAlbumDisp(u_char csr, u_char csr_top, u_char mode, char is_outgame)
     {
         DrawAlbum(csr, csr_top, mode, 0);
 
-        if (!MikuPan_IsJapaneseGameData())
-        {
-            DispCaption(mode == ALBM_MODE_BIG ? 11 : 10, yw2d.io_a[4]);
-        }
+        DispCaption(mode == ALBM_MODE_BIG ? 11 : 10, yw2d.io_a[4]);
     }
     else
     {

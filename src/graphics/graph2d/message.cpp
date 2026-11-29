@@ -2575,16 +2575,56 @@ int MesStatusCheck()
     return ret;
 }
 
+static void DrawPromptRectangle(u_int pri, int x, int y, int w, int h,
+                                u_char color, u_char alp)
+{
+    SQAR_DAT data{};
+    data.x = x;
+    data.y = y;
+    data.w = w;
+    data.h = h;
+    data.pri = pri;
+    data.r = data.g = data.b = color;
+    data.alpha = alp;
+    DISP_SQAR rectangle;
+    CopySqrDToSqr(&rectangle, &data);
+    rectangle.zbuf = SCE_GS_SET_ZBUF_1(0x8c, SCE_GS_PSMCT24, 1);
+    DispSqrD(&rectangle);
+}
+
 static void DrawButtonPromptText(u_int pri, float x, float y, u_char alp,
-                                 const char *text, bool no_depth_write)
+                                 const MikuPan_ButtonPrompt& prompt, bool no_depth_write)
 {
     constexpr int slot = 24;
     constexpr int glyph_width = 12;
     constexpr int glyph_height = 14;
     constexpr int advance = 8;
+    const char* text = prompt.text;
     const auto length = strlen(text);
     const float width = advance * static_cast<float>(length) + (glyph_width - advance);
-    const float scale = width * 1.2f > slot ? slot / width : 1.2f;
+    const int left = static_cast<int>(x) + 1;
+    const int top = static_cast<int>(y) + 3;
+    const bool round = prompt.shape == MIKUPAN_PROMPT_FACE || prompt.shape == MIKUPAN_PROMPT_STICK;
+    const int face_width = round ? 20 : 22;
+    const float scale = std::min(1.05f, (face_width - 4) / width);
+
+    if (round)
+    {
+        DrawPromptRectangle(pri + 1, left + 5, top, 12, 18, 0xb8, alp);
+        DrawPromptRectangle(pri + 1, left + 2, top + 3, 18, 12, 0xb8, alp);
+        DrawPromptRectangle(pri + 1, left + 6, top + 1, 10, 16, 0x26, alp);
+        DrawPromptRectangle(pri + 1, left + 3, top + 4, 16, 10, 0x26, alp);
+    }
+    else
+    {
+        const bool trigger = prompt.shape == MIKUPAN_PROMPT_TRIGGER;
+        const bool shoulder = prompt.shape == MIKUPAN_PROMPT_SHOULDER;
+        const int inset = trigger ? 3 : 0;
+        const int height = shoulder ? 15 : 18;
+        DrawPromptRectangle(pri + 1, left + inset, top, 22 - inset * 2, height, 0xb8, alp);
+        DrawPromptRectangle(pri + 1, left + inset + 1, top + 1, 20 - inset * 2,
+                            height - 3, 0x26, alp);
+    }
 
     DISP_SPRT glyph{};
     glyph.r = glyph.g = glyph.b = 0x80;
@@ -2592,7 +2632,8 @@ static void DrawButtonPromptText(u_int pri, float x, float y, u_char alp,
     glyph.w = glyph_width;
     glyph.h = glyph_height;
     glyph.x = x + (slot - width * scale) * 0.5f;
-    glyph.y = y + (slot - glyph_height * scale) * 0.5f;
+    glyph.y = y + ((prompt.shape == MIKUPAN_PROMPT_SHOULDER ? 21 : slot)
+                   - glyph_height * scale) * 0.5f;
     glyph.z = 0x0fffffff - pri;
     MikuPan_SetFontTexture(0);
 
@@ -2611,15 +2652,12 @@ static void DrawButtonPromptText(u_int pri, float x, float y, u_char alp,
     }
 }
 
-static void DrawButtonPrompt(u_int pri, int type, float x, float y, u_char alp, bool no_depth_write)
+static void DrawButtonPrompt(u_int pri, int logical, float x, float y, u_char alp, bool no_depth_write)
 {
-    // The legacy atlas orders the face buttons as Square, Triangle, Circle, Cross.
-    constexpr int logical[] = {MIKUPAN_CONTROLLER_SQUARE, MIKUPAN_CONTROLLER_TRIANGLE,
-                               MIKUPAN_CONTROLLER_CIRCLE, MIKUPAN_CONTROLLER_CROSS};
-    if (type < 0 || type >= 4 || alp == 0)
+    if (alp == 0)
         return;
 
-    const auto prompt = MikuPan_GetButtonPrompt(logical[type]);
+    const auto prompt = MikuPan_GetButtonPrompt(logical);
     int sprite = -1;
     switch (prompt.face)
     {
@@ -2628,7 +2666,7 @@ static void DrawButtonPrompt(u_int pri, int type, float x, float y, u_char alp, 
     case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE:   sprite = 2; break;
     case SDL_GAMEPAD_BUTTON_LABEL_CROSS:    sprite = 3; break;
     default:
-        DrawButtonPromptText(pri, x, y, alp, prompt.text, no_depth_write);
+        DrawButtonPromptText(pri, x, y, alp, prompt, no_depth_write);
         return;
     }
 
@@ -2647,14 +2685,27 @@ static void DrawButtonPrompt(u_int pri, int type, float x, float y, u_char alp, 
     DispSprD(&ds);
 }
 
+static void DrawLegacyButton(u_int pri, int type, float x, float y, u_char alp, bool no_depth_write)
+{
+    constexpr int logical[] = {MIKUPAN_CONTROLLER_SQUARE, MIKUPAN_CONTROLLER_TRIANGLE,
+                               MIKUPAN_CONTROLLER_CIRCLE, MIKUPAN_CONTROLLER_CROSS};
+    if (type >= 0 && type < 4)
+        DrawButtonPrompt(pri, logical[type], x, y, alp, no_depth_write);
+}
+
+void DrawBoundButton(u_int pri, int logical, float x, float y, u_char alp)
+{
+    DrawButtonPrompt(pri, logical, x, y, alp, false);
+}
+
 void DrawButtonTex(u_int pri, int type, float x, float y, u_char alp)
 {
-    DrawButtonPrompt(pri, type, x, y, alp, false);
+    DrawLegacyButton(pri, type, x, y, alp, false);
 }
 
 void DrawButtonTexNZ(u_int pri, int type, float x, float y, u_char alp)
 {
-    DrawButtonPrompt(pri, type, x, y, alp, true);
+    DrawLegacyButton(pri, type, x, y, alp, true);
 }
 
 void DrawMessageBox(u_int pri, float x, float y, float sizew, float sizeh, u_char alp, bool modal)

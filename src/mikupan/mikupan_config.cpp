@@ -28,7 +28,7 @@ static constexpr MikuPan_ConfigThirdPersonCamera default_third_person_camera{
     .smoothing = 0.25f,
 };
 
-MikuPan_Config mikupan_configuration = {
+constexpr MikuPan_Config mikupan_default_configuration = {
     {
         {
             1280,
@@ -123,6 +123,8 @@ MikuPan_Config mikupan_configuration = {
     1,
     ""
 };
+
+MikuPan_Config mikupan_configuration = mikupan_default_configuration;
 
 static int MikuPan_ConfigClampIndex(int value, int count, int fallback)
 {

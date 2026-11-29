@@ -1483,6 +1483,15 @@ msgstr "对游戏画面应用 CRT 滤镜。"
 msgid "Keep this display setting?"
 msgstr "保留当前显示设置？"
 
+msgid "Restore this page to its default settings."
+msgstr "恢复本页的默认设置。"
+
+msgid "Restore this page to its default settings?"
+msgstr "恢复本页的默认设置？"
+
+msgid "Wheel"
+msgstr "滚轮"
+
 msgid "The settings could not be saved."
 msgstr "无法保存设置。"
 

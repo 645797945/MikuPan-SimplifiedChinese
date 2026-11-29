@@ -118,6 +118,9 @@ int MikuPan_LegacyMouseGetState(MikuPan_LegacyMouseState* state);
 int MikuPan_LegacyMouseHit(float x, float y, float width, float height);
 void MikuPan_QueueLegacyControllerButton(int logical_button);
 void MikuPan_ControllerResetBindings(void);
+void MikuPan_ResetKeyboardMappings(void);
+void MikuPan_ResetGamepadMappings(void);
+void MikuPan_ResetControlOptions(void);
 /// Copy the live controller/keyboard bindings into mikupan_configuration.input
 /// (and mark them saved) so MikuPan_SaveConfiguration persists them.
 void MikuPan_ControllerStoreBindingsToConfig(void);
@@ -126,13 +129,26 @@ void MikuPan_ControllerStoreBindingsToConfig(void);
 void MikuPan_ControllerLoadBindingsFromConfig(void);
 const char *MikuPan_ControllerBindingLabel(MikuPan_ControllerBindings binding);
 const char *MikuPan_ControllerScanCodeLabel(int scancode);
+typedef enum
+{
+    MIKUPAN_PROMPT_KEY,
+    MIKUPAN_PROMPT_MOUSE,
+    MIKUPAN_PROMPT_FACE,
+    MIKUPAN_PROMPT_SHOULDER,
+    MIKUPAN_PROMPT_TRIGGER,
+    MIKUPAN_PROMPT_STICK,
+    MIKUPAN_PROMPT_DIRECTION,
+} MikuPan_PromptShape;
 typedef struct
 {
     SDL_GamepadButtonLabel face;
     const char *text;
+    MikuPan_PromptShape shape;
 } MikuPan_ButtonPrompt;
 MikuPan_ButtonPrompt MikuPan_GetButtonPrompt(int logical_button);
+MikuPan_ButtonPrompt MikuPan_GetGamepadButtonPrompt(SDL_GamepadButton button);
 int MikuPan_GamepadPromptsActive(void);
+int MikuPan_MousePromptsActive(void);
 const char *MikuPan_ControllerStickAxisLabel(int sdl_axis);
 const char *MikuPan_InputBindingLabel(MikuPan_InputBinding binding);
 const char *MikuPan_SpecialActionLabel(int action);

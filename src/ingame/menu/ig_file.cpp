@@ -12,6 +12,7 @@
 #include "ingame/menu/ig_menu.h"
 #include "ingame/menu/item.h"
 #include "main/glob.h"
+#include "mikupan/io/mikupan_controller.h"
 #include "mikupan/io/mikupan_file.h"
 #include "mikupan/mikupan_memory.h"
 #include "mikupan/rendering/mikupan_font_textures.h"
@@ -207,8 +208,73 @@ void StartFileModeInit()
     menu_file.pad_lock = 0;
 }
 
+static void FileMenuMouseInput()
+{
+    MikuPan_LegacyMouseState mouse;
+    if (yw2d.pad_lock || menu_file.pad_lock || !MikuPan_LegacyMouseGetState(&mouse))
+        return;
+
+    if (mouse.right_pressed)
+    {
+        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
+        return;
+    }
+    if (menu_file.poss_chk == 0 || menu_file.mod > 1)
+        return;
+
+    const int x = yw2d.io_x[4];
+    const int y = yw2d.io_y[4];
+    auto& kind = ig_menu_wrk.csr[1];
+    auto& selected = ig_menu_wrk.csr[2];
+    for (int i = 0; menu_file.mod == 0 && i < 4; ++i)
+    {
+        if (!MikuPan_LegacyMouseHit(x + 32, y + 180 + i * 38, 122, 30))
+            continue;
+        if (kind != i && (mouse.moved || mouse.left_pressed))
+        {
+            kind = i;
+            selected = menu_file.lst_top = 0;
+            GetDispMenuFile(file_kind[kind]);
+            SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 1);
+        }
+        if (mouse.left_pressed)
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
+        return;
+    }
+
+    const int count = ig_menu_wrk.file_num;
+    if (count == 0 || file_kind[kind] == 0xff)
+        return;
+    const int last_top = std::max(0, count - 8);
+    if (mouse.wheel_y && MikuPan_LegacyMouseHit(x + 257, y + 42, 357, 272))
+    {
+        menu_file.lst_top = std::clamp<int>(menu_file.lst_top - mouse.wheel_y, 0, last_top);
+        selected = std::clamp<int>(selected, menu_file.lst_top,
+                                        std::min<int>(count - 1, menu_file.lst_top + 7));
+        return;
+    }
+    for (int row = 0; row < 8 && row + menu_file.lst_top < count; ++row)
+    {
+        if (!MikuPan_LegacyMouseHit(x + 257, y + 42 + row * 34, 334, 34))
+            continue;
+        if (selected != row + menu_file.lst_top && (mouse.moved || mouse.left_pressed))
+        {
+            selected = row + menu_file.lst_top;
+            SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 1);
+        }
+        if (mouse.left_pressed)
+        {
+            if (menu_file.mod == 0)
+                menu_file.mod = 1;
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
+        }
+        return;
+    }
+}
+
 void IngameMenuFile()
 {
+    FileMenuMouseInput();
     IngameMenuFileDisp();
 
     if (menu_file.poss_chk == 0)
@@ -513,6 +579,19 @@ void IngameMenuFileData()
     short int no;
 
     IngameMenuFileDataDisp();
+
+    MikuPan_LegacyMouseState mouse;
+    if (!yw2d.pad_lock && !menu_file.pad_lock && MikuPan_LegacyMouseGetState(&mouse))
+    {
+        if (mouse.right_pressed)
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
+        else if (mouse.wheel_y > 0 || (mouse.left_pressed && MikuPan_LegacyMouseHit(55, 91, 85, 328)))
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_DPAD_LEFT);
+        else if (mouse.wheel_y < 0 || (mouse.left_pressed && MikuPan_LegacyMouseHit(500, 91, 85, 328)))
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_DPAD_RIGHT);
+        else if (mouse.left_pressed && menu_file.dtl != 3 && MikuPan_LegacyMouseHit(140, 91, 360, 328))
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
+    }
 
     if (menu_file.dtl != 3)
     {
@@ -2831,7 +2910,11 @@ void RelDspBackGrd()
         DrawButtonTex(0x14000, 3, spr_dat[MAP_DIRECTION].x - 45,
                       spr_dat[MAP_DIRECTION].y + rel_csr.offy + (japanese ? 75 : 69), 0x64);
         control_icon(MAP_DIRECTION);
-        control_icon(MAP_FNT_L1R1);
+        const auto& floor_keys = spr_dat[MAP_FNT_L1R1];
+        const float key_x = floor_keys.x - 45;
+        const float key_y = floor_keys.y + rel_csr.offy + (japanese ? 100 : 97);
+        DrawBoundButton(0x14000, MIKUPAN_CONTROLLER_L1, key_x, key_y, 0x64);
+        DrawBoundButton(0x14000, MIKUPAN_CONTROLLER_R1, key_x + 24, key_y, 0x64);
 
         if (!japanese)
         {
