@@ -13,7 +13,7 @@ static sceGsDBuff db;
 
 void scePP13_Sync()
 {
-    static int fr = 0;
+    static u_char fr = 0;
     static int count = 0;
     static int odev = 0;
 
@@ -22,7 +22,7 @@ void scePP13_Sync()
         count = *REG_RCNT1_COUNT;
     }
 
-    if (count > 220 || (fr & 0xff) == 0)
+    if (count > 220 || fr == 0)
     {
         printf("count=%3d\n", count);
         count = 0;
@@ -38,7 +38,7 @@ void scePP13_Sync()
 
     sceGsSetHalfOffset(fr & 1 ? &db.draw1 : &db.draw0, 2048, 2048, odev);
     FlushCache(0);
-    sceGsSwapDBuff(&db, fr);
+    sceGsSwapDBuff(&db, fr & 1);
 }
 
 void scePP1_Kick(void *addr)

@@ -29,7 +29,7 @@
 
 int odev = 0;
 int stop_put_draw_env = 0;
-int fr = 0;
+static u_char fr = 0;
 sceGsDBuff g_db = {0};
 static int down_fr;
 
@@ -203,7 +203,7 @@ void vfunc()
     
     StopPerformanceCounter();
     
-    if (count > 0xdc || (fr & 0xff) == 0)
+    if (count > 0xdc || fr == 0)
     {
         count = 0;
     }
@@ -233,7 +233,7 @@ void vfunc()
     
     odev = sceGsSyncV(0) ^ 1;
     FlushCache(0);
-    sceGsSwapDBuff(&g_db, fr);
+    sceGsSwapDBuff(&g_db, fr & 1);
     PadSyncCallback();
     
     stop_put_draw_env = 0;

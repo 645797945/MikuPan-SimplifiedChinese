@@ -10,7 +10,6 @@ extern int odev;
 extern int stop_put_draw_env;
 
 #ifdef BUILD_EU_VERSION
-extern int fr;
 #endif
 
 extern sceGsDBuff g_db;

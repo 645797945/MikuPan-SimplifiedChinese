@@ -871,7 +871,7 @@ u_char SubPartsDeform1(EFFECT_CONT *ec, u_char num, int page, int sbj, float scl
     float r;
     static float r2 = 0.0f;
     static float renz = 1.0f;
-    static int passflg[10] = {0};
+    static u_long passflg[10] = {0};
     static float passcnt[10] = {0};
     float sclx2;
     float scly2;
@@ -1349,7 +1349,7 @@ u_char SubPartsDeform1(EFFECT_CONT *ec, u_char num, int page, int sbj, float scl
     break;
     }
 
-    passflg[sbj] = (u_int)sys_wrk.count;
+    passflg[sbj] = sys_wrk.count;
 
     if (ec->dat.uc8[1] & 1)
     {
