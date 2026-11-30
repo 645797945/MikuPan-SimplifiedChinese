@@ -106,6 +106,43 @@ static inline void MikuPan_EneEntryRegisterLoadData(u_short file_no, u_char file
     SetDataLoadWrk(&dat);
 }
 
+static inline bool MikuPan_EneEntrySharedLoadBusy(u_char no)
+{
+    for (u_char slot = 0; slot < 4; ++slot)
+    {
+        if (slot == no)
+            continue;
+        if (s_mikupan_missing_enemy_load[slot].active)
+            return true;
+        const auto& enemy = ene_wrk[slot];
+        if ((enemy.sta & 1) && enemy.dat &&
+            (GetLoadDataAddr(enemy.dat->mdl_no + M000_MIKU_MDL) == MODEL_ADDRESS ||
+             GetLoadDataAddr(enemy.dat->anm_no + M000_MIKU_ANM) == ANIM_ADDRESS))
+            return true;
+    }
+    return false;
+}
+
+static inline void MikuPan_EneEntryReleaseSharedLoadData()
+{
+    for (const auto& entry : load_dat_wrk)
+    {
+        const auto file = entry.file_no;
+        if (entry.addr == MODEL_ADDRESS && entry.file_type == FILE_TYPE_ENE_MDL
+            && file >= M000_MIKU_MDL && file < M000_MIKU_MDL + 70)
+        {
+            pmanmodel[file - M000_MIKU_MDL] = nullptr;
+            DelDataLoadWrk(file);
+        }
+        else if (entry.addr == ANIM_ADDRESS &&
+                 (entry.file_type == FILE_TYPE_BENE_MOT || entry.file_type == FILE_TYPE_ENE_MOT)
+                 && file >= M000_MIKU_ANM && file < I000_PLAY_CAMERA1_SGD)
+        {
+            DelDataLoadWrk(file);
+        }
+    }
+}
+
 static inline int MikuPan_EneEntryBeginMissingEnemyLoad(u_char no, const ENE_DAT *dat)
 {
     MIKUPAN_MISSING_ENEMY_LOAD *load;
@@ -153,6 +190,7 @@ static inline int MikuPan_EneEntryBeginMissingEnemyLoad(u_char no, const ENE_DAT
     MikuPan_MotDumpAniMdlCtrl("missing enemy resource before on-demand load");
     MikuPan_EneEntryDumpLoadDataWrk("missing enemy resource before on-demand load");
 
+    MikuPan_EneEntryReleaseSharedLoadData();
     DelDataLoadWrk((u_short)(dat->mdl_no + M000_MIKU_MDL));
     DelDataLoadWrk((u_short)(dat->anm_no + M000_MIKU_ANM));
 
@@ -311,6 +349,8 @@ static inline int MikuPan_EneEntryBeforeOriginal(u_char no)
 
     if (pending_dat != NULL && !MikuPan_EneEntryResourceResident(pending_dat))
     {
+        if (MikuPan_EneEntrySharedLoadBusy(no))
+            return 0;
         if (MikuPan_EneEntryBeginMissingEnemyLoad(no, pending_dat) != 0)
         {
             return 0;
