@@ -2912,9 +2912,8 @@ void DrawGirl(int in_mirror)
 
     dsearch_num = 0;
     draw_source_token = MikuPan_DrawSourcePush(in_mirror != 0 ? MIKUPAN_DRAW_SOURCE_DRAWGIRL_MIRROR : MIKUPAN_DRAW_SOURCE_DRAWGIRL_NORMAL, 0, 0);
-    const bool shoulder_finder = CameraThirdPersonFinderVisible();
     hide_player_model =
-        ((plyr_wrk.sta & 0x10) != 0 && !shoulder_finder) ||
+        ((plyr_wrk.sta & 0x10) != 0) ||
         MikuPan_FirstPersonShouldHidePlayerModel();
 
     hs = (HeaderSection *)pgirlbase;
@@ -2967,7 +2966,7 @@ void DrawGirl(int in_mirror)
         perf_drawgirl_rendered = 1;
 
         if (in_mirror != 0
-            || ((plyr_wrk.mode != PMODE_FINDER || shoulder_finder) && !MikuPan_FirstPersonActive()))
+            || (plyr_wrk.mode != 1 && !MikuPan_FirstPersonActive()))
         {
             DispPlyrAcs(pgirlbase, pgirlacs[0], &plyracs_ctrl[0], 6);
         }
