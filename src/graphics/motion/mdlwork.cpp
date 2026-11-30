@@ -674,21 +674,23 @@ u_int* GetOkuraBuffer(u_char work_id)
     return &ani_ctrl->anm_p[19 * 8192];
 }
 
+static u_char plyr_init_costume;
+
 void ReqMsnInitPlyr(u_char msn_no)
 {
     plyr_init_ctrl.msn_no = msn_no;
     plyr_init_ctrl.step = 0;
+    plyr_init_costume = msn_no == 0 ? 4 : (cribo.costume <= 3 ? cribo.costume : 0);
 }
 
 char MsnInitPlyr()
 {
     static char sync_flg;
-    char pk2_id;
+    const u_char pk2_id = plyr_init_costume;
 
     if (plyr_init_ctrl.msn_no == 0)
     {
         plyr_mdl_no = 1;
-        pk2_id = 4;
         mim_nigiri_l_id = 1;
         mim_mepati_id = 0;
         mim_nigiri_r_id = 255;
@@ -699,7 +701,6 @@ char MsnInitPlyr()
         mim_nigiri_l_id = 6;
         mim_nigiri_r_id = 7;
         plyr_mdl_no = 0;
-        pk2_id = cribo.costume;
     }
 
     switch (plyr_init_ctrl.step)

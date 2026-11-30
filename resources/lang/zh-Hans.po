@@ -1636,6 +1636,15 @@ msgstr "通关次数"
 msgid "Selected Costume"
 msgstr "当前服装"
 
+msgid "Costume unlock could not be saved to configuration."
+msgstr "服装解锁设置未能保存。"
+
+msgid "Clear count applies on the next new game or load."
+msgstr "通关次数将在下一次新游戏或读档时应用。"
+
+msgid "Costume applies when Miku's model next loads."
+msgstr "服装将在下次加载深红的模型时应用。"
+
 msgid "Camera"
 msgstr "相机"
 

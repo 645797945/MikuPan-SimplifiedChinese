@@ -8,6 +8,7 @@
 #include "mikupan/io/mikupan_controller.h"
 #include "mikupan/ui/mikupan_rml_mode_select.h"
 #include "mikupan/ui/mikupan_rml_options.h"
+#include "mikupan/ui/mikupan_ui_cheats.h"
 
 #include <string.h>
 
@@ -54,6 +55,30 @@ int cmn_tex_load = 0;
 int title_bgm_no = -1;
 static DSP_M_SLCT_WRK dsp_ms;
 static int ms_load_id;
+
+u_char ModeSlctGetCostume(void)
+{
+    if (sys_wrk.game_mode == GAME_MODE_OUTGAME && outgame_wrk.mode == OUTGAME_MODE_MODESEL)
+    {
+        if (dsp_ms.now_mode == MS_STORY_MODE)
+            return dsp_ms.sm_slct[2];
+        if (dsp_ms.now_mode == MS_BATTLE_MODE)
+            return dsp_ms.bm_slct[0];
+    }
+    return cribo.costume;
+}
+
+void ModeSlctSetCostume(u_char costume)
+{
+    cribo.costume = costume;
+    if (sys_wrk.game_mode == GAME_MODE_OUTGAME && outgame_wrk.mode == OUTGAME_MODE_MODESEL)
+    {
+        if (dsp_ms.now_mode == MS_STORY_MODE)
+            dsp_ms.sm_slct[2] = costume;
+        if (dsp_ms.now_mode == MS_BATTLE_MODE)
+            dsp_ms.bm_slct[0] = costume;
+    }
+}
 
 void ModeSlctInit(u_char top, u_char end)
 {
@@ -479,6 +504,15 @@ char ModeSlctPad(u_char mode)
     int level;
     int rml_command = MIKUPAN_RML_MODE_SELECT_COMMAND_NONE;
     int rml_selection = -1;
+
+    if (mode == MS_STORY_MODE || mode == MS_BATTLE_MODE)
+    {
+        const auto limit = static_cast<u_char>(MikuPan_CheatCostumeLimit());
+        auto& selected_costume = mode == MS_STORY_MODE ? dsp_ms.sm_slct[2] : dsp_ms.bm_slct[0];
+        sm_csr_info[1] = limit;
+        if (selected_costume > limit)
+            selected_costume = 0;
+    }
 
     if (mode == MS_BATTLE_MODE || mode == MS_MISSION_SELECT)
         BattleMenuMouseInput(mode);

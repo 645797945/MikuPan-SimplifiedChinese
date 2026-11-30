@@ -4,9 +4,11 @@
 
 #define CIMGUI_DEFINE_ENUMS_AND_STRUCTS
 #include "cimgui.h"
+#include "enums.h"
 #include "ingame/camera/camera.h"
 #include "ingame/menu/item.h"
 #include "main/glob.h"
+#include "mikupan/mikupan_config.h"
 #include "mikupan/mikupan_screenshot.h"
 #include "mikupan/mikupan_utils.h"
 #include "outgame/mode_slct.h"
@@ -16,6 +18,9 @@ static int cheat_photo_mode_previous_cam_mode = 0;
 static int cheat_photo_mode_previous_debug_mode = 0;
 static bool cheat_tofu_mode = false;
 static float cheat_tofu_color[3] = {0.86f, 0.81f, 0.63f};
+static int pending_clear_count = -1;
+static int pending_costume = -1;
+static bool costume_unlock_save_failed = false;
 
 void MikuPan_CheatSetInventoryItem(int item_no, int value)
 {
@@ -165,13 +170,64 @@ void MikuPan_CheatMaxCoreInventory(void)
     }
 }
 
+static void MikuPan_CheatSetCostumeUnlock(bool enabled)
+{
+    mikupan_configuration.cheat_unlock_all_costumes = enabled;
+    costume_unlock_save_failed = MikuPan_SaveConfiguration(nullptr) == 0;
+}
+
 void MikuPan_CheatUnlockAllCostumes(void)
 {
-    cribo.clear_info |= 0x1;
+    MikuPan_CheatSetCostumeUnlock(true);
+}
 
-    if (ingame_wrk.clear_count < 3)
+int MikuPan_CheatCostumeLimit(void)
+{
+    if (mikupan_configuration.cheat_unlock_all_costumes)
+        return 3;
+    if (cribo.clear_info & 1)
+        return ingame_wrk.clear_count >= 3 ? 3 : 2;
+    return 1;
+}
+
+static bool MikuPan_CheatHasActiveRun(void)
+{
+    return sys_wrk.game_mode == GAME_MODE_INGAME
+        || (sys_wrk.game_mode == GAME_MODE_OUTGAME
+            && (outgame_wrk.mode == OUTGAME_MODE_MODESEL
+                || outgame_wrk.mode == OUTGAME_MODE_BATTLE));
+}
+
+void MikuPan_CheatSetClearCount(int clear_count)
+{
+    clear_count = MikuPan_ClampInt(clear_count, 0, 108);
+    if (MikuPan_CheatHasActiveRun())
+        ingame_wrk.clear_count = static_cast<u_char>(clear_count);
+    else
+        pending_clear_count = clear_count;
+}
+
+void MikuPan_CheatSetCostume(int costume)
+{
+    costume = MikuPan_ClampInt(costume, 0, MikuPan_CheatCostumeLimit());
+    if (MikuPan_CheatHasActiveRun())
+        ModeSlctSetCostume(static_cast<u_char>(costume));
+    else
+        pending_costume = costume;
+}
+
+void MikuPan_CheatApplyPendingRunEdits(void)
+{
+    if (pending_clear_count >= 0)
     {
-        ingame_wrk.clear_count = 3;
+        ingame_wrk.clear_count = static_cast<u_char>(pending_clear_count);
+        pending_clear_count = -1;
+    }
+    if (pending_costume >= 0)
+    {
+        if (pending_costume <= MikuPan_CheatCostumeLimit())
+            cribo.costume = static_cast<u_char>(pending_costume);
+        pending_costume = -1;
     }
 }
 
@@ -275,10 +331,9 @@ void MikuPan_UiInventoryCheatsMenu(void)
 
 void MikuPan_UiUnlockCheatsMenu(void)
 {
-    bool costume_flag = (cribo.clear_info & 0x1) != 0;
     bool camera_menu_flag = (cribo.clear_info & 0x4) != 0;
-    int clear_count = ingame_wrk.clear_count;
-    int costume = cribo.costume;
+    int clear_count = pending_clear_count >= 0
+        ? pending_clear_count : ingame_wrk.clear_count;
     int points = (int) cam_custom_wrk.point;
 
     if (igMenuItem_Bool(MikuPan_Translate("All Unlocks"), NULL, false, true))
@@ -289,32 +344,31 @@ void MikuPan_UiUnlockCheatsMenu(void)
     if (igMenuItem_Bool(MikuPan_Translate("Unlock All Costumes"), NULL, false, true))
     {
         MikuPan_CheatUnlockAllCostumes();
-        costume_flag = true;
-        clear_count = ingame_wrk.clear_count;
     }
 
+    bool costume_flag = mikupan_configuration.cheat_unlock_all_costumes != 0;
     if (igCheckbox(MikuPan_Translate("Costume Unlock Flag"), &costume_flag))
     {
-        if (costume_flag)
-        {
-            MikuPan_CheatUnlockAllCostumes();
-            clear_count = ingame_wrk.clear_count;
-        }
-        else
-        {
-            cribo.clear_info &= (u_char) ~0x1;
-        }
+        MikuPan_CheatSetCostumeUnlock(costume_flag);
     }
+    if (costume_unlock_save_failed)
+        igTextDisabled("%s", MikuPan_Translate("Costume unlock could not be saved to configuration."));
 
-    if (igSliderInt(MikuPan_Translate("Clear Count"), &clear_count, 0, 108, "%d", 0))
+    if (igSliderInt(MikuPan_Translate("Clear Count"), &clear_count, 0, 108, "%d",
+                    ImGuiSliderFlags_AlwaysClamp))
     {
-        ingame_wrk.clear_count = (u_char) clear_count;
+        MikuPan_CheatSetClearCount(clear_count);
     }
+    if (pending_clear_count >= 0)
+        igTextDisabled("%s", MikuPan_Translate("Clear count applies on the next new game or load."));
 
-    if (igSliderInt(MikuPan_Translate("Selected Costume"), &costume, 0, 3, "%d", 0))
+    int costume = pending_costume >= 0 ? pending_costume : ModeSlctGetCostume();
+    if (igSliderInt(MikuPan_Translate("Selected Costume"), &costume, 0,
+                    MikuPan_CheatCostumeLimit(), "%d", ImGuiSliderFlags_AlwaysClamp))
     {
-        cribo.costume = (u_char) costume;
+        MikuPan_CheatSetCostume(costume);
     }
+    igTextDisabled("%s", MikuPan_Translate("Costume applies when Miku's model next loads."));
 
     igSeparatorText(MikuPan_Translate("Camera"));
 

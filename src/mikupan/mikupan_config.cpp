@@ -121,7 +121,8 @@ constexpr MikuPan_Config mikupan_default_configuration = {
     },
     "",
     1,
-    ""
+    "",
+    0
 };
 
 MikuPan_Config mikupan_configuration = mikupan_default_configuration;
@@ -444,6 +445,8 @@ void MikuPan_ConfigurationValidate(void)
         mikupan_configuration.cursor_auto_hide_enabled ? 1 : 0;
     mikupan_configuration.album_photo_png_export_enabled =
         mikupan_configuration.album_photo_png_export_enabled ? 1 : 0;
+    mikupan_configuration.cheat_unlock_all_costumes =
+        mikupan_configuration.cheat_unlock_all_costumes ? 1 : 0;
     if (mikupan_configuration.flashlight_style < MIKUPAN_FLASHLIGHT_STYLE_PS2
         || mikupan_configuration.flashlight_style > MIKUPAN_FLASHLIGHT_STYLE_OFF)
     {

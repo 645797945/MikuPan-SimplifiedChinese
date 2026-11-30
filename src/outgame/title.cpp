@@ -38,6 +38,7 @@
 #include "ingame/menu/item.h"
 #include "main/gamemain.h"
 #include "main/glob.h"
+#include "mikupan/ui/mikupan_ui_cheats.h"
 #include "mc/mc_at.h"
 #include "mc/mc_main.h"
 #include "memory_album.h"
@@ -767,6 +768,7 @@ void TitleCtrl()
 
             if (ingame_wrk.clear_count != 0)
             {
+                MikuPan_CheatApplyPendingRunEdits();
                 ModeSlctInit(0, 0);
                 OutGameModeChange(OUTGAME_MODE_MODESEL);
             }
@@ -774,6 +776,7 @@ void TitleCtrl()
             {
                 EAdpcmFadeOut(0x3c);
                 LoadGameInit();
+                MikuPan_CheatApplyPendingRunEdits();
                 ingame_wrk.game = 0;
                 GameModeChange(GMC_OUT_MENU_IN);
             }
@@ -2646,6 +2649,7 @@ void NewGameInit()
 
     cribo.costume = 0;
     cribo.clear_info = 0;
+    MikuPan_CheatApplyPendingRunEdits();
 
     mc_msn_flg = 0;
 
@@ -2662,7 +2666,8 @@ void LoadGameInit()
     ingame_wrk.mode = INGAME_MODE_NOMAL;
 
     cribo.clear_info &= 0x4;
-    cribo.costume = 0;
+    if (!MikuPan_IsJapaneseGameData() || cribo.costume > 3)
+        cribo.costume = 0;
 
     LoadgameMenuRankInit();
 }

@@ -1607,6 +1607,28 @@ u_char MapHitCheckAll(u_short pos_x, u_short pos_y, u_char room_id)
     return hit_flg;
 }
 
+bool MikuPan_CameraMapBlocked(u_short x, u_short z)
+{
+    const int area = GetPointRoomNo(x, z);
+    if (area == 0xff)
+        return true;
+    const u_char room = GetRoomIdFromRoomNo(MAP_ROOM_DAT, area);
+    if (room == plyr_wrk.pr_info.room_no)
+        return MapHitCheckAll(z, x, room) != 0;
+    if (room == 0xff || (room != room_wrk.disp_no[0] && room != room_wrk.disp_no[1]))
+        return true;
+
+    // The cached hit count belongs to the player's room.
+    const u_char data_room = GetDataRoom(MAP_HIT_CHECK, room);
+    const int count = GetDataNum(MAP_HIT_CHECK, room);
+    for (int i = 0; i < count; ++i)
+    {
+        if (PosInAreaJudge1(MAP_HIT_CHECK, data_room, i, z, x))
+            return true;
+    }
+    return FurnHitCheck2(z, x, room) || DoorHitCheck2(z, x, room);
+}
+
 u_char MikuPan_MapHitCheckAllSource(u_short pos_x, u_short pos_y, u_char room_id)
 {
     u_char source;
