@@ -249,7 +249,11 @@ bool TryLoadConfigurationFile(const std::filesystem::path& path)
                mikupan_configuration.third_person_camera.enabled);
     ApplyValue(ini, "third_person_camera", "distance",
                mikupan_configuration.third_person_camera.distance);
-    ApplyValue(ini, "third_person_camera", "height",
+    float legacy_shoulder_height = 520.0f;
+    ApplyValue(ini, "third_person_camera", "height", legacy_shoulder_height);
+    if (legacy_shoulder_height != 520.0f)
+        mikupan_configuration.third_person_camera.height = legacy_shoulder_height;
+    ApplyValue(ini, "third_person_camera", "eye_height",
                mikupan_configuration.third_person_camera.height);
     ApplyValue(ini, "third_person_camera", "side",
                mikupan_configuration.third_person_camera.side);
@@ -487,7 +491,7 @@ bool TrySaveConfigurationFile(const std::filesystem::path& path)
              mikupan_configuration.third_person_camera.enabled);
     SetValue(ini, "third_person_camera", "distance",
              mikupan_configuration.third_person_camera.distance);
-    SetValue(ini, "third_person_camera", "height",
+    SetValue(ini, "third_person_camera", "eye_height",
              mikupan_configuration.third_person_camera.height);
     SetValue(ini, "third_person_camera", "side",
              mikupan_configuration.third_person_camera.side);

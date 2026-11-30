@@ -14,7 +14,7 @@
 static constexpr MikuPan_ConfigThirdPersonCamera default_third_person_camera{
     .enabled = 0,
     .distance = 900.0f,
-    .height = 520.0f,
+    .height = 650.0f,
     .side = 120.0f,
     .look_ahead = 1100.0f,
     .interest_height = 360.0f,

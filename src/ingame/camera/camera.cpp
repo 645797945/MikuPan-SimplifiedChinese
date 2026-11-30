@@ -72,6 +72,7 @@ struct CameraPose
 static struct
 {
     CameraPose native;
+    CameraPose unshaken;
     CameraPose displayed;
     sceVu0FVECTOR pivot;
     float yaw;
@@ -79,11 +80,14 @@ static struct
     float move_yaw;
     float guide_yaw;
     float guide_pitch;
-    float clearance;
+    float side_scale;
+    float boom;
+    int boom_hold;
     int idle_ticks;
     int event_no;
     bool active;
     bool guiding;
+    bool hide_model;
 } shoulder_camera;
 
 static CameraPose CameraReadPose()
@@ -94,6 +98,14 @@ static CameraPose CameraReadPose()
     pose.roll = camera.roll;
     pose.fov = camera.fov;
     return pose;
+}
+
+static void CameraWritePose(const CameraPose& pose)
+{
+    std::copy_n(pose.p, 4, camera.p);
+    std::copy_n(pose.i, 4, camera.i);
+    camera.roll = pose.roll;
+    camera.fov = pose.fov;
 }
 
 static void CameraThirdPersonBeginFrame()
@@ -108,11 +120,7 @@ static void CameraThirdPersonBeginFrame()
     }
 
     // Stock camera interpolation expects its own previous pose.
-    const auto& stock = shoulder_camera.native;
-    std::copy_n(stock.p, 4, camera.p);
-    std::copy_n(stock.i, 4, camera.i);
-    camera.roll = stock.roll;
-    camera.fov = stock.fov;
+    CameraWritePose(shoulder_camera.native);
 }
 
 static bool CameraThirdPersonCanControl()
@@ -149,6 +157,11 @@ bool CameraThirdPersonFinderAim(float* yaw, float* pitch)
     return true;
 }
 
+bool CameraThirdPersonHidePlayerModel()
+{
+    return shoulder_camera.active && shoulder_camera.hide_model;
+}
+
 static float ShoulderStickAxis(u_char value)
 {
     const float axis = static_cast<float>(value) - 128.0f;
@@ -162,23 +175,41 @@ static float CameraThirdPersonClearance(const float* from, const float* to)
     {
         return 1.0f;
     }
-    const float length = std::hypot(to[0] - from[0], to[2] - from[2]);
+    const float dx = to[0] - from[0];
+    const float dz = to[2] - from[2];
+    const float length = std::hypot(dx, dz);
+    if (length < 1.0f)
+        return 1.0f;
     const int samples = std::max(1, static_cast<int>(std::ceil(length / 25.0f)));
     const u_char room = plyr_wrk.pr_info.room_no;
     // The native hit checker caches the current room's collision-record count.
     const int room_index = GetDataRoom(MAP_ROOM_DAT, room);
+    if (room_index == 0xff)
+        return 0.0f;
+    constexpr float radius = 40.0f;
+    const float side_x = dz * radius / length;
+    const float side_z = -dx * radius / length;
+    const auto blocked = [=](float x, float z) {
+        return x < 0.0f || x > 65535.0f || z < 0.0f || z > 65535.0f
+            || GetPointRoomNo(static_cast<u_short>(x), static_cast<u_short>(z)) != room_index
+            || MapHitCheckAll(static_cast<u_short>(z), static_cast<u_short>(x), room);
+    };
+    const auto sides_blocked = [&](float x, float z) {
+        return blocked(x + side_x, z + side_z) || blocked(x - side_x, z - side_z);
+    };
+    // A player already against a wall can move the camera away until the full width clears.
+    bool cleared_width = !sides_blocked(from[0], from[2]);
     for (int step = 1; step <= samples; ++step)
     {
         const float t = static_cast<float>(step) / samples;
         const float x = std::lerp(from[0], to[0], t);
         const float z = std::lerp(from[2], to[2], t);
-        if (x < 0.0f || x > 65535.0f || z < 0.0f || z > 65535.0f
-            || room_index == 0xff
-            || GetPointRoomNo(static_cast<u_short>(x), static_cast<u_short>(z)) != room_index
-            || MapHitCheckAll(static_cast<u_short>(z), static_cast<u_short>(x), room))
+        const bool tight = sides_blocked(x, z);
+        if (blocked(x, z) || (tight && cleared_width))
         {
-            return static_cast<float>(std::max(0, step - 2)) / samples;
+            return std::max(0.0f, static_cast<float>(step - 1) / samples - radius / length);
         }
+        cleared_width |= !tight;
     }
     return 1.0f;
 }
@@ -203,7 +234,10 @@ static void CameraThirdPersonFollowCtrl()
         std::copy_n(player.pos, 4, state.pivot);
         state.yaw = player.rot[1];
         state.pitch = 0.0f;
-        state.clearance = 1.0f;
+        state.side_scale = 1.0f;
+        state.boom = settings.distance;
+        state.boom_hold = 0;
+        state.hide_model = false;
         state.idle_ticks = 0;
         state.event_no = -1;
         state.guiding = false;
@@ -288,27 +322,81 @@ static void CameraThirdPersonFollowCtrl()
         state.pivot[axis] = std::lerp(state.pivot[axis], player.pos[axis], response);
     }
 
-    const float side = settings.left_shoulder ? -settings.side : settings.side;
-    sceVu0FVECTOR position = {side, -settings.height, -settings.distance, 0.0f};
-    sceVu0FVECTOR target = {side * 0.35f, -settings.interest_height, settings.look_ahead, 0.0f};
-    sceVu0FVECTOR rotation = {state.pitch, state.yaw, 0.0f, 0.0f};
-    RotFvector(rotation, position);
-    RotFvector(rotation, target);
-    sceVu0AddVector(camera.p, state.pivot, position);
-    sceVu0AddVector(camera.i, state.pivot, target);
-    camera.p[1] = std::min(camera.p[1], player.pos[1]);
-
+    const float side_sign = settings.left_shoulder ? -1.0f : 1.0f;
+    const float side = side_sign * settings.side;
+    const float right_x = std::cos(state.yaw);
+    const float right_z = -std::sin(state.yaw);
+    sceVu0FVECTOR start = {state.pivot[0] + right_x * side,
+                           state.pivot[1] - settings.height,
+                           state.pivot[2] + right_z * side, 1.0f};
     if (settings.collision)
     {
-        const float clear = CameraThirdPersonClearance(player.pos, camera.p);
-        state.clearance = std::min(clear, std::lerp(state.clearance, clear, 0.20f));
-        camera.p[0] = std::lerp(player.pos[0], camera.p[0], state.clearance);
-        camera.p[2] = std::lerp(player.pos[2], camera.p[2], state.clearance);
+        const float clear = CameraThirdPersonClearance(player.pos, start);
+        state.side_scale = std::min(clear, std::lerp(state.side_scale, clear, 0.12f));
+        start[0] = std::lerp(player.pos[0], start[0], state.side_scale);
+        start[2] = std::lerp(player.pos[2], start[2], state.side_scale);
     }
     else
     {
-        state.clearance = 1.0f;
+        state.side_scale = 1.0f;
     }
+
+    sceVu0FVECTOR orbit = {state.pitch, state.yaw, 0.0f, 0.0f};
+    sceVu0FVECTOR back = {0.0f, 0.0f, -1.0f, 0.0f};
+    RotFvector(orbit, back);
+    sceVu0FVECTOR desired = {start[0] + back[0] * settings.distance,
+                             start[1] + back[1] * settings.distance,
+                             start[2] + back[2] * settings.distance, 1.0f};
+    const float clear = settings.collision ? CameraThirdPersonClearance(start, desired) : 1.0f;
+    const float allowed = settings.distance * clear;
+    if (!settings.collision || starting)
+    {
+        state.boom = allowed;
+        state.boom_hold = 0;
+    }
+    else if (state.boom > allowed)
+    {
+        state.boom = allowed;
+        state.boom_hold = 18;
+    }
+    else if (state.boom_hold > 0)
+    {
+        --state.boom_hold;
+    }
+    else
+    {
+        state.boom = std::lerp(state.boom, allowed, 0.08f);
+    }
+    for (int axis = 0; axis < 3; ++axis)
+        camera.p[axis] = start[axis] + back[axis] * state.boom;
+    camera.p[1] = std::min(camera.p[1], player.pos[1] - 120.0f);
+
+    const bool at_body_height = camera.p[1] > player.pos[1] - 780.0f;
+    float body_distance = std::hypot(camera.p[0] - player.pos[0], camera.p[2] - player.pos[2]);
+    if (settings.collision && at_body_height && body_distance < 235.0f)
+    {
+        // Use the clear space beside the player when a wall consumes the boom.
+        sceVu0FVECTOR beside = {player.pos[0] + 250.0f * side_sign * right_x + back[0] * 100.0f,
+                                 camera.p[1],
+                                 player.pos[2] + 250.0f * side_sign * right_z + back[2] * 100.0f, 1.0f};
+        if (CameraThirdPersonClearance(player.pos, beside) == 1.0f)
+        {
+            camera.p[0] = beside[0];
+            camera.p[2] = beside[2];
+            body_distance = std::hypot(camera.p[0] - player.pos[0], camera.p[2] - player.pos[2]);
+        }
+    }
+    state.hide_model = at_body_height && body_distance < (state.hide_model ? 245.0f : 190.0f);
+
+    // Keep the aim tied to the resolved eye, and open up the near-side framing.
+    const float look_distance = settings.distance + settings.look_ahead;
+    const float close = std::clamp((570.0f - state.boom) / 360.0f, 0.0f, 1.0f);
+    const float tilt = std::atan2(settings.height - settings.interest_height, look_distance);
+    sceVu0FVECTOR aim_rotation = {state.pitch - tilt, state.yaw, 0.0f, 0.0f};
+    sceVu0FVECTOR target = {side_sign * (settings.side * -0.35f + close * look_distance * 0.16f),
+                            0.0f, look_distance, 0.0f};
+    RotFvector(aim_rotation, target);
+    sceVu0AddVector(camera.i, camera.p, target);
     if (starting || !moving || steering || guiding || !settings.auto_follow)
     {
         state.move_yaw = GetTrgtRotY(camera.p, camera.i);
@@ -1457,11 +1545,20 @@ void CameraMain()
         return;
     }
 
+    const bool raising_shoulder = plyr_wrk.mode == PMODE_FINDER_IN
+        && shoulder_camera.active && mikupan_configuration.third_person_camera.enabled
+        && ingame_wrk.mode == INGAME_MODE_NOMAL && !(ingame_wrk.stts & 0x98);
     switch (plyr_wrk.mode)
     {
         case PMODE_FINDER_IN:
             FinderInCameraCtrl();
             cam_mode_old = 6;
+            if (raising_shoulder && plyr_wrk.mode == PMODE_FINDER)
+            {
+                camera.fov = fov;
+                FinderModeCameraCtrl();
+                cam_mode_old = 1;
+            }
             break;
         case PMODE_FIN_CAM:
             if (ene_wrk[plyr_wrk.rock_trgt].sta & 1
@@ -1508,11 +1605,18 @@ void CameraMain()
     {
         shoulder_camera.active = false;
     }
+    else if (raising_shoulder && plyr_wrk.mode == PMODE_FINDER_IN)
+    {
+        shoulder_camera.native = CameraReadPose();
+        CameraWritePose(shoulder_camera.unshaken);
+    }
     else
     {
         CameraThirdPersonFollowCtrl();
     }
 
+    if (shoulder_camera.active)
+        shoulder_camera.unshaken = CameraReadPose();
     FinderInOverRapCtrl();
     QuakeCamera();
     if (shoulder_camera.active)
