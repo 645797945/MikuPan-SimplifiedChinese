@@ -1359,39 +1359,49 @@ u_char PosInAreaJudge1(u_char map, u_char room, u_char data, u_short pos_x, u_sh
     return 0;
 }
 
+static int *MapDebugResolveOffset(int64_t offset, size_t size)
+{
+    int64_t host_address;
+    if (offset < 0 || !MikuPan_TryGetHostAddressFromPs2Address(MAP_DATA_ADDRESS + offset, &host_address))
+        return nullptr;
+    auto *address = reinterpret_cast<int *>(host_address);
+    return MikuPan_IsPs2MemorySpan(address, size) ? address : nullptr;
+}
+
 static int *MapDebugGetDataRecord(u_char map, u_char room, u_char data)
 {
-    int *addr;
-
-    if (map_wrk.dat_adr == 0 || room == 0xff)
+    const auto *table = reinterpret_cast<const int *>(map_wrk.dat_adr);
+    if (room == 0xff || !MikuPan_IsPs2MemorySpan(table, (size_t{map} + 1) * sizeof(int)))
     {
         return NULL;
     }
 
-    addr = (int *)map_wrk.dat_adr + map;
-    addr = (int *)MikuPan_GetHostPointer(*addr + MAP_DATA_ADDRESS);
-    addr = &addr[room] + 1;
-    addr = (int *)MikuPan_GetHostPointer(*addr + MAP_DATA_ADDRESS);
-    addr = &addr[data] + 1;
-
-    return (int *)MikuPan_GetHostPointer(*addr + MAP_DATA_ADDRESS);
+    const int *rooms = MapDebugResolveOffset(table[map], (size_t{room} + 2) * sizeof(int));
+    if (!rooms)
+        return nullptr;
+    const int *records = MapDebugResolveOffset(rooms[room + 1], (size_t{data} + 2) * sizeof(int));
+    return records ? MapDebugResolveOffset(records[data + 1], sizeof(int)) : nullptr;
 }
 
 static u_char MapDebugGetAreaCount(int *record, u_char map)
 {
     u_char ofs[13] = { 8, 4, 4, 4, 8, 4, 4, 4, 4, 4, 4, 24, 4 };
 
-    return *(u_char *)MikuPan_GetHostPointer(*record + MAP_DATA_ADDRESS + ofs[map]);
+    const auto *count = MapDebugResolveOffset(int64_t{*record} + ofs[map], 1);
+    return count ? *reinterpret_cast<const u_char *>(count) : 0;
 }
 
 static u_char MapDebugGetEventNo(int *record)
 {
-    return *(u_char *)MikuPan_GetHostPointer(*record + MAP_DATA_ADDRESS);
+    const auto *event = MapDebugResolveOffset(*record, 1);
+    return event ? *reinterpret_cast<const u_char *>(event) : 0xff;
 }
 
 static int *MapDebugGetAreaRecord(int *record, int area_index)
 {
-    return (int *)MikuPan_GetHostPointer(record[area_index + 1] + MAP_DATA_ADDRESS);
+    if (!MikuPan_IsPs2MemorySpan(record, (static_cast<size_t>(area_index) + 2) * sizeof(int)))
+        return nullptr;
+    return MapDebugResolveOffset(record[area_index + 1], 4 * 8);
 }
 
 static short MapDebugAreaShort(int *area, int line, int ofs)
@@ -1522,7 +1532,7 @@ void MikuPan_RenderMapEventHitboxes(void)
             int *area = MapDebugGetAreaRecord(record, area_index);
             const u_char *color = colors[(event_no + area_index) % color_count];
 
-            if (MapDebugBuildAreaVertices(area, vertices) == 0)
+            if (!area || MapDebugBuildAreaVertices(area, vertices) == 0)
             {
                 continue;
             }
