@@ -955,7 +955,7 @@ void acsClothCtrl(ANI_CTRL* ani_ctrl, u_int* mpk_p, u_int mdl_no, u_char scene_f
     cloth = ani_ctrl->cloth_ctrl;
     limit = 0;
 
-    if (manmdl_dat[mdl_no].cdat == NULL || ingame_wrk.stts & 0x10 || ingame_wrk.stts & 0x80)
+    if (!cloth || !mpk_p || manmdl_dat[mdl_no].cdat == NULL || ingame_wrk.stts & 0x10 || ingame_wrk.stts & 0x80)
     {
         return;
     }
@@ -980,14 +980,24 @@ void acsClothCtrl(ANI_CTRL* ani_ctrl, u_int* mpk_p, u_int mdl_no, u_char scene_f
         scale = manmdl_dat[mdl_no].scale;
         cdat = cloth[no].cdat;
 
-        if (cdat->dat == NULL)
+        if (!cdat || cdat->dat == NULL)
         {
             return;
         }
 
         ph = (PHEAD *)GetFileInPak(mpk_p, cdat->sgd_id);
-        //vtx = (sceVu0FVECTOR*)ph->pUniqList[2];
-        vtx = &((sceVu0FVECTOR *)MikuPan_GetHostPointer(ph->pUniqList))[4];
+        int64_t vertex_address;
+        const size_t vertex_bytes = (size_t{cloth[no].p_num} + 4) * sizeof(sceVu0FVECTOR);
+        if (!MikuPan_IsPs2MemorySpan(ph, sizeof(*ph))
+            || !MikuPan_TryGetHostAddressFromPs2Address(ph->pUniqList, &vertex_address)
+            || !MikuPan_IsPs2MemorySpan(reinterpret_cast<void *>(vertex_address), vertex_bytes))
+        {
+            // A model switch can leave a cloth part unavailable for this update.
+            cloth[no].reset_flg |= 1;
+            ++no;
+            continue;
+        }
+        vtx = reinterpret_cast<sceVu0FVECTOR *>(vertex_address) + 4;
 
         if (scene_flg != 0)
         {
