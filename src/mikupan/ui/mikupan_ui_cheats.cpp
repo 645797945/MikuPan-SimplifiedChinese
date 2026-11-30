@@ -11,9 +11,10 @@
 #include "mikupan/mikupan_utils.h"
 #include "outgame/mode_slct.h"
 
-static int cheat_photo_mode = 0;
+static bool cheat_photo_mode = false;
 static int cheat_photo_mode_previous_cam_mode = 0;
-static int cheat_tofu_mode = 0;
+static int cheat_photo_mode_previous_debug_mode = 0;
+static bool cheat_tofu_mode = false;
 static float cheat_tofu_color[3] = {0.86f, 0.81f, 0.63f};
 
 void MikuPan_CheatSetInventoryItem(int item_no, int value)
@@ -25,6 +26,19 @@ void MikuPan_CheatSetInventoryItem(int item_no, int value)
 
     poss_item[item_no] =
         (u_char) MikuPan_ClampInt(value, 0, item_no == 9 ? 1 : 99);
+
+    if (item_no == 9)
+    {
+        // The story's photo lock is separate from camera ownership.
+        if (poss_item[item_no] != 0)
+            plyr_wrk.sta &= ~0x2u;
+        else
+            plyr_wrk.sta |= 0x2u;
+    }
+    else if (item_no >= 1 && item_no <= 4 && poss_item[item_no] != 0)
+    {
+        FilmPossessionExp();
+    }
 }
 
 const char* MikuPan_CheatInventoryItemName(int item_no)
@@ -94,20 +108,25 @@ void MikuPan_CheatSetPhotoMode(int enabled)
         if (!cheat_photo_mode)
         {
             cheat_photo_mode_previous_cam_mode = dbg_wrk.cam_mode;
+            cheat_photo_mode_previous_debug_mode = dbg_wrk.mode_on;
+            dbg_wrk.mode_on = 0;
         }
 
-        cheat_photo_mode = 1;
+        cheat_photo_mode = true;
         camera_photo_mode_enabled = 1;
         dbg_wrk.cam_mode = 1;
         return;
     }
 
-    if (cheat_photo_mode && dbg_wrk.cam_mode == 1)
+    if (cheat_photo_mode)
     {
-        dbg_wrk.cam_mode = cheat_photo_mode_previous_cam_mode;
+        if (dbg_wrk.cam_mode == 1)
+            dbg_wrk.cam_mode = cheat_photo_mode_previous_cam_mode;
+        if (dbg_wrk.mode_on == 0)
+            dbg_wrk.mode_on = cheat_photo_mode_previous_debug_mode;
     }
 
-    cheat_photo_mode = 0;
+    cheat_photo_mode = false;
     camera_photo_mode_enabled = 0;
 }
 
@@ -119,10 +138,9 @@ void MikuPan_CheatSyncPhotoMode(void)
         return;
     }
 
-    if (dbg_wrk.cam_mode != 1)
+    if (dbg_wrk.cam_mode != 1 || dbg_wrk.mode_on != 0)
     {
-        cheat_photo_mode = 0;
-        camera_photo_mode_enabled = 0;
+        MikuPan_CheatSetPhotoMode(0);
         return;
     }
 
@@ -345,8 +363,8 @@ void MikuPan_UiCheatsRender(void)
         }
 
         {
-            int photo_mode = cheat_photo_mode;
-            if (igCheckbox(MikuPan_Translate("Photo Mode"), (bool*) &photo_mode))
+            bool photo_mode = cheat_photo_mode;
+            if (igCheckbox(MikuPan_Translate("Photo Mode"), &photo_mode))
             {
                 MikuPan_CheatSetPhotoMode(photo_mode);
             }
@@ -368,7 +386,7 @@ void MikuPan_UiCheatsRender(void)
 
         igSeparator();
 
-        igCheckbox(MikuPan_Translate("Tofu Mode"), (bool*) &cheat_tofu_mode);
+        igCheckbox(MikuPan_Translate("Tofu Mode"), &cheat_tofu_mode);
         igColorEdit3("Tofu Color", cheat_tofu_color, 0);
 
         igEndMenu();

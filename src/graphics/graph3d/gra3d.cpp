@@ -2913,8 +2913,7 @@ void DrawGirl(int in_mirror)
     draw_source_token = MikuPan_DrawSourcePush(in_mirror != 0 ? MIKUPAN_DRAW_SOURCE_DRAWGIRL_MIRROR : MIKUPAN_DRAW_SOURCE_DRAWGIRL_NORMAL, 0, 0);
     hide_player_model =
         ((plyr_wrk.sta & 0x10) != 0) ||
-        MikuPan_FirstPersonShouldHidePlayerModel() ||
-        CameraThirdPersonHidePlayerModel();
+        MikuPan_FirstPersonShouldHidePlayerModel();
 
     hs = (HeaderSection *)pgirlbase;
     cp = GetCoordP(hs);
