@@ -22,6 +22,7 @@
 #include "mikupan/ui/mikupan_rml_save_point.h"
 
 #include <stdio.h>
+#include <bitset>
 
 static int remap_target = -1;
 static int remap_target_kb = 0;
@@ -35,6 +36,7 @@ static int remap_stick_mode = 0;
 
 SDL_Gamepad *mikupan_gamepad = NULL;
 static bool gamepad_prompts = false;
+static std::bitset<SDL_GAMEPAD_BUTTON_COUNT> gamepad_button_edges;
 static int mikupan_preferred_gamepad_index = MIKUPAN_CONTROLLER_AUTO_INDEX;
 static unsigned short mikupan_rumble_low = 0;
 static unsigned short mikupan_rumble_high = 0;
@@ -280,6 +282,7 @@ static void MikuPan_CloseCurrentGamepad(void)
     mikupan_rumble_low = 0;
     mikupan_rumble_high = 0;
     gamepad_prompts = false;
+    gamepad_button_edges.reset();
 }
 
 void MikuPan_ControllerSetPreferredGamepadIndex(int index)
@@ -427,11 +430,21 @@ void MikuPan_ControllerProcessEvent(const SDL_Event *event)
         pending_capture_binding_valid = 1;
     }
 
-    if (event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN)
+    if (event->type == SDL_EVENT_WINDOW_FOCUS_LOST)
+    {
+        gamepad_button_edges.reset();
+    }
+    else if (event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN)
     {
         if (mikupan_gamepad && event->gbutton.which == SDL_GetGamepadID(mikupan_gamepad))
         {
             gamepad_prompts = true;
+            if (sys_wrk.game_mode == GAME_MODE_INGAME
+                && ingame_wrk.mode == INGAME_MODE_NOMAL
+                && event->gbutton.button < SDL_GAMEPAD_BUTTON_COUNT)
+            {
+                gamepad_button_edges.set(event->gbutton.button);
+            }
         }
         MikuPan_OnControllerInputDetected();
     }
@@ -1404,6 +1417,12 @@ int MikuPan_ReadController(unsigned char *rdata)
     int pressed_buttons[MIKUPAN_CONTROLLER_LOGICAL_COUNT] = {};
     unsigned char pressure[MIKUPAN_CONTROLLER_LOGICAL_COUNT] = {};
     int physical_down[MIKUPAN_CONTROLLER_LOGICAL_COUNT] = {};
+    const auto digital_edges = gamepad_button_edges;
+    gamepad_button_edges.reset();
+    const bool deliver_edges = sys_wrk.game_mode == GAME_MODE_INGAME
+        && ingame_wrk.mode == INGAME_MODE_NOMAL
+        && !MikuPan_RmlOptionsIsOpen() && !MikuPan_RmlSaveLoadIsOpen()
+        && !MikuPan_RmlSavePointInputEnabled();
 
     /* Buttons: OR the two sources per logical button, then flip the bit once.
      * XOR-ing per source would cancel out when both press the same button. */
@@ -1417,10 +1436,17 @@ int MikuPan_ReadController(unsigned char *rdata)
             switch (mikupan_controller_map[i].kind)
             {
                 case MIKUPAN_CONTROLLER_BIND_BUTTON:
-                    pressed = SDL_GetGamepadButton(
-                        mikupan_gamepad, (SDL_GamepadButton) mikupan_controller_map[i].code);
+                {
+                    const int button = mikupan_controller_map[i].code;
+                    if (button >= 0 && button < SDL_GAMEPAD_BUTTON_COUNT)
+                    {
+                        // A complete tap can arrive between two native pad reads.
+                        pressed = SDL_GetGamepadButton(mikupan_gamepad, static_cast<SDL_GamepadButton>(button))
+                            || (deliver_edges && digital_edges.test(button));
+                    }
                     strength = pressed ? 255 : 0;
                     break;
+                }
                 case MIKUPAN_CONTROLLER_BIND_AXIS:
                 {
                     int value = SDL_GetGamepadAxis(mikupan_gamepad,
