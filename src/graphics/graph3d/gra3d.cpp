@@ -48,6 +48,7 @@
 #include "main/glob.h"
 #include "mikupan/gameplay/mikupan_first_person.h"
 #include "mikupan/rendering/mikupan_flashlight_dust.h"
+#include "mikupan/rendering/mikupan_gpu.h"
 #include "mikupan/rendering/mikupan_renderer.h"
 #include "mikupan/gameplay/mikupan_title_scene.h"
 #include "mikupan/ui/mikupan_ui.h"
@@ -2951,6 +2952,7 @@ void DrawGirl(int in_mirror)
         }
 
         ManTexflush();
+        MikuPan_GPUSetPlayerModelOpacity(in_mirror != 0 ? 1.0f : CameraThirdPersonPlayerOpacity());
         if (MikuPan_IsTofuModeEnabled())
         {
             perf_drawgirl_tofu = 1;
@@ -2970,6 +2972,7 @@ void DrawGirl(int in_mirror)
         }
 
         DispPlyrAcs(pgirlbase, pgirlacs[1], &plyracs_ctrl[1], 5);
+        MikuPan_GPUSetPlayerModelOpacity(1.0f);
     }
 
     MikuPan_PerfRecordDrawGirl(in_mirror, perf_drawgirl_rendered, hide_player_model, perf_drawgirl_tofu);

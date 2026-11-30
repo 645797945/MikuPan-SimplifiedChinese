@@ -4206,6 +4206,16 @@ void MikuPan_GPUSetUiHdrOutput(int enabled)
     }
 }
 
+void MikuPan_GPUSetPlayerModelOpacity(float opacity)
+{
+    const int fade_steps = (int)lroundf((1.0f - MikuPan_ClampFloat(opacity, 0.0f, 1.0f)) * 64.0f);
+    if (g_uniforms.uFlags3[2] != fade_steps)
+    {
+        g_uniforms.uFlags3[2] = fade_steps;
+        g_fragment_uniform_dirty = 1;
+    }
+}
+
 void MikuPan_GPUSetFloat(const char* name, float value)
 {
     if (strcmp(name, "uNormalLength") == 0)

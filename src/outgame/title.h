@@ -50,6 +50,8 @@ extern TITLE_WRK title_wrk;
 /* bss 402e40 */ extern /*static*/ OUT_DITHER_STR out_dither;
 
 void TitleCtrl();
+bool TitleCanOpenNewGamePlus();
+void TitleRequestNewGamePlus();
 void TitleWaitMode();
 void TitleHandlePressInput();
 void TitleStartSlct();

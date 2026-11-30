@@ -36,6 +36,7 @@
 #include "ingame/menu/ig_glst.h"
 #include "ingame/menu/ig_menu.h"
 #include "ingame/menu/item.h"
+#include "ingame/plyr/time_ctl.h"
 #include "main/gamemain.h"
 #include "main/glob.h"
 #include "mikupan/ui/mikupan_ui_cheats.h"
@@ -147,6 +148,49 @@ static void TitleOpenSettingsMode(void)
     title_wrk.mode = TITLE_TITLE_SEL_BGMREQ;
     OutGameModeChange(OUTGAME_MODE_MODESEL);
     EAdpcmFadeOut(60);
+}
+
+static bool title_new_game_plus_requested;
+
+bool TitleCanOpenNewGamePlus()
+{
+    return MikuPan_IsJapaneseGameData() && sys_wrk.game_mode == GAME_MODE_OUTGAME
+        && outgame_wrk.mode == OUTGAME_MODE_TITLE && title_wrk.mode == TITLE_TITLE_SEL;
+}
+
+void TitleRequestNewGamePlus()
+{
+    if (TitleCanOpenNewGamePlus())
+        title_new_game_plus_requested = true;
+}
+
+static void TitleResetNewGameProgress()
+{
+    ingame_wrk.clear_count = 0;
+    ingame_wrk.ghost_cnt = 0;
+    ingame_wrk.rg_pht_cnt = 0;
+    ingame_wrk.pht_cnt = 0;
+    ingame_wrk.high_score = 0;
+    ingame_wrk.difficult = 0;
+    cribo.costume = 0;
+    cribo.clear_info = 0;
+    NewgameMenuAlbumInit();
+    realtime_scene_flg = 0;
+    MovieInitWrk();
+    motInitMsn();
+}
+
+static void TitleBeginNewGamePlus()
+{
+    NewGameInit();
+    if (ingame_wrk.clear_count == 0)
+        ingame_wrk.clear_count = 1;
+    NewgameItemInit();
+    TimeCtrlInit();
+    ingame_wrk.game = 0;
+    ModeSlctInitNewGamePlus(false);
+    OutGameModeChange(OUTGAME_MODE_MODESEL);
+    SeStartFix(SE_CLIC, 0, 0x1000, 0x1000, 0);
 }
 
 static int TitleConfirmSettingsOrExit(int rml_title)
@@ -676,6 +720,13 @@ void TitleCtrl()
         title_wrk.csr = TitleRmlScreenActive() != 0 ? 0 : 1;
         title_wrk.mode = TITLE_TITLE_SEL;
     case TITLE_TITLE_SEL:
+        if (title_new_game_plus_requested)
+        {
+            title_new_game_plus_requested = false;
+            TitleResetNewGameProgress();
+            TitleBeginNewGamePlus();
+            break;
+        }
         if (L1_PRESSED() >= 1 && R1_PRESSED()  >= 1)
         {
             ttl_dsp.mode = 0;
@@ -763,24 +814,32 @@ void TitleCtrl()
         switch (load_result)
         {
         case TITLE_WAIT:
+        {
             ingame_wrk.stts &= (0x80 | 0x40 | 0x10 | 0x8 | 0x4 | 0x2 | 0x1);
             InitialDmaBuffer();
 
-            if (ingame_wrk.clear_count != 0)
+            const bool native_clear = ingame_wrk.clear_count != 0;
+            const bool cheat_plus = MikuPan_IsJapaneseGameData()
+                && MikuPan_CheatHasPendingNewGamePlus();
+            if (!native_clear)
+                LoadGameInit();
+            MikuPan_CheatApplyPendingRunEdits();
+            if (native_clear || cheat_plus)
             {
-                MikuPan_CheatApplyPendingRunEdits();
-                ModeSlctInit(0, 0);
+                if (cheat_plus)
+                    ModeSlctInitNewGamePlus(true);
+                else
+                    ModeSlctInit(0, 0);
                 OutGameModeChange(OUTGAME_MODE_MODESEL);
             }
             else
             {
                 EAdpcmFadeOut(0x3c);
-                LoadGameInit();
-                MikuPan_CheatApplyPendingRunEdits();
                 ingame_wrk.game = 0;
                 GameModeChange(GMC_OUT_MENU_IN);
             }
             break;
+        }
         case TITLE_TITLE:
             EAdpcmFadeOut(0x3c);
             title_wrk.mode = TITLE_TITLE_SEL_BGMREQ;
@@ -1473,6 +1532,12 @@ void TitleStartSlct()
         }
         else
         {
+            if (MikuPan_IsJapaneseGameData() && MikuPan_CheatHasPendingNewGamePlus())
+            {
+                TitleResetNewGameProgress();
+                TitleBeginNewGamePlus();
+                return;
+            }
             NewGameInit();
 
             title_wrk.mode = TITLE_MODE_SEL;
@@ -2137,27 +2202,16 @@ void TitleStartSlctYW(u_char pad_off, u_char alp_max)
 
     if (confirm_pressed || TitleRmlCommandConfirmsOriginalMenuItem(rml_command) != 0)
     {
-        ingame_wrk.clear_count = 0;
-        ingame_wrk.ghost_cnt = 0;
-        ingame_wrk.rg_pht_cnt = 0;
-        ingame_wrk.pht_cnt = 0;
-        ingame_wrk.high_score = 0;
-        ingame_wrk.difficult = 0;
-
-        cribo.costume = 0;
-        cribo.clear_info = 0;
-
-        NewgameMenuAlbumInit();
-
-        realtime_scene_flg = 0;
-
-        MovieInitWrk();
-
-        motInitMsn();
+        TitleResetNewGameProgress();
 
         switch (rml_title != 0 ? TitleRmlVisualSelectionToTitleSelection(title_wrk.csr) : title_wrk.csr)
         {
         case TITLE_INIT:
+            if (MikuPan_IsJapaneseGameData() && MikuPan_CheatHasPendingNewGamePlus())
+            {
+                TitleBeginNewGamePlus();
+                break;
+            }
             NewGameInit();
             EAdpcmFadeOut(60);
             ingame_wrk.game = 0;

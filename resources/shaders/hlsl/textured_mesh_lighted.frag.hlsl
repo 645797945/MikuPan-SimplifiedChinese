@@ -102,6 +102,8 @@ float4 main(PSInput input) : SV_Target0
         discard;
     }
 
+    ApplyPlayerModelFade(input.position.xy);
+
     if (uFlags0.z == 1)
     {
         return float4(MikuPan_ApplyPs2SceneTone(input.oVertexColor), color.a);

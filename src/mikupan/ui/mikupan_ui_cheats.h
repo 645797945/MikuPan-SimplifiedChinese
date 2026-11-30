@@ -11,6 +11,7 @@ void MikuPan_CheatMaxCoreInventory(void);
 void MikuPan_CheatUnlockAllCostumes(void);
 int MikuPan_CheatCostumeLimit(void);
 void MikuPan_CheatSetClearCount(int clear_count);
+bool MikuPan_CheatHasPendingNewGamePlus(void);
 void MikuPan_CheatSetCostume(int costume);
 void MikuPan_CheatApplyPendingRunEdits(void);
 void MikuPan_CheatUnlockCameraMenu(void);

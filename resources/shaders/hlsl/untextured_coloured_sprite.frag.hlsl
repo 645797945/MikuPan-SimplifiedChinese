@@ -13,5 +13,6 @@ float4 main(PSInput input) : SV_Target0
         discard;
     }
 
+    ApplyPlayerModelFade(input.position.xy);
     return input.outColor;
 }

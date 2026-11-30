@@ -1633,6 +1633,9 @@ msgstr "服装解锁标志"
 msgid "Clear Count"
 msgstr "通关次数"
 
+msgid "Open New Game Plus Menu"
+msgstr "打开二周目菜单"
+
 msgid "Selected Costume"
 msgstr "当前服装"
 

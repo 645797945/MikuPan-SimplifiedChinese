@@ -50,7 +50,7 @@ cbuffer MikuPanUniforms : register(b0, MIKUPAN_UNIFORM_SPACE)
 
     float4 uHdrOutput; // x=paper white in output colorspace, y=usable headroom
 
-    int4 uFlags3; // x=blackWhiteTexel (gray the sampled model texel), y=uiHdrOutput (UI drawn straight onto the HDR swapchain)
+    int4 uFlags3; // x=black & white model texels, y=HDR UI output, z=player model fade steps
 };
 
 cbuffer LightBlock : register(b1, MIKUPAN_UNIFORM_SPACE)
@@ -92,6 +92,25 @@ Texture2D uTexture : register(t0, space2);
 SamplerState uTextureSampler : register(s0, space2);
 Texture2D uAuxTexture : register(t1, space2);
 SamplerState uAuxTextureSampler : register(s1, space2);
+
+uint PlayerFadeBayerRank(uint2 pixel)
+{
+    return ((pixel.x ^ pixel.y) & 1u) * 2u + (pixel.y & 1u);
+}
+
+void ApplyPlayerModelFade(float2 position)
+{
+    if (uFlags3.z > 0)
+    {
+        // Discard the same pixels on every player mesh so overlapping parts
+        // keep their depth order without accumulating opacity.
+        uint2 pixel = uint2(position);
+        uint rank = 16u * PlayerFadeBayerRank(pixel)
+                  + 4u * PlayerFadeBayerRank(pixel >> 1u)
+                  + PlayerFadeBayerRank(pixel >> 2u);
+        clip(float(rank) + 0.5 - float(uFlags3.z));
+    }
+}
 #endif
 
 static const float kGsModulateScale = 255.0 / 128.0;

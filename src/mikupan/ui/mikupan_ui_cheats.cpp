@@ -12,6 +12,7 @@
 #include "mikupan/mikupan_screenshot.h"
 #include "mikupan/mikupan_utils.h"
 #include "outgame/mode_slct.h"
+#include "outgame/title.h"
 
 static bool cheat_photo_mode = false;
 static int cheat_photo_mode_previous_cam_mode = 0;
@@ -207,6 +208,11 @@ void MikuPan_CheatSetClearCount(int clear_count)
         pending_clear_count = clear_count;
 }
 
+bool MikuPan_CheatHasPendingNewGamePlus(void)
+{
+    return pending_clear_count > 0;
+}
+
 void MikuPan_CheatSetCostume(int costume)
 {
     costume = MikuPan_ClampInt(costume, 0, MikuPan_CheatCostumeLimit());
@@ -339,6 +345,12 @@ void MikuPan_UiUnlockCheatsMenu(void)
     if (igMenuItem_Bool(MikuPan_Translate("All Unlocks"), NULL, false, true))
     {
         MikuPan_CheatUnlockAll();
+    }
+
+    if (igMenuItem_Bool(MikuPan_Translate("Open New Game Plus Menu"), NULL, false,
+                       TitleCanOpenNewGamePlus()))
+    {
+        TitleRequestNewGamePlus();
     }
 
     if (igMenuItem_Bool(MikuPan_Translate("Unlock All Costumes"), NULL, false, true))

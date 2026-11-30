@@ -222,6 +222,7 @@ typedef enum  {
 void CameraMain();
 bool CameraThirdPersonMoveYaw(float* yaw);
 bool CameraThirdPersonFinderAim(float* yaw, float* pitch);
+float CameraThirdPersonPlayerOpacity();
 const CAMERA_DEBUG_PATH *CameraGetDebugPath(void);
 void KonwakuCamCtrl();
 void FinderInCameraCtrl();

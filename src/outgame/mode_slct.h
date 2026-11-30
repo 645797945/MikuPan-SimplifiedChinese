@@ -43,6 +43,7 @@ extern int title_bgm_no;
 extern CLEAR_BONUS cribo;
 
 void ModeSlctInit(u_char top, u_char end);
+void ModeSlctInitNewGamePlus(bool has_continue);
 u_char ModeSlctGetCostume(void);
 void ModeSlctSetCostume(u_char costume);
 void ModeSlctLoop();

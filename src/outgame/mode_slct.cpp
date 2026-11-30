@@ -55,6 +55,8 @@ int cmn_tex_load = 0;
 int title_bgm_no = -1;
 static DSP_M_SLCT_WRK dsp_ms;
 static int ms_load_id;
+static bool mode_slct_cheat_new_game_plus;
+static bool mode_slct_has_continue = true;
 
 u_char ModeSlctGetCostume(void)
 {
@@ -82,6 +84,8 @@ void ModeSlctSetCostume(u_char costume)
 
 void ModeSlctInit(u_char top, u_char end)
 {
+    mode_slct_cheat_new_game_plus = false;
+    mode_slct_has_continue = true;
 #ifdef BUILD_EU_VERSION
     ms_load_id = LoadReqLanguage(M_SLCT_CMN_E_PK2, 0xc80000);
 #else
@@ -95,6 +99,13 @@ void ModeSlctInit(u_char top, u_char end)
     dsp_ms.unsel_col[1] = 15;
     dsp_ms.unsel_col[2] = 10;
     dsp_ms.unsel_col[3] = 128;
+}
+
+void ModeSlctInitNewGamePlus(bool has_continue)
+{
+    ModeSlctInit(MS_MODE_SLCT, MS_MODE_SLCT);
+    mode_slct_cheat_new_game_plus = true;
+    mode_slct_has_continue = has_continue;
 }
 
 void ModeSlctLoop()
@@ -179,7 +190,7 @@ void ModeSlctCtrl(u_char mode)
             {
                 dsp_ms.sm_slct[2] = cribo.costume;
                 dsp_ms.sm_slct[1] = ingame_wrk.difficult;
-                dsp_ms.sm_slct[0] = 0;
+                dsp_ms.sm_slct[0] = mode_slct_has_continue ? 0 : 1;
                 SetCsrInfoStoryMode();
             }
             else if (mode == MS_BATTLE_MODE)
@@ -624,6 +635,8 @@ char ModeSlctPad(u_char mode)
         }
     break;
     case 1:
+    {
+        const int first_chapter = mode_slct_has_continue ? 0 : 1;
         if (TRIANGLE_PRESSED() == 1)
         {
             SeStartFix(SE_CANCEL, 0, 0x1000, 0x1000, 0);
@@ -678,7 +691,7 @@ char ModeSlctPad(u_char mode)
             case 3:
                 EAdpcmFadeOut(0x3c);
                 dsp_ms.next_mode = MS_STORY_EXIT;
-                if (dsp_ms.sm_slct[0] == 0)
+                if (mode_slct_has_continue && dsp_ms.sm_slct[0] == 0)
                 {
                     sys_wrk.load = 1;
                     title_wrk.csr = 0;
@@ -686,7 +699,7 @@ char ModeSlctPad(u_char mode)
                 }
                 else
                 {
-                    ingame_wrk.msn_no = dsp_ms.sm_slct[0] - 1;
+                    ingame_wrk.msn_no = dsp_ms.sm_slct[0] > 0 ? dsp_ms.sm_slct[0] - 1 : 0;
                     sys_wrk.load = 0;
                     mc_msn_flg = 0;
                     title_wrk.csr = 0;
@@ -775,7 +788,8 @@ char ModeSlctPad(u_char mode)
                     }
                     else
                     {
-                        if (dsp_ms.sm_slct[dsp_ms.csr[1]] == 0)
+                        const int minimum = dsp_ms.csr[1] == 0 ? first_chapter : 0;
+                        if (dsp_ms.sm_slct[dsp_ms.csr[1]] <= minimum)
                         {
                             dsp_ms.sm_slct[dsp_ms.csr[1]] = sm_slct_num[dsp_ms.csr[1]] - 1;
                         }
@@ -813,14 +827,15 @@ char ModeSlctPad(u_char mode)
                         }
                         else
                         {
-                            dsp_ms.sm_slct[dsp_ms.csr[1]] = 0;
+                            dsp_ms.sm_slct[dsp_ms.csr[1]] = dsp_ms.csr[1] == 0 ? first_chapter : 0;
                         }
                     }
                 }
             break;
             }
         }
-    break;
+        break;
+    }
     case MS_BATTLE_MODE:
         if (TRIANGLE_PRESSED() == 1)
         {
@@ -1999,7 +2014,7 @@ void SetCsrInfoStoryMode()
     sm_csr_info[1] = 1;
     dsp_ms.csr[1] = 2;
     
-    if (cribo.clear_info & 1)
+    if ((cribo.clear_info & 1) || mode_slct_cheat_new_game_plus)
     {
         dsp_ms.csr[1] = 0;
         sm_csr_info[0] = 0;

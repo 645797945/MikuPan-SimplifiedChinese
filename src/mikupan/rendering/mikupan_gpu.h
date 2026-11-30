@@ -116,7 +116,7 @@ typedef struct MikuPan_GPUUniformBlock
     // x=paper white in output colorspace, y=usable HDR headroom
     float uHdrOutput[4];
 
-    // x=gray the sampled model texel (black & white mode, baked textures)
+    // x=black & white model texels, y=HDR UI output, z=player model fade steps
     int uFlags3[4];
 } MikuPan_GPUUniformBlock;
 
@@ -296,6 +296,7 @@ void MikuPan_GPUSetBlackWhiteTexel(int enabled);
  * scale (paper white from the last postprocess pass).  Only for UI drawn
  * straight onto the window after that pass. */
 void MikuPan_GPUSetUiHdrOutput(int enabled);
+void MikuPan_GPUSetPlayerModelOpacity(float opacity);
 void MikuPan_GPUSetFloat(const char *name, float value);
 void MikuPan_GPUSetVec2(const char *name, float x, float y);
 
