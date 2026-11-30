@@ -109,8 +109,8 @@ static void CameraThirdPersonBeginFrame()
 
     // Stock camera interpolation expects its own previous pose.
     const auto& stock = shoulder_camera.native;
-    sceVu0CopyVector(camera.p, stock.p);
-    sceVu0CopyVector(camera.i, stock.i);
+    std::copy_n(stock.p, 4, camera.p);
+    std::copy_n(stock.i, 4, camera.i);
     camera.roll = stock.roll;
     camera.fov = stock.fov;
 }
@@ -197,9 +197,10 @@ static void CameraThirdPersonFollowCtrl()
     }
 
     const bool starting = !state.active;
-    if (starting || GetDistV(player.pos, state.pivot) > 1800.0f)
+    if (starting || GetDist(player.pos[0] - state.pivot[0],
+                            player.pos[2] - state.pivot[2]) > 1800.0f)
     {
-        sceVu0CopyVector(state.pivot, player.pos);
+        std::copy_n(player.pos, 4, state.pivot);
         state.yaw = player.rot[1];
         state.pitch = 0.0f;
         state.clearance = 1.0f;
