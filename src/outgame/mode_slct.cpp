@@ -6,6 +6,7 @@
 
 #include "mikupan/mikupan_memory.h"
 #include "mikupan/io/mikupan_controller.h"
+#include "mikupan/io/mikupan_file_c.h"
 #include "mikupan/ui/mikupan_rml_mode_select.h"
 #include "mikupan/ui/mikupan_rml_options.h"
 #include "mikupan/ui/mikupan_ui_cheats.h"
@@ -27,6 +28,7 @@
 #include "ingame/menu/ig_file.h"
 #include "ingame/menu/ig_glst.h"
 #include "ingame/menu/ig_menu.h"
+#include "ingame/info/inf_disp.h"
 #include "outgame/sound_test.h"
 #include "outgame/outgame.h"
 #include "outgame/btl_mode/btl_menu.h"
@@ -434,6 +436,17 @@ static bool ModeSelectSpriteHit(int id, int x = 0, int y = 0, int vertical_inset
                                  sprite.w, sprite.h - 2 * vertical_inset);
 }
 
+static SPRT_DAT BattleSavePointLabel(int row)
+{
+    const bool album = row == 2;
+    const auto& slot = msel_sprt[album ? TM_BM_PHOT : TM_BM_SAVE];
+    SPRT_DAT label = spr_dat[album ? PSP_FNT_ALBUM : PSP_FNT_SAVE];
+    label.x = slot.x;
+    label.y = slot.y + (album ? -15 : -10) + (slot.h - label.h) / 2;
+    label.pri = slot.pri;
+    return label;
+}
+
 static void BattleMenuMouseInput(u_char mode)
 {
     MikuPan_LegacyMouseState mouse;
@@ -465,8 +478,18 @@ static void BattleMenuMouseInput(u_char mode)
             return;
         for (int i = 0; i < 6; ++i)
         {
-            if (!ModeSelectSpriteHit(rows[i], 0, offsets[i], 4)
-                && !(i == 1 && ModeSelectSpriteHit(TM_BM_SETTING, 0, offsets[i], 4)))
+            bool hit;
+            if (MikuPan_IsJapaneseGameData() && (i == 2 || i == 3))
+            {
+                const auto label = BattleSavePointLabel(i);
+                hit = MikuPan_LegacyMouseHit(label.x, label.y, label.w, label.h);
+            }
+            else
+            {
+                hit = ModeSelectSpriteHit(rows[i], 0, offsets[i], 4)
+                    || (i == 1 && ModeSelectSpriteHit(TM_BM_SETTING, 0, offsets[i], 4));
+            }
+            if (!hit)
                 continue;
             if (dsp_ms.csr[1] != i)
             {
@@ -1501,8 +1524,27 @@ void DspBattleMode(u_char alp, float flsh)
     PutChrOne(TM_BM_CAMERA, 0, 0xffec, dsp_rgb[1], dsp_alp[1], 0x0);
 #endif
     PutChrOne(TM_BM_SETTING, 0, 0xffec, dsp_rgb[1], dsp_alp[1], 0x0);
-    PutChrOne(TM_BM_PHOT, 0, 0xfff1, dsp_rgb[2], dsp_alp[2], 0x0);
-    PutChrOne(TM_BM_SAVE, 0, 0xfff6, dsp_rgb[3], dsp_alp[3], 0x0);
+    if (MikuPan_IsJapaneseGameData())
+    {
+        // The Japanese Battle Mode atlas omits Album and Save.
+        SetSprFile(MikuPan_GetHostAddress(PL_PSVP_PK2_ADDRESS));
+        for (int row = 2; row <= 3; ++row)
+        {
+            auto label = BattleSavePointLabel(row);
+            DISP_SPRT sprite;
+            CopySprDToSpr(&sprite, &label);
+            sprite.alpha = dsp_alp[row];
+            sprite.r = sprite.g = sprite.b = dsp_rgb[row];
+            sprite.tex1 = 0x161;
+            DispSprD(&sprite);
+        }
+        SetSprFile(MikuPan_GetHostAddress(M_SLCT_STY_PK2_ADDRESS));
+    }
+    else
+    {
+        PutChrOne(TM_BM_PHOT, 0, 0xfff1, dsp_rgb[2], dsp_alp[2], 0x0);
+        PutChrOne(TM_BM_SAVE, 0, 0xfff6, dsp_rgb[3], dsp_alp[3], 0x0);
+    }
     
     PutChrOne(TM_BM_MISSION_SELECT, 0, 0xfffb, dsp_rgb[4], dsp_alp[4], 0x0);
     PutChrOne(TM_BM_EXIT, 0, 0, dsp_rgb[5], dsp_alp[5], 0x0);
@@ -1848,6 +1890,8 @@ void MsLoadCtrl(u_char mode)
 #else
         ms_load_id = LoadReq(M_SLCT_BTL_PK2, M_SLCT_STY_PK2_ADDRESS);
         ms_load_id = LoadReq(M_SLCT_BTL_CHR_PK2, M_SLCT_BTL_CHR_PK2_ADDRESS);
+        if (MikuPan_IsJapaneseGameData())
+            ms_load_id = LoadReq(PL_PSVP_PK2, PL_PSVP_PK2_ADDRESS);
 #endif
         
     break;
@@ -2003,7 +2047,23 @@ void ModeSlctDspMsg(u_char alp, u_char mode)
         PutStringYW(IGMSG_MODE_SLCT, dsp_ms.csr[1] + 0x5, 0x50, 0x165, 0x808080, alp, 0x1000, 0x0);
     break;
     case MS_MODE_FADE_INN:
-        PutStringYW(IGMSG_MODE_SLCT, dsp_ms.csr[1] + 0xa, 0x50, 0x165, 0x808080, alp, 0x1000, 0x0);
+        if (MikuPan_IsJapaneseGameData())
+        {
+            constexpr u_char messages[][2] = {
+                {IGMSG_MODE_SLCT, 10},   // Costume
+                {IGMSG_MODE_SLCT, 11},   // Camera
+                {IGMSG_MENU_MSG, 11},    // Album
+                {IGMSG_PRE_SV_MSG, 8},   // Save
+                {IGMSG_MODE_SLCT, 12},   // Mission Select
+                {IGMSG_MODE_SLCT, 13},   // Exit
+            };
+            const auto& message = messages[dsp_ms.csr[1]];
+            PutStringYW(message[0], message[1], 0x50, 0x165, 0x808080, alp, 0x1000, 0);
+        }
+        else
+        {
+            PutStringYW(IGMSG_MODE_SLCT, dsp_ms.csr[1] + 0xa, 0x50, 0x165, 0x808080, alp, 0x1000, 0);
+        }
     break;
     }
 }

@@ -28,8 +28,6 @@
 #include "mikupan/io/mikupan_controller.h"
 #include "mikupan/io/mikupan_finder_gyro.h"
 #include "mikupan/gameplay/mikupan_first_person.h"
-#include "mikupan/mikupan_utils.h"
-#include "mikupan/rendering/mikupan_renderer.h"
 #include "os/key_cnf.h"
 #include "os/pad.h"
 
@@ -71,35 +69,22 @@ struct CameraPose
     float fov;
 };
 
-static constexpr int shoulder_return_frames = 18;
-
 static struct
 {
     CameraPose native;
-    CameraPose unshaken;
     CameraPose displayed;
-    CameraPose return_from;
     sceVu0FVECTOR pivot;
     float yaw;
     float pitch;
     float move_yaw;
-    float move_reference;
     float guide_yaw;
     float guide_pitch;
-    float side_scale;
-    float shoulder_offset;
-    float boom;
+    float clearance;
     float player_opacity{1.0f};
-    int boom_hold;
-    int return_frames;
     int idle_ticks;
     int event_no;
     bool active;
     bool guiding;
-    bool finder_session;
-    bool move_source_valid;
-    bool move_source_shoulder;
-    bool move_latched;
 } shoulder_camera;
 
 static CameraPose CameraReadPose()
@@ -110,14 +95,6 @@ static CameraPose CameraReadPose()
     pose.roll = camera.roll;
     pose.fov = camera.fov;
     return pose;
-}
-
-static void CameraWritePose(const CameraPose& pose)
-{
-    std::copy_n(pose.p, 4, camera.p);
-    std::copy_n(pose.i, 4, camera.i);
-    camera.roll = pose.roll;
-    camera.fov = pose.fov;
 }
 
 static void CameraThirdPersonBeginFrame()
@@ -132,48 +109,36 @@ static void CameraThirdPersonBeginFrame()
     }
 
     // Stock camera interpolation expects its own previous pose.
-    CameraWritePose(shoulder_camera.native);
+    const auto& stock = shoulder_camera.native;
+    std::copy_n(stock.p, 4, camera.p);
+    std::copy_n(stock.i, 4, camera.i);
+    camera.roll = stock.roll;
+    camera.fov = stock.fov;
 }
 
-static bool CameraThirdPersonCanFollow()
+static bool CameraThirdPersonCanControl()
 {
     return mikupan_configuration.third_person_camera.enabled
         && ingame_wrk.mode == INGAME_MODE_NOMAL && !(ingame_wrk.stts & 0x98)
-        && (plyr_wrk.mode == PMODE_NORMAL || plyr_wrk.mode == PMODE_FINDER_END)
-        && plyr_wrk.cond != 1 && plyr_wrk.cond != 2
+        && plyr_wrk.mode == PMODE_NORMAL && plyr_wrk.cond != 1 && plyr_wrk.cond != 2
         && !(plyr_wrk.sta & 0x8) && plyr_wrk.ap_timer == 0 && dbg_wrk.cam_mode == 0;
 }
 
 float CameraThirdPersonPlayerOpacity()
 {
-    return shoulder_camera.active && CameraThirdPersonCanFollow()
+    return shoulder_camera.active && CameraThirdPersonCanControl()
         ? shoulder_camera.player_opacity : 1.0f;
 }
 
 bool CameraThirdPersonMoveYaw(float* yaw)
 {
-    auto& state = shoulder_camera;
-    if (plyr_wrk.mode != PMODE_NORMAL || !CameraThirdPersonCanFollow())
+    if (!shoulder_camera.active || !CameraThirdPersonCanControl())
     {
-        state.move_source_valid = false;
-        state.move_latched = false;
         return false;
     }
-    const bool held = pad[0].an_dir[0] != 0xff || DPAD_UP_PRESSED()
-        || DPAD_DOWN_PRESSED() || DPAD_LEFT_PRESSED() || DPAD_RIGHT_PRESSED();
-    if (!held)
-        state.move_latched = false;
-    else if (state.move_source_valid && state.move_source_shoulder != state.active)
-        state.move_latched = true;
-    state.move_source_shoulder = state.active;
-    state.move_source_valid = true;
-    if (!state.move_latched)
-        state.move_reference = state.active ? state.move_yaw : plyr_wrk.prot;
-    if (!state.active && !state.move_latched)
-        return false;
     if (yaw)
     {
-        *yaw = state.move_reference;
+        *yaw = shoulder_camera.move_yaw;
     }
     return true;
 }
@@ -204,132 +169,52 @@ static float CameraThirdPersonClearance(const float* from, const float* to)
     {
         return 1.0f;
     }
-    const float dx = to[0] - from[0];
-    const float dz = to[2] - from[2];
-    const float length = std::hypot(dx, dz);
-    if (length < 1.0f)
-        return 1.0f;
+    const float length = std::hypot(to[0] - from[0], to[2] - from[2]);
     const int samples = std::max(1, static_cast<int>(std::ceil(length / 25.0f)));
-    constexpr float radius = 40.0f;
-    const float side_x = dz * radius / length;
-    const float side_z = -dx * radius / length;
-    const auto blocked = [](float x, float z) {
-        return x < 0.0f || x > 65535.0f || z < 0.0f || z > 65535.0f
-            || MikuPan_CameraMapBlocked(static_cast<u_short>(x), static_cast<u_short>(z));
-    };
-    const auto sides_blocked = [&](float x, float z) {
-        return blocked(x + side_x, z + side_z) || blocked(x - side_x, z - side_z);
-    };
-    // A player already against a wall can move the camera away until the full width clears.
-    bool cleared_width = !sides_blocked(from[0], from[2]);
+    const u_char room = plyr_wrk.pr_info.room_no;
+    // The native hit checker caches the current room's collision-record count.
+    const int room_index = GetDataRoom(MAP_ROOM_DAT, room);
     for (int step = 1; step <= samples; ++step)
     {
         const float t = static_cast<float>(step) / samples;
         const float x = std::lerp(from[0], to[0], t);
         const float z = std::lerp(from[2], to[2], t);
-        const bool tight = sides_blocked(x, z);
-        if (blocked(x, z) || (tight && cleared_width))
+        if (x < 0.0f || x > 65535.0f || z < 0.0f || z > 65535.0f
+            || room_index == 0xff
+            || GetPointRoomNo(static_cast<u_short>(x), static_cast<u_short>(z)) != room_index
+            || MapHitCheckAll(static_cast<u_short>(z), static_cast<u_short>(x), room))
         {
-            float safe = static_cast<float>(step - 1) / samples;
-            float hit = t;
-            for (int i = 0; i < 4; ++i)
-            {
-                const float mid = (safe + hit) * 0.5f;
-                const float mx = std::lerp(from[0], to[0], mid);
-                const float mz = std::lerp(from[2], to[2], mid);
-                if (blocked(mx, mz) || (cleared_width && sides_blocked(mx, mz)))
-                    hit = mid;
-                else
-                    safe = mid;
-            }
-            return std::max(0.0f, safe - 16.0f / length);
+            return static_cast<float>(std::max(0, step - 2)) / samples;
         }
-        cleared_width |= !tight;
     }
     return 1.0f;
 }
 
-static float CameraThirdPersonBoomClearance(const float* start, const float* back, float distance)
-{
-    sceVu0FVECTOR end = {start[0] + back[0] * distance,
-                         start[1] + back[1] * distance,
-                         start[2] + back[2] * distance, 1.0f};
-    return distance * CameraThirdPersonClearance(start, end);
-}
-
-static void CameraThirdPersonFramePlayer(const float* player, float side_sign, float weight)
-{
-    const float dx = player[0] - camera.p[0];
-    const float dz = player[2] - camera.p[2];
-    const float horizontal = std::hypot(dx, dz);
-    const float height = player[1] - camera.p[1];
-    const float chest_pitch = std::atan2(420.0f - height, horizontal);
-    sceVu0FVECTOR aim;
-    GetTrgtRot(camera.p, camera.i, aim, 3);
-    const float chest_yaw = horizontal > 1.0f ? std::atan2(dx, dz) : aim[1];
-    float half_width, half_height;
-    MikuPan_GetFullScreenHalfExtent(&half_width, &half_height);
-    const float scale = std::tan(camera.fov * 0.5f) / PS2_CENTER_Y;
-    const float yaw_limit = std::atan(half_width * scale * 0.54f);
-    const float pitch_limit = std::atan(half_height * scale * 0.22f);
-    const float relative_yaw = std::remainder(aim[1] - chest_yaw, 2.0f * PI);
-    const float relative_pitch = aim[0] - chest_pitch;
-    const float close = std::clamp((590.0f - horizontal) / 380.0f, 0.0f, 1.0f);
-    const float framing = close * close * (3.0f - 2.0f * close);
-    const float target_yaw = std::lerp(std::clamp(relative_yaw, -yaw_limit, yaw_limit),
-                                       side_sign * yaw_limit * 0.7f, framing);
-    const float target_pitch = std::clamp(relative_pitch, -pitch_limit, pitch_limit);
-    const float range = GetDistV2(camera.p, camera.i);
-    sceVu0FVECTOR rotation = {
-        std::clamp(aim[0] + (target_pitch - relative_pitch) * weight, DEG2RAD(-84.0f), DEG2RAD(84.0f)),
-        aim[1] + (target_yaw - relative_yaw) * weight, 0.0f, 0.0f
-    };
-    sceVu0FVECTOR target = {0.0f, 0.0f, range, 0.0f};
-    RotFvector(rotation, target);
-    sceVu0AddVector(camera.i, camera.p, target);
-}
-
-static void CameraThirdPersonFollowCtrl(const CameraPose* finder_exit)
+static void CameraThirdPersonFollowCtrl()
 {
     auto& state = shoulder_camera;
     const auto& settings = mikupan_configuration.third_person_camera;
     const auto& player = plyr_wrk.move_box;
     const auto kind = plyr_wrk.pr_info.cam_type;
-    const bool returning = finder_exit || state.return_frames > 0;
-    if (!CameraThirdPersonCanFollow()
-        || (kind != 0 && kind != 1 && kind != 2 && !((returning || state.active) && kind == 0xff))
+    if (!CameraThirdPersonCanControl() || (kind != 0 && kind != 1 && kind != 2)
         || (kind == 2 && settings.event_camera == MIKUPAN_SHOULDER_EVENT_ORIGINAL))
     {
         state.active = false;
-        state.return_frames = 0;
         return;
     }
 
     const bool starting = !state.active;
-    const float moved = GetDist(player.pos[0] - state.pivot[0],
-                                player.pos[2] - state.pivot[2]);
-    const bool resume_orbit = finder_exit && moved < 500.0f
-        && std::abs(std::remainder(player.rot[1] - state.yaw, 2.0f * PI)) < DEG2RAD(40.0f);
-    if ((starting && !resume_orbit) || moved > 1800.0f)
+    if (starting || GetDist(player.pos[0] - state.pivot[0],
+                            player.pos[2] - state.pivot[2]) > 1800.0f)
     {
         std::copy_n(player.pos, 4, state.pivot);
         state.yaw = player.rot[1];
         state.pitch = 0.0f;
-        state.side_scale = 1.0f;
-        state.shoulder_offset = settings.left_shoulder ? -settings.side : settings.side;
-        state.boom = settings.distance;
+        state.clearance = 1.0f;
         state.player_opacity = 1.0f;
-        state.boom_hold = 0;
-        state.return_frames = 0;
         state.idle_ticks = 0;
         state.event_no = -1;
         state.guiding = false;
-    }
-    if (finder_exit)
-    {
-        state.return_from = *finder_exit;
-        state.return_frames = shoulder_return_frames;
-        state.boom_hold = 0;
     }
     state.active = true;
     state.native = CameraReadPose();
@@ -349,26 +234,22 @@ static void CameraThirdPersonFollowCtrl(const CameraPose* finder_exit)
         }
     }
 
-    const bool controlling = plyr_wrk.mode == PMODE_NORMAL;
-    const bool moving = controlling && (pad[0].an_dir[0] != 0xff || DPAD_UP_PRESSED()
-        || DPAD_DOWN_PRESSED() || DPAD_LEFT_PRESSED() || DPAD_RIGHT_PRESSED());
+    const bool moving = pad[0].an_dir[0] != 0xff || DPAD_UP_PRESSED()
+        || DPAD_DOWN_PRESSED() || DPAD_LEFT_PRESSED() || DPAD_RIGHT_PRESSED();
     const float mouse_speed = MikuPan_FinderMouseSensitivity() * 0.004f;
     float dx = 0.0f;
     float dy = 0.0f;
-    if (controlling)
-    {
-        MikuPan_FinderMouseRequest();
-        MikuPan_FinderMouseConsume(&dx, &dy);
-    }
+    MikuPan_FinderMouseRequest();
+    MikuPan_FinderMouseConsume(&dx, &dy);
     float yaw_delta = dx * mouse_speed;
     float pitch_delta = -dy * mouse_speed;
-    if (controlling && pad[0].id == 0x79)
+    if (pad[0].id == 0x79)
     {
         yaw_delta += ShoulderStickAxis(pad[0].analog[0]) * DEG2RAD(3.4f);
         pitch_delta -= ShoulderStickAxis(pad[0].analog[1]) * DEG2RAD(2.5f);
     }
 
-    const bool recenter = controlling && R3_PRESSED() == 1;
+    const bool recenter = R3_PRESSED() == 1;
     const bool steering = recenter || yaw_delta != 0.0f || pitch_delta != 0.0f;
     const bool guiding = state.guiding && settings.event_camera == MIKUPAN_SHOULDER_EVENT_GUIDED;
     if (steering)
@@ -415,131 +296,35 @@ static void CameraThirdPersonFollowCtrl(const CameraPose* finder_exit)
         state.pivot[axis] = std::lerp(state.pivot[axis], player.pos[axis], response);
     }
 
-    const float side_sign = settings.left_shoulder ? -1.0f : 1.0f;
-    const float side = side_sign * settings.side;
-    const float right_x = std::cos(state.yaw);
-    const float right_z = -std::sin(state.yaw);
-    const auto put_shoulder = [&](float offset, sceVu0FVECTOR point) {
-        point[0] = state.pivot[0] + right_x * offset;
-        point[1] = state.pivot[1] - settings.height;
-        point[2] = state.pivot[2] + right_z * offset;
-        point[3] = 1.0f;
-    };
-    const auto clip_shoulder = [&](sceVu0FVECTOR point, float scale) {
-        point[0] = std::lerp(player.pos[0], point[0], scale);
-        point[2] = std::lerp(player.pos[2], point[2], scale);
-    };
-    sceVu0FVECTOR orbit = {state.pitch, state.yaw, 0.0f, 0.0f};
-    sceVu0FVECTOR back = {0.0f, 0.0f, -1.0f, 0.0f};
-    RotFvector(orbit, back);
+    const float side = settings.left_shoulder ? -settings.side : settings.side;
+    sceVu0FVECTOR position = {side, -settings.height, -settings.distance, 0.0f};
+    sceVu0FVECTOR target = {side * 0.50f, -settings.interest_height, settings.look_ahead, 0.0f};
+    sceVu0FVECTOR rotation = {state.pitch, state.yaw, 0.0f, 0.0f};
+    RotFvector(rotation, position);
+    RotFvector(rotation, target);
+    sceVu0AddVector(camera.p, state.pivot, position);
+    sceVu0AddVector(camera.i, state.pivot, target);
+    camera.p[1] = std::min(camera.p[1], player.pos[1]);
 
-    sceVu0FVECTOR start;
-    put_shoulder(side, start);
-    float allowed = settings.distance;
-    float desired_boom = settings.distance;
     if (settings.collision)
     {
-        constexpr float anticipation = 160.0f;
-        const float probe = settings.distance + anticipation;
-        const float preferred_clear = CameraThirdPersonClearance(player.pos, start);
-        clip_shoulder(start, preferred_clear);
-        const float preferred_boom = CameraThirdPersonBoomClearance(start, back, probe);
-        float desired_offset = side;
-        if (preferred_boom < std::min(settings.distance, 390.0f))
-        {
-            // A wider offset can preserve room for the player without switching shoulders.
-            const float wide = side_sign * std::max(settings.side, 240.0f);
-            sceVu0FVECTOR point;
-            put_shoulder(wide, point);
-            const float clear = CameraThirdPersonClearance(player.pos, point);
-            clip_shoulder(point, clear);
-            const float wide_boom = CameraThirdPersonBoomClearance(point, back, probe);
-            const float space_gain = wide_boom - preferred_boom;
-            const float offset_weight = std::clamp((space_gain - 60.0f) / 180.0f, 0.0f, 1.0f);
-            const float corner_weight = std::clamp((390.0f - preferred_boom) / 150.0f, 0.0f, 1.0f);
-            desired_offset = std::lerp(side, wide, offset_weight * corner_weight);
-        }
-        state.shoulder_offset += std::clamp((desired_offset - state.shoulder_offset) * 0.06f, -8.0f, 8.0f);
-        put_shoulder(state.shoulder_offset, start);
-        const float clear = CameraThirdPersonClearance(player.pos, start);
-        state.side_scale = std::lerp(state.side_scale, clear, 0.06f);
-        clip_shoulder(start, std::min(clear, state.side_scale));
-        const float clearance = CameraThirdPersonBoomClearance(start, back, probe);
-        allowed = std::min(settings.distance, clearance);
-        // Start easing in before the hard limit makes the camera follow the wall directly.
-        const float approach = std::min(anticipation, clearance * 0.22f);
-        desired_boom = std::min(settings.distance, clearance - approach);
+        const float clear = CameraThirdPersonClearance(player.pos, camera.p);
+        state.clearance = std::min(clear, std::lerp(state.clearance, clear, 0.20f));
+        camera.p[0] = std::lerp(player.pos[0], camera.p[0], state.clearance);
+        camera.p[2] = std::lerp(player.pos[2], camera.p[2], state.clearance);
     }
     else
     {
-        state.side_scale = 1.0f;
-        state.shoulder_offset = side;
+        state.clearance = 1.0f;
     }
-    if (!settings.collision || starting)
+    if (starting || !moving || steering || guiding || !settings.auto_follow)
     {
-        state.boom = desired_boom;
-        state.boom_hold = 0;
-    }
-    else if (state.boom > allowed)
-    {
-        state.boom = allowed;
-        state.boom_hold = 12;
-    }
-    else if (state.boom > desired_boom)
-    {
-        state.boom = std::lerp(state.boom, desired_boom, 0.16f);
-    }
-    else if (state.boom_hold > 0)
-    {
-        --state.boom_hold;
-    }
-    else
-    {
-        state.boom = std::lerp(state.boom, desired_boom, 0.045f);
-    }
-    for (int axis = 0; axis < 3; ++axis)
-        camera.p[axis] = start[axis] + back[axis] * state.boom;
-    camera.p[1] = std::min(camera.p[1], player.pos[1] - 120.0f);
-
-    const float look_distance = settings.distance + settings.look_ahead;
-    const float tilt = std::atan2(settings.height - settings.interest_height, look_distance);
-    sceVu0FVECTOR aim_rotation = {state.pitch - tilt,
-        state.yaw - std::atan2(side * 0.35f, look_distance), 0.0f, 0.0f};
-    sceVu0FVECTOR target = {0.0f, 0.0f, look_distance, 0.0f};
-    RotFvector(aim_rotation, target);
-    sceVu0AddVector(camera.i, camera.p, target);
-    if (starting || !moving || steering)
-    {
-        state.move_yaw = state.yaw;
+        state.move_yaw = GetTrgtRotY(camera.p, camera.i);
     }
     camera.p[3] = 1.0f;
     camera.i[3] = 1.0f;
     camera.roll = PI;
     camera.fov = DEG2RAD(settings.fov_deg);
-
-    float shoulder_weight = 1.0f;
-    if (state.return_frames > 0)
-    {
-        const float remaining = float(state.return_frames--) / shoulder_return_frames;
-        shoulder_weight = 1.0f - remaining * remaining;
-        for (int axis = 0; axis < 3; ++axis)
-        {
-            camera.p[axis] = std::lerp(state.return_from.p[axis], camera.p[axis], shoulder_weight);
-            camera.i[axis] = std::lerp(state.return_from.i[axis], camera.i[axis], shoulder_weight);
-        }
-        if (settings.collision)
-        {
-            const float clear = CameraThirdPersonClearance(player.pos, camera.p);
-            for (const int axis : {0, 2})
-            {
-                const float shift = (player.pos[axis] - camera.p[axis]) * (1.0f - clear);
-                camera.p[axis] += shift;
-                camera.i[axis] += shift;
-            }
-        }
-        camera.fov = std::lerp(state.return_from.fov, camera.fov, shoulder_weight);
-    }
-    CameraThirdPersonFramePlayer(player.pos, side_sign, shoulder_weight);
 
     const float height = player.pos[1] - camera.p[1];
     const float outside_body = height - std::clamp(height, 120.0f, 710.0f);
@@ -1674,8 +1459,6 @@ void CameraMain()
     if (DBG_cam_id_move_chk)
     {
         shoulder_camera.active = false;
-        shoulder_camera.finder_session = false;
-        shoulder_camera.return_frames = 0;
         CameraIdMoveCtrl();
         return;
     }
@@ -1688,37 +1471,14 @@ void CameraMain()
         || SoulTellingCameraInCtrl() != 0)
     {
         shoulder_camera.active = false;
-        shoulder_camera.finder_session = false;
-        shoulder_camera.return_frames = 0;
         return;
     }
 
-    const bool raising_shoulder = plyr_wrk.mode == PMODE_FINDER_IN
-        && shoulder_camera.active && mikupan_configuration.third_person_camera.enabled
-        && ingame_wrk.mode == INGAME_MODE_NOMAL && !(ingame_wrk.stts & 0x98);
-    const bool lowering_shoulder = shoulder_camera.finder_session && CameraThirdPersonCanFollow();
-    const CameraPose finder_exit = lowering_shoulder ? CameraReadPose() : CameraPose{};
-    if (raising_shoulder)
-    {
-        shoulder_camera.finder_session = true;
-        shoulder_camera.return_frames = 0;
-    }
-    else if (plyr_wrk.mode != PMODE_FINDER_IN && plyr_wrk.mode != PMODE_FINDER
-             && plyr_wrk.mode != PMODE_FIN_CAM)
-    {
-        shoulder_camera.finder_session = false;
-    }
     switch (plyr_wrk.mode)
     {
         case PMODE_FINDER_IN:
             FinderInCameraCtrl();
             cam_mode_old = 6;
-            if (raising_shoulder && plyr_wrk.mode == PMODE_FINDER)
-            {
-                camera.fov = fov;
-                FinderModeCameraCtrl();
-                cam_mode_old = 1;
-            }
             break;
         case PMODE_FIN_CAM:
             if (ene_wrk[plyr_wrk.rock_trgt].sta & 1
@@ -1764,21 +1524,12 @@ void CameraMain()
     if (MikuPan_FirstPersonCameraCtrl())
     {
         shoulder_camera.active = false;
-        shoulder_camera.finder_session = false;
-        shoulder_camera.return_frames = 0;
-    }
-    else if (raising_shoulder && plyr_wrk.mode == PMODE_FINDER_IN)
-    {
-        shoulder_camera.native = CameraReadPose();
-        CameraWritePose(shoulder_camera.unshaken);
     }
     else
     {
-        CameraThirdPersonFollowCtrl(lowering_shoulder ? &finder_exit : nullptr);
+        CameraThirdPersonFollowCtrl();
     }
 
-    if (shoulder_camera.active)
-        shoulder_camera.unshaken = CameraReadPose();
     FinderInOverRapCtrl();
     QuakeCamera();
     if (shoulder_camera.active)
