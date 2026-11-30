@@ -25,6 +25,20 @@ struct CameraCell
 
 constexpr int camera_choice_y = 385;
 constexpr int japanese_choice_spacing = 120;
+constexpr int camera_caption = 18;
+
+enum class CameraMouseAction { None, Confirm, Back };
+CameraMouseAction camera_mouse_action = CameraMouseAction::None;
+
+bool CameraBackPressed()
+{
+    return camera_mouse_action == CameraMouseAction::Back || TRIANGLE_PRESSED() == 1;
+}
+
+bool CameraConfirmPressed()
+{
+    return camera_mouse_action == CameraMouseAction::Confirm || SQUARE_PRESSED() == 1 || CROSS_PRESSED() == 1;
+}
 
 CameraCell CameraCommandCell(int index, bool japanese)
 {
@@ -81,19 +95,27 @@ CameraCell CameraMouseCell(int cursor, int index, bool japanese)
     }
 }
 
-void CameraMouseInput(char& error)
+CameraMouseAction CameraMouseInput(char& error)
 {
     MikuPan_LegacyMouseState mouse;
     if (!MikuPan_LegacyMouseGetState(&mouse))
-        return;
-
+        return CameraMouseAction::None;
     if (mouse.right_pressed)
+        return CameraMouseAction::Back;
+    if (mouse.left_pressed)
     {
-        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
-        return;
+        const auto& caption = caption_list[camera_caption];
+        const auto& buttons = caption_data[caption.no];
+        for (int i = 0; i < 2; ++i)
+        {
+            const auto& button = buttons.cds[i];
+            if (MikuPan_LegacyMouseHit(caption.x + button.x, caption.y + button.y,
+                                       buttons.w / 2, buttons.h - button.y))
+                return i == 0 ? CameraMouseAction::Confirm : CameraMouseAction::Back;
+        }
     }
     if (!mouse.moved && !mouse.left_pressed)
-        return;
+        return CameraMouseAction::None;
 
     constexpr int cell_counts[] = {4, 4, 3, 5, 5, 2};
     const int cursor = cmr_menu_wrk.yn_mode ? 5 : (cmr_menu_wrk.mode + 1) % 5;
@@ -110,10 +132,9 @@ void CameraMouseInput(char& error)
             error = 0;
             SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 1);
         }
-        if (mouse.left_pressed)
-            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
-        break;
+        return mouse.left_pressed ? CameraMouseAction::Confirm : CameraMouseAction::None;
     }
+    return CameraMouseAction::None;
 }
 }
 
@@ -197,8 +218,7 @@ void CameraCustomMain()
 {
     static char err;
 
-    if (yw2d.pad_lock == 0)
-        CameraMouseInput(err);
+    camera_mouse_action = yw2d.pad_lock == 0 ? CameraMouseInput(err) : CameraMouseAction::None;
 
     switch(cmr_menu_wrk.mode)
     {
@@ -219,6 +239,7 @@ void CameraCustomMain()
     break;
     }
 
+    camera_mouse_action = CameraMouseAction::None;
     CameraDspCtrl(err);
 }
 
@@ -226,7 +247,7 @@ void CameraCustomMenuSlct(char *err)
 {
     if (yw2d.pad_lock == 0)
     {
-        if (TRIANGLE_PRESSED() == 1)
+        if (CameraBackPressed())
         {
             SeStartFix(SE_CANCEL, 0, 0x1000, 0x1000, 1);
 
@@ -268,7 +289,7 @@ void CameraCustomMenuSlct(char *err)
 
             SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 1);
         }
-        else if (SQUARE_PRESSED() == 1 || CROSS_PRESSED() == 1)
+        else if (CameraConfirmPressed())
         {
             cmr_menu_wrk.yn_mode = 0;
             cmr_menu_wrk.mode = cmr_menu_wrk.csr[0];
@@ -283,7 +304,7 @@ void CameraCustomFilm(char *err)
     const bool japanese = MikuPan_IsJapaneseGameData();
     if (yw2d.pad_lock == 0)
     {
-        if (TRIANGLE_PRESSED() == 1)
+        if (CameraBackPressed())
         {
             SeStartFix(SE_CANCEL, 0, 0x1000, 0x1000, 1);
 
@@ -299,7 +320,7 @@ void CameraCustomFilm(char *err)
             return;
         }
 
-        if (SQUARE_PRESSED() == 1 || CROSS_PRESSED() == 1)
+        if (CameraConfirmPressed())
         {
             if (*err != 0)
             {
@@ -408,7 +429,7 @@ void CameraCustomPowerUp(char *err)
     {
         if (yw2d.pad_lock == 0)
         {
-            if (TRIANGLE_PRESSED() == 1)
+            if (CameraBackPressed())
             {
                 SeStartFix(SE_CANCEL, 0, 0x1000, 0x1000, 1);
                 if (*err == 0)
@@ -456,7 +477,7 @@ void CameraCustomPowerUp(char *err)
                 }
                 SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 1);
             }
-            else if (SQUARE_PRESSED() == 1 || CROSS_PRESSED() == 1)
+            else if (CameraConfirmPressed())
             {
                 if (*err != 0)
                 {
@@ -487,7 +508,7 @@ void CameraCustomPowerUp(char *err)
     {
         if (yw2d.pad_lock == 0)
         {
-            if (TRIANGLE_PRESSED() == 1)
+            if (CameraBackPressed())
             {
                 SeStartFix(SE_CANCEL, 0, 0x1000, 0x1000, 1);
 
@@ -515,7 +536,7 @@ void CameraCustomPowerUp(char *err)
 
                 SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 1);
             }
-            else if (SQUARE_PRESSED() == 1 || CROSS_PRESSED() == 1)
+            else if (CameraConfirmPressed())
             {
                 SeStartFix(SE_CLIC, 0, 0x1000, 0x1000, 1);
 
@@ -553,7 +574,7 @@ void CameraCustomSubAbility(char *err)
     {
         if (yw2d.pad_lock == 0)
         {
-            if (TRIANGLE_PRESSED() == 1)
+            if (CameraBackPressed())
             {
                 SeStartFix(SE_CANCEL, 0, 0x1000, 0x1000, 1);
 
@@ -606,7 +627,7 @@ void CameraCustomSubAbility(char *err)
 
                 SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 1);
             }
-            else if (SQUARE_PRESSED() == 1 || CROSS_PRESSED() == 1)
+            else if (CameraConfirmPressed())
             {
                 if (*err != 0)
                 {
@@ -659,7 +680,7 @@ void CameraCustomSubAbility(char *err)
     {
         if (yw2d.pad_lock == 0)
         {
-            if (TRIANGLE_PRESSED() == 1)
+            if (CameraBackPressed())
             {
                 SeStartFix(SE_CANCEL, 0, 0x1000, 0x1000, 1);
 
@@ -691,7 +712,7 @@ void CameraCustomSubAbility(char *err)
 
                 SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 1);
             }
-            else if (SQUARE_PRESSED() == 1 || CROSS_PRESSED() == 1)
+            else if (CameraConfirmPressed())
             {
                 SeStartFix(SE_CLIC, 0, 0x1000, 0x1000, 1);
 
@@ -717,7 +738,7 @@ void CameraCustomSubAbility(char *err)
     {
         if (yw2d.pad_lock == 0)
         {
-            if (TRIANGLE_PRESSED() == 1)
+            if (CameraBackPressed())
             {
                 SeStartFix(SE_CANCEL, 0, 0x1000, 0x1000, 1);
 
@@ -745,7 +766,7 @@ void CameraCustomSubAbility(char *err)
 
                 SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 1);
             }
-            else if (SQUARE_PRESSED() == 1 || CROSS_PRESSED() == 1)
+            else if (CameraConfirmPressed())
             {
                 SeStartFix(SE_CLIC, 0, 0x1000, 0x1000, 1);
 
@@ -779,7 +800,7 @@ void CameraCustomSubAbility(char *err)
     {
         if (yw2d.pad_lock == 0)
         {
-            if (TRIANGLE_PRESSED() == 1)
+            if (CameraBackPressed())
             {
                 SeStartFix(SE_CANCEL, 0, 0x1000, 0x1000, 1);
 
@@ -807,7 +828,7 @@ void CameraCustomSubAbility(char *err)
 
                 SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 1);
             }
-            else if (SQUARE_PRESSED() == 1 || CROSS_PRESSED() == 1)
+            else if (CameraConfirmPressed())
             {
                 SeStartFix(SE_CLIC, 0, 0x1000, 0x1000, 1);
 
@@ -839,7 +860,7 @@ void CameraCustomSpecialAbility(char *err)
     {
         if (yw2d.pad_lock == 0)
         {
-            if (TRIANGLE_PRESSED() == 1)
+            if (CameraBackPressed())
             {
                 SeStartFix(SE_CANCEL, 0, 0x1000, 0x1000, 1);
 
@@ -895,7 +916,7 @@ void CameraCustomSpecialAbility(char *err)
 
                 SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 1);
             }
-            else if (SQUARE_PRESSED() == 1 || CROSS_PRESSED() == 1)
+            else if (CameraConfirmPressed())
             {
                 if (*err != 0)
                 {
@@ -948,7 +969,7 @@ void CameraCustomSpecialAbility(char *err)
     {
         if (yw2d.pad_lock == 0)
         {
-            if (TRIANGLE_PRESSED() == 1)
+            if (CameraBackPressed())
             {
                 SeStartFix(SE_CANCEL, 0, 0x1000, 0x1000, 1);
 
@@ -983,7 +1004,7 @@ void CameraCustomSpecialAbility(char *err)
 
                 SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 1);
             }
-            else if (SQUARE_PRESSED() == 1 || CROSS_PRESSED() == 1)
+            else if (CameraConfirmPressed())
             {
                 SeStartFix(SE_CLIC, 0, 0x1000, 0x1000, 1);
 
@@ -1009,7 +1030,7 @@ void CameraCustomSpecialAbility(char *err)
     {
         if (yw2d.pad_lock == 0)
         {
-            if (TRIANGLE_PRESSED() == 1)
+            if (CameraBackPressed())
             {
                 SeStartFix(SE_CANCEL, 0, 0x1000, 0x1000, 1);
 
@@ -1040,7 +1061,7 @@ void CameraCustomSpecialAbility(char *err)
 
                 SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 1);
             }
-            else if (SQUARE_PRESSED() == 1 || CROSS_PRESSED() == 1)
+            else if (CameraConfirmPressed())
             {
                 SeStartFix(SE_CLIC, 0, 0x1000, 0x1000, 1);
 
@@ -1074,7 +1095,7 @@ void CameraCustomSpecialAbility(char *err)
     {
         if (yw2d.pad_lock == 0)
         {
-            if (TRIANGLE_PRESSED() == 1)
+            if (CameraBackPressed())
             {
                 SeStartFix(SE_CANCEL, 0, 0x1000, 0x1000, 1);
 
@@ -1105,7 +1126,7 @@ void CameraCustomSpecialAbility(char *err)
 
                 SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 1);
             }
-            else if (SQUARE_PRESSED() == 1 || CROSS_PRESSED() == 1)
+            else if (CameraConfirmPressed())
             {
                 SeStartFix(SE_CLIC, 0, 0x1000, 0x1000, 1);
 
@@ -1141,7 +1162,7 @@ void CameraDspCtrl(u_char err)
 
     PlayerStatusYW(yw2d.io_a[2]);
 
-    DispCaption(18, yw2d.io_a[4]);
+    DispCaption(camera_caption, yw2d.io_a[4]);
 
     CameraModeInOut2();
     CameraCntRenew();

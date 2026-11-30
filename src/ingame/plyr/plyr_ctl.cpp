@@ -2056,7 +2056,8 @@ void EneFrameHitChk()
             dpe = ew->dist_p_e = GetDistV(plyr_wrk.move_box.pos, ew->move_box.pos);
 
             if (
-                OutSightChk(ew->mpos.p0, camera.p, plyr_wrk.move_box.rot[1], DEG2RAD(120.0f), photo_rng_tbl[plyr_wrk.cam_type]) == 0 &&
+                OutSightChk(ew->mpos.p0, CameraFinderOrigin(), plyr_wrk.move_box.rot[1],
+                            DEG2RAD(120.0f), photo_rng_tbl[plyr_wrk.cam_type]) == 0 &&
                 FrameInsideChk(ew->mpos.p0, &tx, &ty)
             )
             {
@@ -2270,7 +2271,7 @@ void PhotoFlyChk(void)
             if (dist <= photo_rng_tbl[plyr_wrk.cam_type])
             {
                 if (
-                    OutSightChk(fw->move_box.pos, camera.p,plyr_wrk.move_box.rot[1], DEG2RAD(120.0f), 5000.0f) == 0 &&
+                    OutSightChk(fw->move_box.pos, CameraFinderOrigin(), plyr_wrk.move_box.rot[1], DEG2RAD(120.0f), 5000.0f) == 0 &&
                     FrameInsideChk(fw->move_box.pos, &tx, &ty)
                 )
                 {
@@ -2329,7 +2330,7 @@ int FrameInsideChkFurn(FURN_WRK *fw, float *degree, u_int fsta)
         fpc[1] = fw->pos[1] + fpc_dat[furn_dat[fw->id].fp_no][i][1];
         fpc[2] = fw->pos[2] + fpc_dat[furn_dat[fw->id].fp_no][i][2];
 
-        if (OutSightChk(fpc, camera.p, plyr_wrk.move_box.rot[1], PI, 5000.0f) == 0 && FrameInsideChk(fpc, &tx, &ty) != 0)
+        if (OutSightChk(fpc, CameraFinderOrigin(), plyr_wrk.move_box.rot[1], PI, 5000.0f) == 0 && FrameInsideChk(fpc, &tx, &ty) != 0)
         {
             if (fsta & 0x2)
             {
@@ -2394,7 +2395,7 @@ int FrameInsideChkRare(int wrk_no, float *degree)
             rpc[1] = rg_dsp_wrk[wrk_no].pos[1] + rgc_dat[rg_dat[rg_no].center_no][i][1];
             rpc[2] = rg_dsp_wrk[wrk_no].pos[2] + rgc_dat[rg_dat[rg_no].center_no][i][2];
 
-            if (OutSightChk(rpc, camera.p, plyr_wrk.move_box.rot[1], PI, rg_ap_dat[rg_no].ap_far) == 0)
+            if (OutSightChk(rpc, CameraFinderOrigin(), plyr_wrk.move_box.rot[1], PI, rg_ap_dat[rg_no].ap_far) == 0)
             {
                 if (FrameInsideChk(rpc, &tx, &ty))
                 {
@@ -2414,7 +2415,7 @@ int FrameInsideChkRare(int wrk_no, float *degree)
         rpc[1] = rg_dsp_wrk[wrk_no].pos[1];
         rpc[2] = rg_dsp_wrk[wrk_no].pos[2];
 
-        rg_no = OutSightChk(rpc, camera.p, plyr_wrk.move_box.rot[1], PI, 5000.0f);
+        rg_no = OutSightChk(rpc, CameraFinderOrigin(), plyr_wrk.move_box.rot[1], PI, 5000.0f);
 
         if (rg_no == 0)
         {

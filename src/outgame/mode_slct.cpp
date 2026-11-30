@@ -429,11 +429,11 @@ void ModeSlctCtrl(u_char mode)
     }
 }
 
-static bool ModeSelectSpriteHit(int id, int x = 0, int y = 0, int vertical_inset = 0)
+static bool ModeSelectSpriteHit(int id, int x, int y, int margin = 0)
 {
     const auto& sprite = msel_sprt[id];
-    return MikuPan_LegacyMouseHit(sprite.x + x, sprite.y + y + vertical_inset,
-                                 sprite.w, sprite.h - 2 * vertical_inset);
+    return MikuPan_LegacyMouseHit(sprite.x + x - margin, sprite.y + y - margin,
+                                 sprite.w + 2 * margin, sprite.h + 2 * margin);
 }
 
 static SPRT_DAT BattleSavePointLabel(int row)
@@ -441,93 +441,103 @@ static SPRT_DAT BattleSavePointLabel(int row)
     const bool album = row == 2;
     const auto& slot = msel_sprt[album ? TM_BM_PHOT : TM_BM_SAVE];
     SPRT_DAT label = spr_dat[album ? PSP_FNT_ALBUM : PSP_FNT_SAVE];
+    if (album)
+        label.w = 139; // Include the final glyph's full glow and one transparent column.
     label.x = slot.x;
     label.y = slot.y + (album ? -15 : -10) + (slot.h - label.h) / 2;
     label.pri = slot.pri;
     return label;
 }
 
-static void BattleMenuMouseInput(u_char mode)
-{
-    MikuPan_LegacyMouseState mouse;
-    if (!MikuPan_LegacyMouseGetState(&mouse))
-        return;
-    if (mouse.right_pressed)
-    {
-        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
-        return;
-    }
+enum class BattleMouseAction { None, Confirm, Back, Left, Right };
 
-    if (mode == MS_BATTLE_MODE && dsp_ms.side != 0)
+static BattleMouseAction BattleMenuMouseInput(u_char mode)
+{
+    MikuPan_LegacyMouseState mouse{};
+    if (!MikuPan_LegacyMouseGetState(&mouse))
+        return BattleMouseAction::None;
+    if (mouse.right_pressed)
+        return BattleMouseAction::Back;
+
+    if (mouse.left_pressed)
     {
-        if (mouse.left_pressed && ModeSelectSpriteHit(TM_BM_PLAY_S, 0x13a, 99))
-            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_DPAD_LEFT);
-        else if (mouse.left_pressed && ModeSelectSpriteHit(TM_BM_PLAY_S, 0x248, 99))
-            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_DPAD_RIGHT);
-        else if (mouse.left_pressed && MikuPan_LegacyMouseHit(352, 99, 232, 40))
-            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
-        return;
+        const auto& caption = caption_list[mode == MS_BATTLE_MODE ? 3 : 4];
+        const auto& buttons = caption_data[caption.no];
+        for (int i = 0; i < 2; ++i)
+        {
+            const auto& button = buttons.cds[i];
+            if (MikuPan_LegacyMouseHit(caption.x + button.x, caption.y + button.y,
+                                       buttons.w / 2, buttons.h - button.y))
+                return i == 0 ? BattleMouseAction::Confirm : BattleMouseAction::Back;
+        }
     }
 
     if (mode == MS_BATTLE_MODE)
     {
+        if (mouse.left_pressed)
+        {
+            const bool left = ModeSelectSpriteHit(TM_BM_PLAY_S, 0x13a, 99, 8);
+            if (left || ModeSelectSpriteHit(TM_BM_PLAY_S, 0x248, 99, 8))
+            {
+                dsp_ms.csr[1] = 0;
+                dsp_ms.side = 1;
+                return left ? BattleMouseAction::Left : BattleMouseAction::Right;
+            }
+            if (MikuPan_LegacyMouseHit(352, 99, 232, 35))
+            {
+                dsp_ms.csr[1] = 0;
+                return BattleMouseAction::Confirm;
+            }
+        }
         constexpr int rows[] = {TM_BM_COSTUME, TM_BM_CAMERA, TM_BM_PHOT, TM_BM_SAVE,
                                 TM_BM_MISSION_SELECT, TM_BM_EXIT};
         constexpr int offsets[] = {-25, -20, -15, -10, -5, 0};
         if (!mouse.moved && !mouse.left_pressed)
-            return;
+            return BattleMouseAction::None;
         for (int i = 0; i < 6; ++i)
         {
             bool hit;
             if (MikuPan_IsJapaneseGameData() && (i == 2 || i == 3))
             {
                 const auto label = BattleSavePointLabel(i);
-                hit = MikuPan_LegacyMouseHit(label.x, label.y, label.w, label.h);
+                hit = MikuPan_LegacyMouseHit(label.x - 6, label.y - 3, label.w + 12, label.h + 6);
             }
             else
             {
-                hit = ModeSelectSpriteHit(rows[i], 0, offsets[i], 4)
-                    || (i == 1 && ModeSelectSpriteHit(TM_BM_SETTING, 0, offsets[i], 4));
+                hit = ModeSelectSpriteHit(rows[i], 0, offsets[i])
+                    || (i == 1 && ModeSelectSpriteHit(TM_BM_SETTING, 0, offsets[i]));
             }
             if (!hit)
                 continue;
             if (dsp_ms.csr[1] != i)
             {
                 dsp_ms.csr[1] = i;
+                dsp_ms.side = 0;
                 SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 0);
             }
-            if (mouse.left_pressed)
-                MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
-            return;
+            return mouse.left_pressed ? BattleMouseAction::Confirm : BattleMouseAction::None;
         }
-        return;
+        return BattleMouseAction::None;
     }
 
     const int page = btl_wrk.stage_no / 5;
-    const bool over_list = MikuPan_LegacyMouseHit(56, 128, 460, 5 * 40);
-    if (page > 0 && ((mouse.left_pressed && ModeSelectSpriteHit(TM_NS_NEXT_TRI, 0x17, 0xcb))
+    const bool over_list = MikuPan_LegacyMouseHit(80, 130, 436, 5 * 40);
+    if (page > 0 && ((mouse.left_pressed && ModeSelectSpriteHit(TM_NS_NEXT_TRI, 0x17, 0xcb, 8))
                      || (over_list && mouse.wheel_y > 0)))
-    {
-        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_DPAD_LEFT);
-        return;
-    }
+        return BattleMouseAction::Left;
     if (page < 3 && page < CheckClearStage()
-        && ((mouse.left_pressed && ModeSelectSpriteHit(TM_NS_NEXT_TRI, 0x24b, 0xcb))
+        && ((mouse.left_pressed && ModeSelectSpriteHit(TM_NS_NEXT_TRI, 0x24b, 0xcb, 8))
             || (over_list && mouse.wheel_y < 0)))
-    {
-        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_DPAD_RIGHT);
-        return;
-    }
+        return BattleMouseAction::Right;
     if (!over_list || (!mouse.moved && !mouse.left_pressed))
-        return;
-    const int selected = page * 5 + static_cast<int>(mouse.y - 128) / 40;
+        return BattleMouseAction::None;
+    const int selected = page * 5 + static_cast<int>(mouse.y - 130) / 40;
     if (btl_wrk.stage_no != selected)
     {
         btl_wrk.stage_no = selected;
         SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 0);
     }
-    if (mouse.left_pressed)
-        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
+    return mouse.left_pressed ? BattleMouseAction::Confirm : BattleMouseAction::None;
 }
 
 char ModeSlctPad(u_char mode)
@@ -548,8 +558,8 @@ char ModeSlctPad(u_char mode)
             selected_costume = 0;
     }
 
-    if (mode == MS_BATTLE_MODE || mode == MS_MISSION_SELECT)
-        BattleMenuMouseInput(mode);
+    const BattleMouseAction battle_mouse = (mode == MS_BATTLE_MODE || mode == MS_MISSION_SELECT)
+        ? BattleMenuMouseInput(mode) : BattleMouseAction::None;
 
     if ((mode == 0 || mode == 1) && MikuPan_RmlModeSelectIsAvailable() != 0)
     {
@@ -860,7 +870,7 @@ char ModeSlctPad(u_char mode)
         break;
     }
     case MS_BATTLE_MODE:
-        if (TRIANGLE_PRESSED() == 1)
+        if (battle_mouse == BattleMouseAction::Back || TRIANGLE_PRESSED() == 1)
         {
             SeStartFix(SE_CANCEL, 0, 0x1000, 0x1000, 0);
             if (dsp_ms.side == 0)
@@ -873,7 +883,7 @@ char ModeSlctPad(u_char mode)
                 dsp_ms.side = 0;
             }
         }
-        else if (CROSS_PRESSED() == 1)
+        else if (battle_mouse == BattleMouseAction::Confirm || CROSS_PRESSED() == 1)
         {
             SeStartFix(SE_CLIC, 0, 0x1000, 0x1000, 0);
             switch (dsp_ms.csr[1])
@@ -947,7 +957,7 @@ char ModeSlctPad(u_char mode)
             break;
             case 1:
                 if (
-                    DPAD_LEFT_PRESSED() == 1 ||
+                    battle_mouse == BattleMouseAction::Left || DPAD_LEFT_PRESSED() == 1 ||
                     (DPAD_LEFT_PRESSED() > 0x19 && (DPAD_LEFT_PRESSED() % 5) == 1) ||
                     Ana2PadDirCnt(3) == 1 ||
                     (Ana2PadDirCnt(3) > 0x19 && (Ana2PadDirCnt(3) % 5) == 1)
@@ -979,7 +989,7 @@ char ModeSlctPad(u_char mode)
                     
                 }
                 else if (
-                    DPAD_RIGHT_PRESSED() == 1 ||
+                    battle_mouse == BattleMouseAction::Right || DPAD_RIGHT_PRESSED() == 1 ||
                     (DPAD_RIGHT_PRESSED() > 0x19 && (DPAD_RIGHT_PRESSED() % 5) == 1) ||
                     Ana2PadDirCnt(1) == 1 ||
                     (Ana2PadDirCnt(1) > 0x19 && Ana2PadDirCnt(1) % 5 == 1)
@@ -1033,14 +1043,14 @@ char ModeSlctPad(u_char mode)
     break;
     case MS_MISSION_SELECT:
         level = CheckClearStage();
-        if (TRIANGLE_PRESSED() == 1)
+        if (battle_mouse == BattleMouseAction::Back || TRIANGLE_PRESSED() == 1)
         {
             SeStartFix(SE_CANCEL, 0, 0x1000, 0x1000, 0);
             dsp_ms.next_mode = MS_BATTLE_MODE;
             OutGameModeChange(OUTGAME_MODE_MODESEL);
             rtrn = 1;
         }
-        else if (CROSS_PRESSED() == 1)
+        else if (battle_mouse == BattleMouseAction::Confirm || CROSS_PRESSED() == 1)
         {
             SeStartFix(SE_CLIC, 0, 0x1000, 0x1000, 0);
             ingame_wrk.game = 1;
@@ -1117,7 +1127,7 @@ char ModeSlctPad(u_char mode)
                 else
                 {
                     if (
-                        DPAD_LEFT_PRESSED() == 1 ||
+                        battle_mouse == BattleMouseAction::Left || DPAD_LEFT_PRESSED() == 1 ||
                         (DPAD_LEFT_PRESSED() > 0x19 && (DPAD_LEFT_PRESSED() % 5) == 1) ||
                         Ana2PadDirCnt(3) == 1 ||
                         (Ana2PadDirCnt(3) > 0x19 && (Ana2PadDirCnt(3) % 5) == 1)
@@ -1130,7 +1140,7 @@ char ModeSlctPad(u_char mode)
                         }
                     }
                     else if (
-                        DPAD_RIGHT_PRESSED() == 1 ||
+                        battle_mouse == BattleMouseAction::Right || DPAD_RIGHT_PRESSED() == 1 ||
                         (DPAD_RIGHT_PRESSED() > 0x19 && (DPAD_RIGHT_PRESSED() % 5) == 1) ||
                         Ana2PadDirCnt(1) == 1 ||
                         (Ana2PadDirCnt(1) > 0x19 && (Ana2PadDirCnt(1) % 5) == 1)

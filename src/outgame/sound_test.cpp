@@ -21,6 +21,9 @@
 #include "outgame/mode_slct.h"
 #include "outgame/sound_test.h"
 
+#include <algorithm>
+#include <iterator>
+
 typedef struct {
     u_short bgm_no;
     u_short bgm_vol;
@@ -36,6 +39,7 @@ typedef struct {
     u_char ply_min;
     u_char ply_sec;
     u_char msg_no;
+    bool dragging_volume;
 } ST_F;
 
 typedef struct {
@@ -109,6 +113,9 @@ static char playback_part2;
 static ST_F stf;
 
 #define PI 3.1415927f
+static constexpr int sound_test_caption = 5;
+static constexpr int volume_max = 0xfff;
+static constexpr int volume_travel = 0xb0;
 
 void SoundTestForModeSlectInit()
 {
@@ -131,41 +138,89 @@ void SoundTestForModeSlectInit()
     playback_part2 = 0;
 }
 
-static void SoundTestMouseInput()
+static void SoundTestSetVolume(int volume)
 {
-    MikuPan_LegacyMouseState mouse;
-    if (!MikuPan_LegacyMouseGetState(&mouse))
+    stf.bgm_vol = std::clamp(volume, 0, volume_max);
+    SeSetMVol(stf.bgm_vol);
+}
+
+static void SoundTestChangeTrack(int step)
+{
+    const int selected = std::clamp(stf.bgm_no + step, 0, static_cast<int>(std::size(music_list)) - 1);
+    if (selected == stf.bgm_no)
         return;
-    if (mouse.right_pressed)
+
+    stf.bgm_no = selected;
+    if (stf.run[2] != 0 && !playback_part2)
     {
-        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
-        return;
+        EAdpcmCmdStop(0, 0, 0);
+        playback_part2 = 1;
     }
+}
+
+enum class SoundTestMouseAction { None, Confirm, Back };
+
+static SoundTestMouseAction SoundTestMouseInput()
+{
+    MikuPan_LegacyMouseState mouse{};
+    const bool inside = MikuPan_LegacyMouseGetState(&mouse);
+    if (!mouse.left_down)
+        stf.dragging_volume = false;
+    if (!inside)
+        return SoundTestMouseAction::None;
+    if (mouse.right_pressed)
+        return SoundTestMouseAction::Back;
+
+    if (mouse.left_pressed)
+    {
+        const auto& caption = caption_list[sound_test_caption];
+        const auto& buttons = caption_data[caption.no];
+        for (int i = 0; i < 2; ++i)
+        {
+            const auto& button = buttons.cds[i];
+            if (MikuPan_LegacyMouseHit(caption.x + button.x, caption.y + button.y,
+                                       buttons.w / 2, buttons.h - button.y))
+                return i == 0 ? SoundTestMouseAction::Confirm : SoundTestMouseAction::Back;
+        }
+    }
+
+    const auto& volume_handle = msel_sprt[89];
+    const float volume_start = volume_handle.x + volume_handle.w * 0.5f;
+    const bool clicked_volume = mouse.left_pressed
+        && MikuPan_LegacyMouseHit(volume_handle.x, volume_handle.y - 4,
+                                  volume_travel + volume_handle.w, volume_handle.h + 8);
+    if (clicked_volume || stf.dragging_volume)
+    {
+        stf.dragging_volume = mouse.left_down;
+        const float ratio = std::clamp((mouse.x - volume_start) / volume_travel, 0.0f, 1.0f);
+        SoundTestSetVolume(static_cast<int>(ratio * volume_max + 0.5f));
+        return SoundTestMouseAction::None;
+    }
+
+    if (mouse.wheel_y && MikuPan_LegacyMouseHit(302, 116, 60, 36))
+        SoundTestChangeTrack(mouse.wheel_y);
     if (!mouse.moved && !mouse.left_pressed)
-        return;
+        return SoundTestMouseAction::None;
     for (int i = 0; i < 6; ++i)
     {
         const auto& button = msel_sprt[75 + i];
-        if (!MikuPan_LegacyMouseHit(button.x, button.y, button.w, button.h))
+        constexpr int padding = 10;
+        if (!MikuPan_LegacyMouseHit(button.x - padding, button.y - padding,
+                                   button.w + padding * 2, button.h + padding * 2))
             continue;
         if (stf.csr[0] != i)
         {
             stf.csr[0] = i;
+            stf.msg_no = 0xff;
             SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 0);
         }
-        if (mouse.left_pressed)
-            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
-        break;
+        return mouse.left_pressed ? SoundTestMouseAction::Confirm : SoundTestMouseAction::None;
     }
+    return SoundTestMouseAction::None;
 }
 
 char SoundTestForModeSlect()
 {
-    char set_flg;
-    char rtrn;
-
-    rtrn = 0;
-
     GetIopStatP();
 
     stf.run[0] = 0;
@@ -174,102 +229,67 @@ char SoundTestForModeSlect()
     stf.run[4] = 0;
     stf.run[5] = 0;
 
-    SoundTestMouseInput();
-    if (TRIANGLE_PRESSED() == 1)
+    const SoundTestMouseAction mouse = SoundTestMouseInput();
+    const bool confirm = mouse == SoundTestMouseAction::Confirm || CROSS_PRESSED() != 0;
+    const bool confirm_pressed = mouse == SoundTestMouseAction::Confirm || CROSS_PRESSED() == 1;
+    if (mouse == SoundTestMouseAction::Back || TRIANGLE_PRESSED() == 1)
     {
-        rtrn = 1;
+        playback_part2 = 0;
         EAdpcmFadeOut(15);
+        return 1;
     }
-    else if (CROSS_PRESSED() != 0)
+    if (confirm)
     {
         stf.msg_no = 0xff;
         switch(stf.csr[0])
         {
         case 0:
             stf.run[0] = 1;
-            if (stf.bgm_vol >= 0x21) stf.bgm_vol -= 0x20;
-            else if (stf.bgm_vol != 0) stf.bgm_vol = 0;
-            SeSetMVol((stf.bgm_vol * 0xfff) / 4095.0f);
+            SoundTestSetVolume(stf.bgm_vol - 0x20);
         break;
         case 1:
-            if (stf.run[2] == 2)
+            stf.run[1] = 1;
+            if (confirm_pressed)
             {
-                stf.run[1] = 1;
-                if (CROSS_PRESSED() == 1) {
-                    stf.run_flsh[1] = 0;
-                    if (stf.bgm_no != 0) stf.bgm_no--;
-                    EAdpcmCmdStop(0, 0, 0);
-                    if (playback_part2 == 0)
-                    {
-                        playback_part2 = 1;
-                    }
-                }
+                stf.run_flsh[1] = 0;
+                SoundTestChangeTrack(-1);
             }
-            else
-            {
-                stf.run[1] = 1;
-                if (CROSS_PRESSED() == 1)
-                {
-                    stf.run_flsh[1] = 0;
-                    if (stf.bgm_no != 0) stf.bgm_no--;
-                }
-            }
-            break;
+        break;
         case 2:
-            if (CROSS_PRESSED() == 1)
+            if (confirm_pressed)
             {
                 bb.lvl_now = 0;
                 stf.ply_min = stf.ply_sec = stf.ply_flm = 0;
+                stf.run[2] = 1;
+                playback_part2 = 0;
+                stf.mst_vol = GetAdpcmVol(music_list[stf.bgm_no]);
+                EAdpcmCmdPlay(0, 0, music_list[stf.bgm_no], 0, stf.mst_vol, 0x280, volume_max, 0);
             }
-            stf.run[2] = 1;
             stf.msg_no = 7;
-            stf.mst_vol = GetAdpcmVol(music_list[stf.bgm_no]);
-            EAdpcmCmdPlay(0, 0, music_list[stf.bgm_no], 0, stf.mst_vol, 0x280, 4095, 0);
         break;
         case 3:
-            if (CROSS_PRESSED() == 1)
+            if (confirm_pressed)
             {
                 bb.lvl_now = 0;
                 stf.run_flsh[3] = 0;
                 stf.ply_min = stf.ply_sec = stf.ply_flm = 0;
+                stf.run[2] = 0;
+                playback_part2 = 0;
+                EAdpcmCmdStop(0, 0, 0);
             }
             stf.run[3] = 1;
-            stf.run[2] = 0;
-            EAdpcmCmdStop(0, 0, 0);
         break;
         case 4:
-            if (stf.run[2] == 2)
+            stf.run[4] = 1;
+            if (confirm_pressed)
             {
-                stf.run[4] = 1;
-                if (CROSS_PRESSED() == 1)
-                {
-                    stf.run_flsh[4] = 0;
-                    if (stf.bgm_no <= 46)
-                    {
-                        stf.bgm_no++;
-                    }
-                    EAdpcmCmdStop(0, 0, 0);
-                    if (playback_part2 == 0)
-                    {
-                        playback_part2 = 1;
-                    }
-                }
-            }
-            else
-            {
-                stf.run[4] = 1;
-                if (CROSS_PRESSED() == 1)
-                {
-                    stf.run_flsh[4] = 0;
-                    if (stf.bgm_no <= 46) stf.bgm_no++;
-                }
+                stf.run_flsh[4] = 0;
+                SoundTestChangeTrack(1);
             }
         break;
         case 5:
             stf.run[5] = 1;
-            if (stf.bgm_vol <= 4062) stf.bgm_vol += 32;
-            else if (stf.bgm_vol != 4095) stf.bgm_vol = 4095;
-            SeSetMVol((stf.bgm_vol * 4095) / 4095.0f);
+            SoundTestSetVolume(stf.bgm_vol + 0x20);
         break;
         }
     }
@@ -345,7 +365,7 @@ char SoundTestForModeSlect()
         stf.msg_no = 7;
     }
 
-    return rtrn;
+    return 0;
 }
 
 void SoundTestForModeSlectDisp(u_char alp, float flsh)
@@ -639,7 +659,7 @@ void SoundTestForModeSlectDisp(u_char alp, float flsh)
         PutChrOne(i + 75, 0, 0, 0x80, stf.run_alp[i], 0);
     }
 
-    PutChrOne(89, (int)((stf.bgm_vol * 0xb0) / 4095.0f) & 0xff, 0, 0x80, alp, 0x0);
+    PutChrOne(89, stf.bgm_vol * volume_travel / volume_max, 0, 0x80, alp, 0x0);
     ShockWave(0, alp);
 
     if (stf.bgm_no_bak < stf.bgm_no)
@@ -731,7 +751,7 @@ void SoundTestForModeSlectDisp(u_char alp, float flsh)
     }
 
     SetSprFile(MikuPan_GetHostAddress(0x1ce0000));
-    DispCaption(5, alp);
+    DispCaption(sound_test_caption, alp);
 }
 
 void SlotNum(int number, u_char digit, u_char timer, u_char tim_lmt, short int pos_x, short int pos_y, short int lmt_upp, short int lmt_dwn, u_char alp, u_char time_mode, u_char ud_sw)
