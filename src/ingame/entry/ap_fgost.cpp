@@ -15,6 +15,7 @@
 #include "ingame/map/map_area.h"
 #include "ingame/plyr/unit_ctl.h"
 #include "main/glob.h"
+#include "mikupan/io/mikupan_file_c.h"
 #include "os/eeiop/cdvd/eecdvd.h"
 #include "os/eeiop/se_trans.h"
 #include "sce/libvu0.h"
@@ -54,14 +55,11 @@ int FloatGhostAppearMain()
     case FG_COUNT:
         if (ap_wrk.fg_set_num != 0)
         {
-            if (ingame_wrk.msn_no == 3)
-            {
-                ap_wrk.fg_ap += ap_wrk.ptime * 500;
-            }
-            else
-            {
-                ap_wrk.fg_ap += ap_wrk.ptime * 350;
-            }
+            const bool third_night = ingame_wrk.msn_no == 3;
+            const int points = MikuPan_IsJapaneseGameData()
+                ? (third_night ? 350 : 200)
+                : (third_night ? 500 : 350);
+            ap_wrk.fg_ap += ap_wrk.ptime * points;
         }
 
         if (EnemyUseJudge(ET_FUYU))
