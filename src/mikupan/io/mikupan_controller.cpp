@@ -37,6 +37,8 @@ static int remap_stick_mode = 0;
 SDL_Gamepad *mikupan_gamepad = NULL;
 static bool gamepad_prompts = false;
 static std::bitset<SDL_GAMEPAD_BUTTON_COUNT> gamepad_button_edges;
+static std::bitset<SDL_SCANCODE_COUNT> keyboard_button_edges;
+static SDL_MouseButtonFlags mouse_button_edges;
 static int mikupan_preferred_gamepad_index = MIKUPAN_CONTROLLER_AUTO_INDEX;
 static unsigned short mikupan_rumble_low = 0;
 static unsigned short mikupan_rumble_high = 0;
@@ -347,6 +349,14 @@ static void MikuPan_OnControllerInputDetected(void)
     }
 }
 
+static bool MikuPan_GameplayButtonEdgesEnabled(void)
+{
+    return sys_wrk.game_mode == GAME_MODE_INGAME
+        && ingame_wrk.mode == INGAME_MODE_NOMAL
+        && !MikuPan_RmlOptionsIsOpen() && !MikuPan_RmlSaveLoadIsOpen()
+        && !MikuPan_RmlSavePointInputEnabled();
+}
+
 void MikuPan_ControllerProcessEvent(const SDL_Event *event)
 {
     if (event == NULL)
@@ -401,6 +411,12 @@ void MikuPan_ControllerProcessEvent(const SDL_Event *event)
     if (event->type == SDL_EVENT_KEY_DOWN && !event->key.repeat)
     {
         gamepad_prompts = false;
+        const auto scancode = event->key.scancode;
+        if (MikuPan_GameplayButtonEdgesEnabled()
+            && scancode > SDL_SCANCODE_UNKNOWN && scancode < SDL_SCANCODE_COUNT)
+        {
+            keyboard_button_edges.set(scancode);
+        }
         pending_capture_binding.kind = MIKUPAN_INPUT_BIND_KEYBOARD;
         pending_capture_binding.code = event->key.scancode;
         pending_capture_binding_valid = 1;
@@ -408,6 +424,12 @@ void MikuPan_ControllerProcessEvent(const SDL_Event *event)
     else if (event->type == SDL_EVENT_MOUSE_BUTTON_DOWN)
     {
         gamepad_prompts = false;
+        const auto button = event->button.button;
+        if (MikuPan_GameplayButtonEdgesEnabled()
+            && button >= SDL_BUTTON_LEFT && button <= SDL_BUTTON_X2)
+        {
+            mouse_button_edges |= SDL_BUTTON_MASK(button);
+        }
         pending_capture_binding.kind = MIKUPAN_INPUT_BIND_MOUSE_BUTTON;
         pending_capture_binding.code = event->button.button;
         pending_capture_binding_valid = 1;
@@ -433,15 +455,15 @@ void MikuPan_ControllerProcessEvent(const SDL_Event *event)
     if (event->type == SDL_EVENT_WINDOW_FOCUS_LOST)
     {
         gamepad_button_edges.reset();
+        keyboard_button_edges.reset();
+        mouse_button_edges = 0;
     }
     else if (event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN)
     {
         if (mikupan_gamepad && event->gbutton.which == SDL_GetGamepadID(mikupan_gamepad))
         {
             gamepad_prompts = true;
-            if (sys_wrk.game_mode == GAME_MODE_INGAME
-                && ingame_wrk.mode == INGAME_MODE_NOMAL
-                && event->gbutton.button < SDL_GAMEPAD_BUTTON_COUNT)
+            if (MikuPan_GameplayButtonEdgesEnabled() && event->gbutton.button < SDL_GAMEPAD_BUTTON_COUNT)
             {
                 gamepad_button_edges.set(event->gbutton.button);
             }
@@ -1219,7 +1241,9 @@ static void MikuPan_InjectSpecialAction(int *pressed_buttons, int action)
 }
 
 static void MikuPan_ApplySpecialActions(int *pressed_buttons,
-                                        const bool *key_states)
+                                        const bool *key_states,
+                                        const std::bitset<SDL_SCANCODE_COUNT>& key_edges,
+                                        SDL_MouseButtonFlags mouse_edges)
 {
     const SDL_MouseButtonFlags mouse_buttons = SDL_GetMouseState(NULL, NULL);
     int wheel_direction = 0;
@@ -1240,7 +1264,12 @@ static void MikuPan_ApplySpecialActions(int *pressed_buttons,
     {
         const MikuPan_InputBinding binding = mikupan_special_action_map[i];
         down[i] = MikuPan_InputBindingDown(binding, key_states, mouse_buttons);
-        activated[i] = (down[i] && !special_action_previous_down[i])
+        const bool pressed = down[i]
+            || MikuPan_InputBindingDown(binding, nullptr, mouse_edges)
+            || (binding.kind == MIKUPAN_INPUT_BIND_KEYBOARD
+                && binding.code > SDL_SCANCODE_UNKNOWN && binding.code < SDL_SCANCODE_COUNT
+                && key_edges.test(binding.code));
+        activated[i] = (pressed && !special_action_previous_down[i])
                        || (binding.kind == MIKUPAN_INPUT_BIND_MOUSE_WHEEL
                            && binding.code == wheel_direction);
     }
@@ -1305,7 +1334,7 @@ static void MikuPan_ApplySpecialActions(int *pressed_buttons,
     {
         const int camera_down =
             down[MIKUPAN_SPECIAL_ACTION_RAISE_CAMERA];
-        if (activated[MIKUPAN_SPECIAL_ACTION_RAISE_CAMERA])
+        if (camera_down && activated[MIKUPAN_SPECIAL_ACTION_RAISE_CAMERA])
         {
             camera_hold_engaged = 1;
             camera_hold_release_pending = 0;
@@ -1418,11 +1447,12 @@ int MikuPan_ReadController(unsigned char *rdata)
     unsigned char pressure[MIKUPAN_CONTROLLER_LOGICAL_COUNT] = {};
     int physical_down[MIKUPAN_CONTROLLER_LOGICAL_COUNT] = {};
     const auto digital_edges = gamepad_button_edges;
+    const auto key_edges = keyboard_button_edges;
+    const auto mouse_edges = mouse_button_edges;
     gamepad_button_edges.reset();
-    const bool deliver_edges = sys_wrk.game_mode == GAME_MODE_INGAME
-        && ingame_wrk.mode == INGAME_MODE_NOMAL
-        && !MikuPan_RmlOptionsIsOpen() && !MikuPan_RmlSaveLoadIsOpen()
-        && !MikuPan_RmlSavePointInputEnabled();
+    keyboard_button_edges.reset();
+    mouse_button_edges = 0;
+    const bool deliver_edges = MikuPan_GameplayButtonEdgesEnabled();
 
     /* Buttons: OR the two sources per logical button, then flip the bit once.
      * XOR-ing per source would cancel out when both press the same button. */
@@ -1466,7 +1496,7 @@ int MikuPan_ReadController(unsigned char *rdata)
             int sc = mikupan_keyboard_map[i];
             if (sc >= 0 && sc < SDL_SCANCODE_COUNT
                 && !MikuPan_ScancodeBoundToSpecialAction(sc)
-                && key_states[sc])
+                && (key_states[sc] || (deliver_edges && key_edges.test(sc))))
             {
                 pressed = 1;
                 strength = 255;
@@ -1478,7 +1508,7 @@ int MikuPan_ReadController(unsigned char *rdata)
         pressed_buttons[i] = pressed;
     }
 
-    MikuPan_ApplySpecialActions(pressed_buttons, key_states);
+    MikuPan_ApplySpecialActions(pressed_buttons, key_states, key_edges, mouse_edges);
 
     if (key_states != NULL
         && key_states[SDL_SCANCODE_BACKSPACE]
