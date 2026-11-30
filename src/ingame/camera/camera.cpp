@@ -69,10 +69,14 @@ struct CameraPose
     float fov;
 };
 
+static constexpr int shoulder_return_frames = 18;
+
 static struct
 {
     CameraPose native;
+    CameraPose unshaken;
     CameraPose displayed;
+    CameraPose return_from;
     sceVu0FVECTOR pivot;
     float yaw;
     float pitch;
@@ -83,8 +87,10 @@ static struct
     float player_opacity{1.0f};
     int idle_ticks;
     int event_no;
+    int return_frames;
     bool active;
     bool guiding;
+    bool finder_session;
 } shoulder_camera;
 
 static CameraPose CameraReadPose()
@@ -95,6 +101,14 @@ static CameraPose CameraReadPose()
     pose.roll = camera.roll;
     pose.fov = camera.fov;
     return pose;
+}
+
+static void CameraWritePose(const CameraPose& pose)
+{
+    std::copy_n(pose.p, 4, camera.p);
+    std::copy_n(pose.i, 4, camera.i);
+    camera.roll = pose.roll;
+    camera.fov = pose.fov;
 }
 
 static void CameraThirdPersonBeginFrame()
@@ -109,30 +123,28 @@ static void CameraThirdPersonBeginFrame()
     }
 
     // Stock camera interpolation expects its own previous pose.
-    const auto& stock = shoulder_camera.native;
-    std::copy_n(stock.p, 4, camera.p);
-    std::copy_n(stock.i, 4, camera.i);
-    camera.roll = stock.roll;
-    camera.fov = stock.fov;
+    CameraWritePose(shoulder_camera.native);
 }
 
-static bool CameraThirdPersonCanControl()
+static bool CameraThirdPersonCanFollow()
 {
     return mikupan_configuration.third_person_camera.enabled
         && ingame_wrk.mode == INGAME_MODE_NOMAL && !(ingame_wrk.stts & 0x98)
-        && plyr_wrk.mode == PMODE_NORMAL && plyr_wrk.cond != 1 && plyr_wrk.cond != 2
+        && (plyr_wrk.mode == PMODE_NORMAL || plyr_wrk.mode == PMODE_FINDER_END)
+        && plyr_wrk.cond != 1 && plyr_wrk.cond != 2
         && !(plyr_wrk.sta & 0x8) && plyr_wrk.ap_timer == 0 && dbg_wrk.cam_mode == 0;
 }
 
 float CameraThirdPersonPlayerOpacity()
 {
-    return shoulder_camera.active && CameraThirdPersonCanControl()
+    const bool raising = shoulder_camera.finder_session && plyr_wrk.mode == PMODE_FINDER_IN;
+    return shoulder_camera.active && (CameraThirdPersonCanFollow() || raising)
         ? shoulder_camera.player_opacity : 1.0f;
 }
 
 bool CameraThirdPersonMoveYaw(float* yaw)
 {
-    if (!shoulder_camera.active || !CameraThirdPersonCanControl())
+    if (!shoulder_camera.active || plyr_wrk.mode != PMODE_NORMAL || !CameraThirdPersonCanFollow())
     {
         return false;
     }
@@ -190,31 +202,42 @@ static float CameraThirdPersonClearance(const float* from, const float* to)
     return 1.0f;
 }
 
-static void CameraThirdPersonFollowCtrl()
+static void CameraThirdPersonFollowCtrl(const CameraPose* finder_exit)
 {
     auto& state = shoulder_camera;
     const auto& settings = mikupan_configuration.third_person_camera;
     const auto& player = plyr_wrk.move_box;
     const auto kind = plyr_wrk.pr_info.cam_type;
-    if (!CameraThirdPersonCanControl() || (kind != 0 && kind != 1 && kind != 2)
+    const bool returning = finder_exit || state.return_frames > 0;
+    if (!CameraThirdPersonCanFollow()
+        || (kind != 0 && kind != 1 && kind != 2 && !(returning && kind == 0xff))
         || (kind == 2 && settings.event_camera == MIKUPAN_SHOULDER_EVENT_ORIGINAL))
     {
         state.active = false;
+        state.return_frames = 0;
         return;
     }
 
     const bool starting = !state.active;
-    if (starting || GetDist(player.pos[0] - state.pivot[0],
-                            player.pos[2] - state.pivot[2]) > 1800.0f)
+    const float moved = GetDist(player.pos[0] - state.pivot[0], player.pos[2] - state.pivot[2]);
+    const bool resume_orbit = finder_exit && moved < 500.0f
+        && std::abs(std::remainder(player.rot[1] - state.yaw, 2.0f * PI)) < DEG2RAD(40.0f);
+    if ((starting && !resume_orbit) || moved > 1800.0f)
     {
         std::copy_n(player.pos, 4, state.pivot);
         state.yaw = player.rot[1];
         state.pitch = 0.0f;
         state.clearance = 1.0f;
         state.player_opacity = 1.0f;
+        state.return_frames = 0;
         state.idle_ticks = 0;
         state.event_no = -1;
         state.guiding = false;
+    }
+    if (finder_exit)
+    {
+        state.return_from = *finder_exit;
+        state.return_frames = shoulder_return_frames;
     }
     state.active = true;
     state.native = CameraReadPose();
@@ -234,22 +257,26 @@ static void CameraThirdPersonFollowCtrl()
         }
     }
 
-    const bool moving = pad[0].an_dir[0] != 0xff || DPAD_UP_PRESSED()
-        || DPAD_DOWN_PRESSED() || DPAD_LEFT_PRESSED() || DPAD_RIGHT_PRESSED();
+    const bool controlling = plyr_wrk.mode == PMODE_NORMAL;
+    const bool moving = controlling && (pad[0].an_dir[0] != 0xff || DPAD_UP_PRESSED()
+        || DPAD_DOWN_PRESSED() || DPAD_LEFT_PRESSED() || DPAD_RIGHT_PRESSED());
     const float mouse_speed = MikuPan_FinderMouseSensitivity() * 0.004f;
     float dx = 0.0f;
     float dy = 0.0f;
-    MikuPan_FinderMouseRequest();
-    MikuPan_FinderMouseConsume(&dx, &dy);
+    if (controlling)
+    {
+        MikuPan_FinderMouseRequest();
+        MikuPan_FinderMouseConsume(&dx, &dy);
+    }
     float yaw_delta = dx * mouse_speed;
     float pitch_delta = -dy * mouse_speed;
-    if (pad[0].id == 0x79)
+    if (controlling && pad[0].id == 0x79)
     {
         yaw_delta += ShoulderStickAxis(pad[0].analog[0]) * DEG2RAD(3.4f);
         pitch_delta -= ShoulderStickAxis(pad[0].analog[1]) * DEG2RAD(2.5f);
     }
 
-    const bool recenter = R3_PRESSED() == 1;
+    const bool recenter = controlling && R3_PRESSED() == 1;
     const bool steering = recenter || yaw_delta != 0.0f || pitch_delta != 0.0f;
     const bool guiding = state.guiding && settings.event_camera == MIKUPAN_SHOULDER_EVENT_GUIDED;
     if (steering)
@@ -325,6 +352,28 @@ static void CameraThirdPersonFollowCtrl()
     camera.i[3] = 1.0f;
     camera.roll = PI;
     camera.fov = DEG2RAD(settings.fov_deg);
+
+    if (state.return_frames > 0)
+    {
+        const float remaining = static_cast<float>(state.return_frames--) / shoulder_return_frames;
+        const float shoulder_weight = 1.0f - remaining * remaining;
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            camera.p[axis] = std::lerp(state.return_from.p[axis], camera.p[axis], shoulder_weight);
+            camera.i[axis] = std::lerp(state.return_from.i[axis], camera.i[axis], shoulder_weight);
+        }
+        if (settings.collision)
+        {
+            const float clear = CameraThirdPersonClearance(player.pos, camera.p);
+            for (const int axis : {0, 2})
+            {
+                const float shift = (player.pos[axis] - camera.p[axis]) * (1.0f - clear);
+                camera.p[axis] += shift;
+                camera.i[axis] += shift;
+            }
+        }
+        camera.fov = std::lerp(state.return_from.fov, camera.fov, shoulder_weight);
+    }
 
     const float height = player.pos[1] - camera.p[1];
     const float outside_body = height - std::clamp(height, 120.0f, 710.0f);
@@ -1411,6 +1460,8 @@ void CameraMain()
 
     CameraDebugClear();
 
+    const bool lowering_shoulder = shoulder_camera.finder_session && CameraThirdPersonCanFollow();
+    const CameraPose finder_exit = lowering_shoulder ? CameraReadPose() : CameraPose{};
     CameraThirdPersonBeginFrame();
     MikuPan_FirstPersonBeginFrame();
 
@@ -1459,6 +1510,8 @@ void CameraMain()
     if (DBG_cam_id_move_chk)
     {
         shoulder_camera.active = false;
+        shoulder_camera.finder_session = false;
+        shoulder_camera.return_frames = 0;
         CameraIdMoveCtrl();
         return;
     }
@@ -1467,11 +1520,33 @@ void CameraMain()
 
     plyr_wrk.pr_info.cam_type = 0xff;
 
-    if (plyr_wrk.ap_timer != 0 || SaveCamChk() != 0
-        || SoulTellingCameraInCtrl() != 0)
+    if (plyr_wrk.ap_timer != 0)
+    {
+        // The native photo display freezes this pose until the finder resumes.
+        shoulder_camera.active = false;
+        shoulder_camera.return_frames = 0;
+        return;
+    }
+    if (SaveCamChk() != 0 || SoulTellingCameraInCtrl() != 0)
     {
         shoulder_camera.active = false;
+        shoulder_camera.finder_session = false;
+        shoulder_camera.return_frames = 0;
         return;
+    }
+
+    const bool raising_shoulder = plyr_wrk.mode == PMODE_FINDER_IN
+        && shoulder_camera.active && mikupan_configuration.third_person_camera.enabled
+        && ingame_wrk.mode == INGAME_MODE_NOMAL && !(ingame_wrk.stts & 0x98);
+    if (raising_shoulder)
+    {
+        shoulder_camera.finder_session = true;
+        shoulder_camera.return_frames = 0;
+    }
+    else if (plyr_wrk.mode != PMODE_FINDER_IN && plyr_wrk.mode != PMODE_FINDER
+             && plyr_wrk.mode != PMODE_FIN_CAM)
+    {
+        shoulder_camera.finder_session = false;
     }
 
     switch (plyr_wrk.mode)
@@ -1479,6 +1554,12 @@ void CameraMain()
         case PMODE_FINDER_IN:
             FinderInCameraCtrl();
             cam_mode_old = 6;
+            if (raising_shoulder && plyr_wrk.mode == PMODE_FINDER)
+            {
+                camera.fov = fov;
+                FinderModeCameraCtrl();
+                cam_mode_old = 1;
+            }
             break;
         case PMODE_FIN_CAM:
             if (ene_wrk[plyr_wrk.rock_trgt].sta & 1
@@ -1524,12 +1605,21 @@ void CameraMain()
     if (MikuPan_FirstPersonCameraCtrl())
     {
         shoulder_camera.active = false;
+        shoulder_camera.finder_session = false;
+        shoulder_camera.return_frames = 0;
+    }
+    else if (raising_shoulder && plyr_wrk.mode == PMODE_FINDER_IN)
+    {
+        shoulder_camera.native = CameraReadPose();
+        CameraWritePose(shoulder_camera.unshaken);
     }
     else
     {
-        CameraThirdPersonFollowCtrl();
+        CameraThirdPersonFollowCtrl(lowering_shoulder ? &finder_exit : nullptr);
     }
 
+    if (shoulder_camera.active)
+        shoulder_camera.unshaken = CameraReadPose();
     FinderInOverRapCtrl();
     QuakeCamera();
     if (shoulder_camera.active)
