@@ -1325,7 +1325,7 @@ u_char PosInAreaJudge1(u_char map, u_char room, u_char data, u_short pos_x, u_sh
     u_char ofs[13] = { 8, 4, 4, 4, 8, 4, 4, 4, 4, 4, 4, 24, 4 };
     char type;
 
-    if (room == 0xff)
+    if (room == 0xff || data == 0xff)
     {
         return 0;
     }
@@ -1334,6 +1334,11 @@ u_char PosInAreaJudge1(u_char map, u_char room, u_char data, u_short pos_x, u_sh
     addr = (int *)MikuPan_GetHostPointer(*addr + MAP_DATA_ADDRESS);
     addr = &addr[room] + 1;
     addr = (int *)MikuPan_GetHostPointer(*addr + MAP_DATA_ADDRESS);
+    const auto record_count = *static_cast<const u_char *>(MikuPan_GetHostPointer(addr[0] + MAP_DATA_ADDRESS));
+    if (data >= record_count)
+    {
+        return 0;
+    }
     addr = &addr[data] + 1;
     addr = (int *)MikuPan_GetHostPointer(*addr + MAP_DATA_ADDRESS);
 

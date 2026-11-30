@@ -598,6 +598,13 @@ bool BuildBatch(const Folder& source, const Folder* destination,
         }
         if (!InspectFiles(next.files, !export_ps2, result, error)) return false;
         if (!result.issue.empty()) throw std::runtime_error(result.issue);
+        // The Japanese load menu counts valid headers, then reads slots by index.
+        if (export_ps2 && region == SaveRegion::JP
+            && !std::is_partitioned(result.slots.begin(), result.slots.end(),
+                [](const SlotInfo& slot) { return slot.occupied && slot.issue.empty(); }))
+        {
+            throw std::runtime_error("Assign Japanese PS2 saves to consecutive slots starting at Slot 1.");
+        }
         for (const auto& filename : targets)
         {
             const auto saved = std::find_if(result.slots.begin(), result.slots.end(),

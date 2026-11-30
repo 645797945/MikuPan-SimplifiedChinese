@@ -3073,6 +3073,9 @@ msgstr "目标存档与选定输出的地区不一致。"
 msgid "Assign a valid destination to each selected save."
 msgstr "请为每个已选存档指定有效的目标槽。"
 
+msgid "Assign Japanese PS2 saves to consecutive slots starting at Slot 1."
+msgstr "请从第 1 槽开始为日版 PS2 存档连续分配槽位。"
+
 msgid "Each source save can be used only once."
 msgstr "每个来源存档只能使用一次。"
 
