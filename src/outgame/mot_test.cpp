@@ -83,7 +83,7 @@ static int MotTestAnimCount(u_int anm_no)
     return num;
 }
 
-static int MotTestFrameCount(u_int *mot_p)
+static int MotTestPlaybackStepCount(u_int *mot_p)
 {
     MOT_TEST_MOT_HEADER *mfh;
 
@@ -99,7 +99,9 @@ static int MotTestFrameCount(u_int *mot_p)
         return 1;
     }
 
-    return mfh->frame_num;
+    const u_int source_frames = mfh->si_frame != 0
+        ? mfh->si_frame : mfh->frame_num * (mfh->interp_frame + 1);
+    return source_frames * 2;
 }
 
 static void MotTestSetVector(sceVu0FVECTOR v, float x, float y, float z, float w)
@@ -205,8 +207,9 @@ static void MotTestSetAnim(void)
     motSetHierarchy(GetCoordP(hs), mot_test_wrk.ani.mot.dat);
 
     menu->frame = 0;
-    menu->frame_num = MotTestFrameCount(mot_test_wrk.ani.mot.dat);
-    mot_test_wrk.ani.mot.all_cnt = menu->frame_num;
+    menu->frame_num = MotTestPlaybackStepCount(mot_test_wrk.ani.mot.dat);
+    const auto *motion = reinterpret_cast<const MOT_TEST_MOT_HEADER *>(mot_test_wrk.ani.mot.dat);
+    mot_test_wrk.ani.mot.all_cnt = motion && motion->frame_num ? motion->frame_num : 1;
 }
 
 static void MotTestSetupTexture(void)
