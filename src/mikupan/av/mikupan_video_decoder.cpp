@@ -94,6 +94,8 @@ bool VideoDecoder::open(const char* path, const char** outErr)
     av_image_fill_arrays(rgba->data, rgba->linesize, rgbaBuf, AV_PIX_FMT_RGBA,
                          w, h, 1);
 
+    lastPtsSec = 0.0;
+    sentFlush = false;
     return true;
 }
 
@@ -110,8 +112,20 @@ bool VideoDecoder::decodeOneFrame(double& outPtsSec, const char** outErr)
 
         if (r == 0)
         {
-            outPtsSec =
-                ts_to_sec(frame->best_effort_timestamp, timeBase, lastPtsSec);
+            // The delayed final frame can lack a PTS in the PSS stream.
+            double fallback = lastPtsSec;
+            if (sentFlush && frame->best_effort_timestamp == AV_NOPTS_VALUE)
+            {
+                if (frame->duration > 0)
+                    fallback += frame->duration * av_q2d(timeBase);
+                else
+                {
+                    const AVRational rate = av_guess_frame_rate(fmt, stream, frame);
+                    if (rate.num > 0 && rate.den > 0)
+                        fallback += static_cast<double>(rate.den) / rate.num;
+                }
+            }
+            outPtsSec = ts_to_sec(frame->best_effort_timestamp, timeBase, fallback);
 
             lastPtsSec = outPtsSec;
 
@@ -123,17 +137,31 @@ bool VideoDecoder::decodeOneFrame(double& outPtsSec, const char** outErr)
             return true;
         }
 
-        if (r != AVERROR(EAGAIN))
+        if (r == AVERROR_EOF)
         {
-            VDBG("Decoder finished or error");
+            VDBG("End of stream");
+            return false;
+        }
+        if (r != AVERROR(EAGAIN) || sentFlush)
+        {
+            VDBG("Decoder receive failed: %s", ff_err2str(r).c_str());
             return false;
         }
 
         int ret = av_read_frame(fmt, pkt);
+        if (ret == AVERROR_EOF)
+        {
+            sentFlush = true;
+            ret = avcodec_send_packet(dec, nullptr);
+            if (ret >= 0 || ret == AVERROR_EOF)
+                continue;
+            VDBG("Decoder flush failed: %s", ff_err2str(ret).c_str());
+            return false;
+        }
 
         if (ret < 0)
         {
-            VDBG("End of stream");
+            VDBG("Movie read failed: %s", ff_err2str(ret).c_str());
             return false;
         }
 
