@@ -552,7 +552,11 @@ static int64_t VoiceDeviceBufferFrames()
     if (!audio_dev || !SDL_GetAudioDeviceFormat(audio_dev, &device, &frames)
         || device.freq <= 0 || frames <= 0)
         return 0;
-    return (int64_t{frames} * voice_rate + device.freq - 1) / device.freq;
+    const char* driver = SDL_GetCurrentAudioDriver();
+    // WASAPI may queue two mix blocks. The shared engine adds latency before
+    // those samples reach the output, so reserve extra periods for captions.
+    const int pending_blocks = driver && strcmp(driver, "wasapi") == 0 ? 5 : 1;
+    return (int64_t{frames} * pending_blocks * voice_rate + device.freq - 1) / device.freq;
 }
 
 static int64_t VoiceEstimatePlayedFrames(int vNo, int64_t device_buffer_frames)
@@ -568,7 +572,7 @@ static int64_t VoiceEstimatePlayedFrames(int vNo, int64_t device_buffer_frames)
     if (mixed <= 0)
         return 0;
 
-    // SDL reports the queue consumed by the mixer, which can lead the device by one buffer.
+    // The stream queue advances at mix time, before the output buffers are heard.
     const Uint64 now = SDL_GetTicksNS();
     if (mixed != clock.observed_mixed_frames)
     {
