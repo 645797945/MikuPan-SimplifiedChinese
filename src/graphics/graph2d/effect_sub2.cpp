@@ -19,6 +19,7 @@
 #include "ingame/plyr/plyr_ctl.h"
 #include "mikupan/mikupan_memory.h"
 #include "mikupan/gameplay/mikupan_effect_compat.h"
+#include "mikupan/io/mikupan_controller.h"
 
 #include <string.h>
 #include <vector>
@@ -2429,6 +2430,47 @@ int CallReadyGo()
     return ret_num;
 }
 
+static void ResultChoiceMouseInput(int first_spr, int count, u_char *now_pos)
+{
+    MikuPan_LegacyMouseState mouse;
+    int hover;
+    int i;
+
+    if (!MikuPan_LegacyMouseGetState(&mouse))
+    {
+        return;
+    }
+
+    hover = -1;
+
+    for (i = 0; i < count; i++)
+    {
+        const SPRT_SDAT *spr = &btl_rslt[first_spr + i];
+
+        if (MikuPan_LegacyMouseHit(spr->x, spr->y, spr->w, spr->h))
+        {
+            hover = i;
+            break;
+        }
+    }
+
+    if (hover < 0 || (!mouse.moved && !mouse.left_pressed))
+    {
+        return;
+    }
+
+    if (*now_pos != hover)
+    {
+        *now_pos = hover;
+        SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 0);
+    }
+
+    if (mouse.left_pressed)
+    {
+        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
+    }
+}
+
 void ResultDisp()
 {
 	/* s0 16 */ u_long clear_time;
@@ -2556,6 +2598,8 @@ int CallMissionClear()
             SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 0);
         }
         
+        ResultChoiceMouseInput(10, 3, &now_pos);
+
         alpha_res[now_pos] = 80;
         
         DispSprt2(&btl_rslt[10], BattleAnimationSprites(), 1, NULL, NULL, alpha_res[0]);
@@ -2687,6 +2731,8 @@ uint64_t CallMissionFailed()
             SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 0);
         }
         
+        ResultChoiceMouseInput(10, 3, &now_pos);
+
         alpha_res[now_pos] = 100;
         
         DispSprt2(&btl_rslt[10], BattleAnimationSprites(), 1, NULL, NULL, alpha_res[0]);
@@ -2826,6 +2872,8 @@ int CallMissionAllClear()
             SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 0);
         }
         
+        ResultChoiceMouseInput(11, 2, &now_pos);
+
         alpha_res[now_pos] = 100;
         
         DispSprt2(&btl_rslt[11], BattleAnimationSprites(), 1, NULL, NULL, alpha_res[0]);
