@@ -483,6 +483,9 @@ static int MikuPan_TryInitializeGame(void)
     InitSystem();
     InitGameFirst();
     mikupan_game_initialized = 1;
+#if defined(_WIN32) && !defined(BUILD_EU_VERSION)
+    SDL_Log("Startup game initialization completed.");
+#endif
     return 1;
 }
 
