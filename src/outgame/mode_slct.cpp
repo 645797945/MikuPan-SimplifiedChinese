@@ -102,10 +102,15 @@ static bool ModeSlctSavedFatalProfile(void)
         && ingame_wrk.difficult == 2;
 }
 
+static bool ModeSlctFatalChoiceUnlocked(void)
+{
+    return ModeSlctFatalUnlocked() || ModeSlctSavedFatalProfile()
+        || MikuPan_CheatXboxModesUnlocked();
+}
+
 static bool ModeSlctFatalOptionAvailable(void)
 {
-    return (ModeSlctFatalUnlocked() || ModeSlctSavedFatalProfile()
-            || MikuPan_CheatXboxModesUnlocked())
+    return ModeSlctFatalChoiceUnlocked()
         && MikuPan::Xbox::FatalStoryAssetsReady();
 }
 
@@ -631,7 +636,7 @@ void ModeSlctCtrl(u_char mode)
                             dsp_ms.sm_slct[0],
                             dsp_ms.sm_slct[1],
                             ModeSlctCostumeNumber(dsp_ms.sm_slct[2], story_xbox_appearance),
-                            ModeSlctFatalUnlocked() || ModeSlctSavedFatalProfile(),
+                            ModeSlctFatalChoiceUnlocked(),
                             opacity);
                     }
 
