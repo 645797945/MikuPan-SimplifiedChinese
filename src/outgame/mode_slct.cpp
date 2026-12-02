@@ -104,7 +104,8 @@ static bool ModeSlctSavedFatalProfile(void)
 
 static bool ModeSlctFatalOptionAvailable(void)
 {
-    return (ModeSlctFatalUnlocked() || ModeSlctSavedFatalProfile())
+    return (ModeSlctFatalUnlocked() || ModeSlctSavedFatalProfile()
+            || MikuPan_CheatXboxModesUnlocked())
         && MikuPan::Xbox::FatalStoryAssetsReady();
 }
 
@@ -138,13 +139,15 @@ static u_char ModeSlctStoryDifficultyFromIngame(void)
     return ingame_wrk.difficult != 0 ? 1 : 0;
 }
 
+static bool ModeSlctGalleryUnlocked(void)
+{
+    return MikuPanXbox::GalleryUnlocked()
+        || (MikuPan_CheatXboxModesUnlocked() && MikuPan::Xbox::GalleryAssetsReady());
+}
+
 static bool ModeSlctXboxCostumesAvailable(void)
 {
-    // The port keeps the directly requested entry rule: Xbox rows appear only
-    // after the first FATAL clear. Inside that entry, the JP row cap still
-    // distinguishes ordinary FATAL (0x08, rows 0..6) from the qualifying
-    // result (0x08|0x10, rows 0..8).
-    return MikuPanXbox::XboxCostumesUnlocked()
+    return (MikuPanXbox::XboxCostumesUnlocked() || MikuPan_CheatAllowsXboxCostumes())
         && MikuPan::Xbox::PreparedMikuModelsAvailable();
 }
 
@@ -153,12 +156,18 @@ constexpr int FirstXboxCostumeNumber = 4;
 // PS2 menu numbers. The five unique outfits keep their relative Xbox order.
 static constexpr u_char xbox_costume_numbers[] = {0, 4, 5, 1, 2, 3, 6, 7, 8, 0};
 static_assert(std::size(xbox_costume_numbers) == MikuPanXbox::SaveFields::MaximumXboxAppearance + 1);
+static_assert(*std::max_element(std::begin(xbox_costume_numbers), std::end(xbox_costume_numbers))
+              == ModeSlctLastCostumeNumber);
 
 static u_char ModeSlctInitialXboxAppearance(void)
 {
     // Keep an already persisted value even when it is above the current JP
     // stage cap; the commit path preserves it until the player changes it.
-    return ModeSlctXboxCostumesAvailable() ? MikuPanXbox::SavedXboxAppearance() : 0;
+    if (!ModeSlctXboxCostumesAvailable())
+        return 0;
+    const auto cheat_appearance = MikuPan_CheatXboxAppearance();
+    return cheat_appearance != 0
+        ? static_cast<u_char>(cheat_appearance) : MikuPanXbox::SavedXboxAppearance();
 }
 
 static int ModeSlctCostumeNumber(u_char classic, u_char xbox)
@@ -186,7 +195,15 @@ static bool ModeSlctCostumeNumberAvailable(int number, int classic_limit)
         return number <= classic_limit;
 
     const u_char value = ModeSlctXboxValueForCostumeNumber(number);
-    return value != 0 && MikuPan::Xbox::IsAppearanceUnlocked(value);
+    return value != 0
+        && (MikuPan_CheatAllowsXboxCostumes() || MikuPan::Xbox::IsAppearanceUnlocked(value));
+}
+
+bool ModeSlctIsCostumeSelectable(int number)
+{
+    return number >= 0 && number <= ModeSlctLastCostumeNumber
+        && (number < FirstXboxCostumeNumber || ModeSlctXboxCostumesAvailable())
+        && ModeSlctCostumeNumberAvailable(number, MikuPan_CheatCostumeLimit());
 }
 
 static void ModeSlctCycleCostume(u_char& classic, u_char& xbox, int direction)
@@ -200,8 +217,7 @@ static void ModeSlctCycleCostume(u_char& classic, u_char& xbox, int direction)
         return;
     }
 
-    constexpr int count = 1 + *std::max_element(std::begin(xbox_costume_numbers),
-                                                std::end(xbox_costume_numbers));
+    constexpr int count = ModeSlctLastCostumeNumber + 1;
     int next = ModeSlctCostumeNumber(classic, xbox);
     do
     {
@@ -216,16 +232,27 @@ static void ModeSlctCycleCostume(u_char& classic, u_char& xbox, int direction)
     }
 
     classic = 0;
-    xbox = static_cast<u_char>(std::find(std::begin(xbox_costume_numbers),
-                                         std::end(xbox_costume_numbers), next)
-                              - std::begin(xbox_costume_numbers));
+    xbox = ModeSlctXboxValueForCostumeNumber(next);
 }
 
 static void ModeSlctCommitCostume(u_char classic, u_char xbox, bool preserve_unavailable)
 {
     cribo.costume = classic;
-    if (ModeSlctXboxCostumesAvailable() || !preserve_unavailable)
+    MikuPan_CheatSetXboxAppearance(0);
+    if (xbox == 0)
+    {
+        if (ModeSlctXboxCostumesAvailable() || !preserve_unavailable)
+            MikuPanXbox::SetSavedXboxAppearance(0);
+        return;
+    }
+
+    if (!ModeSlctXboxCostumesAvailable() || xbox == MikuPanXbox::SavedXboxAppearance())
+        return;
+
+    if (MikuPanXbox::XboxCostumesUnlocked() && MikuPan::Xbox::IsAppearanceUnlocked(xbox))
         MikuPanXbox::SetSavedXboxAppearance(xbox);
+    else if (MikuPan_CheatAllowsXboxCostumes())
+        MikuPan_CheatSetXboxAppearance(xbox);
 }
 
 u_char ModeSlctGetCostume(void)
@@ -233,27 +260,33 @@ u_char ModeSlctGetCostume(void)
     if (sys_wrk.game_mode == GAME_MODE_OUTGAME && outgame_wrk.mode == OUTGAME_MODE_MODESEL)
     {
         if (dsp_ms.now_mode == MS_STORY_MODE)
-            return dsp_ms.sm_slct[2];
+            return static_cast<u_char>(ModeSlctCostumeNumber(dsp_ms.sm_slct[2], story_xbox_appearance));
         if (dsp_ms.now_mode == MS_BATTLE_MODE)
-            return dsp_ms.bm_slct[0];
+            return static_cast<u_char>(ModeSlctCostumeNumber(dsp_ms.bm_slct[0], battle_xbox_appearance));
     }
-    return cribo.costume;
+    return static_cast<u_char>(ModeSlctCostumeNumber(cribo.costume, ModeSlctInitialXboxAppearance()));
 }
 
-void ModeSlctSetCostume(u_char costume)
+void ModeSlctSetCostume(int number)
 {
-    cribo.costume = costume;
+    if (!ModeSlctIsCostumeSelectable(number))
+        return;
+
+    const bool is_xbox = number >= FirstXboxCostumeNumber;
+    const u_char costume = is_xbox ? 0 : static_cast<u_char>(number);
+    const u_char xbox = is_xbox ? ModeSlctXboxValueForCostumeNumber(number) : 0;
+    ModeSlctCommitCostume(costume, xbox, true);
     if (sys_wrk.game_mode == GAME_MODE_OUTGAME && outgame_wrk.mode == OUTGAME_MODE_MODESEL)
     {
         if (dsp_ms.now_mode == MS_STORY_MODE)
         {
             dsp_ms.sm_slct[2] = costume;
-            story_xbox_appearance = 0;
+            story_xbox_appearance = xbox;
         }
         if (dsp_ms.now_mode == MS_BATTLE_MODE)
         {
             dsp_ms.bm_slct[0] = costume;
-            battle_xbox_appearance = 0;
+            battle_xbox_appearance = xbox;
         }
     }
 }
@@ -584,7 +617,7 @@ void ModeSlctCtrl(u_char mode)
                         {
                             MikuPan_RmlModeSelectShowMain(
                                 dsp_ms.csr[0],
-                                MikuPanXbox::GalleryUnlocked(),
+                                ModeSlctGalleryUnlocked(),
                                 MikuPan::Xbox::GalleryAssetsReady(),
                                 opacity);
                         }
@@ -767,7 +800,7 @@ char ModeSlctPad(u_char mode)
 
     const BattleMouseAction battle_mouse = (mode == MS_BATTLE_MODE || mode == MS_MISSION_SELECT)
         ? BattleMenuMouseInput(mode) : BattleMouseAction::None;
-    const bool gallery_unlocked = MikuPanXbox::GalleryUnlocked();
+    const bool gallery_unlocked = ModeSlctGalleryUnlocked();
     const bool gallery_assets_ready = MikuPan::Xbox::GalleryAssetsReady();
     const int main_last_row = gallery_unlocked ? 5 : 4;
     constexpr int story_last_row = 4;

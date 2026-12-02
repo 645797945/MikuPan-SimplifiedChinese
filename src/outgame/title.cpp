@@ -819,17 +819,12 @@ void TitleCtrl()
             InitialDmaBuffer();
 
             const bool native_clear = ingame_wrk.clear_count != 0;
-            const bool cheat_plus = MikuPan_IsJapaneseGameData()
-                && MikuPan_CheatHasPendingNewGamePlus();
             if (!native_clear)
                 LoadGameInit();
             MikuPan_CheatApplyPendingRunEdits();
-            if (native_clear || cheat_plus)
+            if (native_clear)
             {
-                if (cheat_plus)
-                    ModeSlctInitNewGamePlus(true);
-                else
-                    ModeSlctInit(0, 0);
+                ModeSlctInit(0, 0);
                 OutGameModeChange(OUTGAME_MODE_MODESEL);
             }
             else
@@ -1532,12 +1527,6 @@ void TitleStartSlct()
         }
         else
         {
-            if (MikuPan_IsJapaneseGameData() && MikuPan_CheatHasPendingNewGamePlus())
-            {
-                TitleResetNewGameProgress();
-                TitleBeginNewGamePlus();
-                return;
-            }
             NewGameInit();
 
             title_wrk.mode = TITLE_MODE_SEL;
@@ -2207,11 +2196,6 @@ void TitleStartSlctYW(u_char pad_off, u_char alp_max)
         switch (rml_title != 0 ? TitleRmlVisualSelectionToTitleSelection(title_wrk.csr) : title_wrk.csr)
         {
         case TITLE_INIT:
-            if (MikuPan_IsJapaneseGameData() && MikuPan_CheatHasPendingNewGamePlus())
-            {
-                TitleBeginNewGamePlus();
-                break;
-            }
             NewGameInit();
             EAdpcmFadeOut(60);
             ingame_wrk.game = 0;

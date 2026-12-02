@@ -101,7 +101,7 @@ body {
 #mode-select-main-panel > .mode-select-film-title {
     position: absolute;
     left: 50%;
-    top: 40dp;
+    top: 24dp;
     margin-left: -252.5dp;
 }
 

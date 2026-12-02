@@ -14,6 +14,7 @@
 #include "mikupan/rendering/mikupan_font_identity.h"
 #include "mikupan/rendering/mikupan_meshcache.h"
 #include "mikupan/rendering/mikupan_renderer.h"
+#include "mikupan/ui/mikupan_ui_cheats.h"
 #include <array>
 #include <cstring>
 #include <limits>
@@ -242,7 +243,9 @@ void ReleasePreparedMiku()
 PreparedMikuLoadResult TryLoadPreparedMiku(uint8_t chapter, std::string& error)
 {
     error.clear();
-    const uint8_t appearance = MikuPanXbox::SavedXboxAppearance();
+    const auto cheat_appearance = MikuPan_CheatXboxAppearance();
+    const uint8_t appearance = cheat_appearance != 0
+        ? static_cast<uint8_t>(cheat_appearance) : MikuPanXbox::SavedXboxAppearance();
     const bool requested = chapter != 0 && appearance != 0;
     const bool selected = requested && PreparedMikuModelsAvailable();
     if (!selected)

@@ -21,6 +21,8 @@ static bool cheat_tofu_mode = false;
 static float cheat_tofu_color[3] = {0.86f, 0.81f, 0.63f};
 static int pending_clear_count = -1;
 static int pending_costume = -1;
+static unsigned cheat_xbox_appearance;
+static bool cheat_xbox_modes_unlocked;
 static bool costume_unlock_save_failed = false;
 
 void MikuPan_CheatSetInventoryItem(int item_no, int value)
@@ -174,6 +176,8 @@ void MikuPan_CheatMaxCoreInventory(void)
 static void MikuPan_CheatSetCostumeUnlock(bool enabled)
 {
     mikupan_configuration.cheat_unlock_all_costumes = enabled;
+    if (!enabled)
+        MikuPan_CheatSetXboxAppearance(0);
     costume_unlock_save_failed = MikuPan_SaveConfiguration(nullptr) == 0;
 }
 
@@ -208,22 +212,39 @@ void MikuPan_CheatSetClearCount(int clear_count)
         pending_clear_count = clear_count;
 }
 
-bool MikuPan_CheatHasPendingNewGamePlus(void)
+bool MikuPan_CheatAllowsXboxCostumes(void)
 {
-    return pending_clear_count > 0;
+    return mikupan_configuration.cheat_unlock_all_costumes != 0;
+}
+
+bool MikuPan_CheatXboxModesUnlocked(void)
+{
+    return cheat_xbox_modes_unlocked;
+}
+
+unsigned MikuPan_CheatXboxAppearance(void)
+{
+    return MikuPan_CheatAllowsXboxCostumes() ? cheat_xbox_appearance : 0;
+}
+
+void MikuPan_CheatSetXboxAppearance(unsigned appearance)
+{
+    cheat_xbox_appearance = appearance;
 }
 
 void MikuPan_CheatSetCostume(int costume)
 {
-    costume = MikuPan_ClampInt(costume, 0, MikuPan_CheatCostumeLimit());
+    if (!ModeSlctIsCostumeSelectable(costume))
+        return;
     if (MikuPan_CheatHasActiveRun())
-        ModeSlctSetCostume(static_cast<u_char>(costume));
+        ModeSlctSetCostume(costume);
     else
         pending_costume = costume;
 }
 
 void MikuPan_CheatApplyPendingRunEdits(void)
 {
+    MikuPan_CheatSetXboxAppearance(0);
     if (pending_clear_count >= 0)
     {
         ingame_wrk.clear_count = static_cast<u_char>(pending_clear_count);
@@ -231,8 +252,7 @@ void MikuPan_CheatApplyPendingRunEdits(void)
     }
     if (pending_costume >= 0)
     {
-        if (pending_costume <= MikuPan_CheatCostumeLimit())
-            cribo.costume = static_cast<u_char>(pending_costume);
+        ModeSlctSetCostume(pending_costume);
         pending_costume = -1;
     }
 }
@@ -280,6 +300,7 @@ void MikuPan_CheatMaxCameraUpgrades(void)
 
 void MikuPan_CheatUnlockAll(void)
 {
+    cheat_xbox_modes_unlocked = true;
     MikuPan_CheatUnlockAllCostumes();
     MikuPan_CheatUnlockCameraMenu();
     MikuPan_CheatUnlockCameraAbilities();
@@ -335,6 +356,14 @@ void MikuPan_UiInventoryCheatsMenu(void)
     }
 }
 
+static const char* CheatCostumeLabel(int number, char (&label)[64])
+{
+    if (number == 0)
+        return MikuPan_Translate("Normal");
+    snprintf(label, sizeof(label), MikuPan_Translate("Special Costume %d"), number);
+    return label;
+}
+
 void MikuPan_UiUnlockCheatsMenu(void)
 {
     bool camera_menu_flag = (cribo.clear_info & 0x4) != 0;
@@ -374,11 +403,20 @@ void MikuPan_UiUnlockCheatsMenu(void)
     if (pending_clear_count >= 0)
         igTextDisabled("%s", MikuPan_Translate("Clear count applies on the next new game or load."));
 
-    int costume = pending_costume >= 0 ? pending_costume : ModeSlctGetCostume();
-    if (igSliderInt(MikuPan_Translate("Selected Costume"), &costume, 0,
-                    MikuPan_CheatCostumeLimit(), "%d", ImGuiSliderFlags_AlwaysClamp))
+    const int costume = pending_costume >= 0 ? pending_costume : ModeSlctGetCostume();
+    char label[64];
+    if (igBeginCombo(MikuPan_Translate("Selected Costume"), CheatCostumeLabel(costume, label), 0))
     {
-        MikuPan_CheatSetCostume(costume);
+        for (int number = 0; number <= ModeSlctLastCostumeNumber; ++number)
+        {
+            if (ModeSlctIsCostumeSelectable(number)
+                && igSelectable_Bool(CheatCostumeLabel(number, label), number == costume, 0,
+                                     ImVec2{0, 0}))
+            {
+                MikuPan_CheatSetCostume(number);
+            }
+        }
+        igEndCombo();
     }
     igTextDisabled("%s", MikuPan_Translate("Costume applies when Miku's model next loads."));
 

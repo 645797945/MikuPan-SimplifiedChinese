@@ -44,8 +44,10 @@ extern CLEAR_BONUS cribo;
 
 void ModeSlctInit(u_char top, u_char end);
 void ModeSlctInitNewGamePlus(bool has_continue);
+inline constexpr int ModeSlctLastCostumeNumber = 8;
 u_char ModeSlctGetCostume(void);
-void ModeSlctSetCostume(u_char costume);
+bool ModeSlctIsCostumeSelectable(int number);
+void ModeSlctSetCostume(int number);
 void ModeSlctLoop();
 void ModeSlctCtrl(u_char mode);
 char ModeSlctPad(u_char mode);
