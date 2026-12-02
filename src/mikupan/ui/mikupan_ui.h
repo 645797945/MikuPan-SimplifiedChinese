@@ -19,6 +19,12 @@ void MikuPan_DrawMissingDataUi(const char *missing_file);
 /// Shown while the textures are baked on first launch (or when the bake
 /// failed).
 void MikuPan_DrawTextureBakeUi(void);
+/// Shown while the Japanese Xbox game data is prepared for first launch.
+/// `stage` is an untranslated stage name and `progress` is in [0, 1].
+void MikuPan_DrawXboxPreparationUi(const char *stage, float progress);
+void MikuPan_DrawGameDataProgressUi(const char *title, const char *message);
+int MikuPan_DrawGameDataStatusUi(const char *title, const char *message,
+                                 const char *detail, int retry);
 void MikuPan_ShutDownUi(void);
 void MikuPan_ProcessEventUi(SDL_Event *event);
 void MikuPan_RequestQuit(void);

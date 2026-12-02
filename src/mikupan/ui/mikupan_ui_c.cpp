@@ -143,24 +143,33 @@ void MikuPan_DrawMissingDataUi(const char *missing_file)
     igEnd();
 }
 
-void MikuPan_DrawTextureBakeUi(void)
+static int MikuPan_BeginCenteredUiWindow(const char *title, float scale)
 {
     ImGuiIO* io = igGetIO_Nil();
+    const float available_width = io->DisplaySize.x - 16.0f * scale;
+    const float width = available_width > 0.0f && available_width < 520.0f * scale
+        ? available_width : 520.0f * scale;
+    igSetNextWindowPos(
+        ImVec2{io->DisplaySize.x * 0.5f, io->DisplaySize.y * 0.5f},
+        ImGuiCond_Always,
+        ImVec2{0.5f, 0.5f});
+    igSetNextWindowSize(ImVec2{width, 0.0f}, ImGuiCond_Always);
+    return igBegin(title, NULL,
+                   ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize
+                   | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+}
+
+void MikuPan_DrawTextureBakeUi(void)
+{
     const float ui_scale = MikuPan_UiThemeGetDisplayScale();
     const float scale = ui_scale > 0.0f ? ui_scale : 1.0f;
     const int failed = MikuPan_BakedTexture_GetState() == MIKUPAN_BAKE_FAILED;
     const char *stage = "";
     const float progress = MikuPan_BakedTexture_GetProgress(&stage);
 
-    igSetNextWindowPos(
-        ImVec2{io->DisplaySize.x * 0.5f, io->DisplaySize.y * 0.5f},
-        ImGuiCond_Always,
-        ImVec2{0.5f, 0.5f});
-    igSetNextWindowSize(ImVec2{520.0f * scale, 0.0f}, ImGuiCond_Always);
-    if (!igBegin(MikuPan_Translate(failed ? "Texture Preparation Failed" : "Preparing Textures"),
-                 NULL,
-                 ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize
-                 | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings))
+    if (!MikuPan_BeginCenteredUiWindow(
+            MikuPan_Translate(failed ? "Texture Preparation Failed" : "Preparing Textures"),
+            scale))
     {
         igEnd();
         return;
@@ -187,6 +196,63 @@ void MikuPan_DrawTextureBakeUi(void)
     }
 
     igEnd();
+}
+
+void MikuPan_DrawXboxPreparationUi(const char *stage, float progress)
+{
+    const float ui_scale = MikuPan_UiThemeGetDisplayScale();
+    const float scale = ui_scale > 0.0f ? ui_scale : 1.0f;
+
+    if (!MikuPan_BeginCenteredUiWindow(
+            MikuPan_Translate("Preparing Xbox Game Data"), scale))
+    {
+        igEnd();
+        return;
+    }
+
+    igTextWrapped("%s", MikuPan_Translate("MikuPan is preparing the Japanese Xbox game files."));
+    igSpacing();
+    igText("%s", MikuPan_Translate(stage));
+    igProgressBar(progress, ImVec2{-1.0f, 0.0f}, NULL);
+
+    igEnd();
+}
+
+void MikuPan_DrawGameDataProgressUi(const char *title, const char *message)
+{
+    const float ui_scale = MikuPan_UiThemeGetDisplayScale();
+    const float scale = ui_scale > 0.0f ? ui_scale : 1.0f;
+    if (MikuPan_BeginCenteredUiWindow(MikuPan_Translate(title), scale))
+    {
+        igTextWrapped("%s", MikuPan_Translate(message));
+        igSpacing();
+        igProgressBar(-static_cast<float>(igGetTime()), ImVec2{-1.0f, 0.0f}, " ");
+    }
+    igEnd();
+}
+
+int MikuPan_DrawGameDataStatusUi(const char *title, const char *message,
+                                 const char *detail, int retry)
+{
+    const float ui_scale = MikuPan_UiThemeGetDisplayScale();
+    const float scale = ui_scale > 0.0f ? ui_scale : 1.0f;
+    int retry_requested = 0;
+    if (MikuPan_BeginCenteredUiWindow(MikuPan_Translate(title), scale))
+    {
+        igTextWrapped("%s", MikuPan_Translate(message));
+        if (detail != nullptr && detail[0] != '\0')
+        {
+            igSpacing();
+            igTextWrapped("%s", detail);
+        }
+        if (retry)
+        {
+            igSpacing();
+            retry_requested = igButton(MikuPan_Translate("Retry"), ImVec2{160.0f * scale, 0.0f});
+        }
+    }
+    igEnd();
+    return retry_requested;
 }
 
 void MikuPan_ShutDownUi(void)

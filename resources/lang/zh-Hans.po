@@ -49,6 +49,75 @@ msgstr "日版 Xbox 角色模型文件不完整或无效，仍可启动 PlayStat
 msgid "Could not prepare Japanese Xbox character model files. The PlayStation 2 game can still run."
 msgstr "无法准备日版 Xbox 角色模型文件，仍可启动 PlayStation®2 版游戏。"
 
+msgid "Preparing Xbox Game Data"
+msgstr "正在准备 Xbox 游戏数据"
+
+msgid "MikuPan is preparing the Japanese Xbox game files."
+msgstr "MikuPan 正在准备日版 Xbox 游戏文件。"
+
+msgid "Checking Xbox game files"
+msgstr "检查 Xbox 游戏文件"
+
+msgid "Preparing Xbox textures"
+msgstr "准备 Xbox 纹理"
+
+msgid "Converting Xbox models"
+msgstr "转换 Xbox 模型"
+
+msgid "Preparing Xbox cutscenes"
+msgstr "准备 Xbox 过场资源"
+
+msgid "Preparing the Xbox gallery"
+msgstr "准备 Xbox 画册"
+
+msgid "Finishing Xbox preparation"
+msgstr "完成 Xbox 资源准备"
+
+msgid "Checking Game Data"
+msgstr "正在检查游戏数据"
+
+msgid "Looking for Japanese PS2 and Xbox game files."
+msgstr "正在查找日版 PS2 和 Xbox 游戏文件。"
+
+msgid "Importing PS2 Game Data"
+msgstr "正在导入 PS2 游戏数据"
+
+msgid "Extracting the Japanese PS2 disc to the binary folder."
+msgstr "正在将日版 PS2 光盘提取到 binary 文件夹。"
+
+msgid "PlayStation 2 Ready"
+msgstr "PlayStation 2 已就绪"
+
+msgid "Xbox Game Data Ready"
+msgstr "Xbox 游戏数据已就绪"
+
+msgid "Game Data Ready"
+msgstr "游戏数据已就绪"
+
+msgid "Japanese PS2 data is ready. You can add the Xbox disc or game files later."
+msgstr "日版 PS2 数据已就绪。你可以稍后添加 Xbox 光盘或游戏文件。"
+
+msgid "Japanese PS2 and Xbox game data are ready."
+msgstr "日版 PS2 和 Xbox 游戏数据已就绪。"
+
+msgid "Xbox data is ready. Add the Japanese PS2 disc or extracted game files to binary, then retry."
+msgstr "Xbox 数据已就绪。请将日版 PS2 光盘或提取出的游戏文件放入 binary 文件夹，然后重试。"
+
+msgid "Add the Japanese PS2 disc or extracted game files to binary, then retry."
+msgstr "请将日版 PS2 光盘或提取出的游戏文件放入 binary 文件夹，然后重试。"
+
+msgid "Xbox files were detected. Add the Japanese PS2 disc or extracted game files to the binary folder, then retry."
+msgstr "已检测到 Xbox 文件。请将日版 PS2 镜像或已解包的游戏文件放入 binary 文件夹，然后重试。"
+
+msgid "The PS2 game is ready. Available Xbox features can be used."
+msgstr "PS2 游戏已就绪，已准备好的 Xbox 内容也可使用。"
+
+msgid "Could not prepare the Japanese Xbox data. The PS2 game can still start."
+msgstr "无法准备日版 Xbox 数据，仍可启动 PlayStation®2 版游戏。"
+
+msgid "PS2 Disc Import Failed"
+msgstr "PS2 光盘导入失败"
+
 msgid "Checking"
 msgstr "正在检查"
 

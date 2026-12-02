@@ -249,6 +249,19 @@ void Publish(const fs::path& stage, const fs::path& binary, const std::set<fs::p
 }
 }
 
+bool MikuPan_IsSupportedPs2Iso(const fs::path& iso)
+{
+    try
+    {
+        CheckIsoRegion(iso);
+        return true;
+    }
+    catch (const std::exception&)
+    {
+        return false;
+    }
+}
+
 bool MikuPan_ImportDiscIso(const fs::path& iso, const fs::path& binary, std::string& error)
 {
     try
