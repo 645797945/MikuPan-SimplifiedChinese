@@ -314,9 +314,7 @@ bool InspectFiles(const SaveFiles& files, bool native_allowed, Folder& folder,
             const auto& data = files.at(slot.filename);
             slot.occupied = !Empty(data);
             if (data.size() != Ps2Size
-                && (!native_allowed
-                    || (data.size() != NativeSize()
-                        && data.size() != NativeSize() - 160)))
+                && (!native_allowed || !IsSupportedNativeSize(data.size())))
             {
                 slot.issue = "Unsupported save size/version for this build.";
                 slot.description = "Unavailable save";

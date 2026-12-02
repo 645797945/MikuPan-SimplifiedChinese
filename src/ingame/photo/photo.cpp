@@ -10,6 +10,8 @@
 #include "ingame/plyr/time_ctl.h"
 #include "main/glob.h"
 #include "mikupan/mikupan_memory.h"
+#include "mikupan/xbox/mikupan_xbox_ghost.h"
+#include "mikupan/xbox/mikupan_xbox_save.h"
 #include "os/eeiop/cdvd/eecdvd.h"
 #include "outgame/btl_mode/btl_mode.h"
 
@@ -81,7 +83,21 @@ long long PhotoScoreCount()
 
     score = point + point_2d;
 
-    if (score >= 10000)
+    if (ingame_wrk.game == 0 && ingame_wrk.difficult == 2
+        && MikuPanXbox::SavedFatalProfile())
+    {
+        // The XBE multiplies the int aggregate by float32 1.2f in x87
+        // extended precision. 1.2f is 1.2000000476837158, not decimal 1.2.
+        // double holds every product that can remain below 99999 exactly;
+        // truncation matches the XBE conversion for non-negative scores.
+        score = (long long)((double)score * (double)1.2f);
+
+        if (score > 99999)
+        {
+            score = 99999;
+        }
+    }
+    else if (score >= 10000)
     {
         score = 9999;
     }
@@ -136,7 +152,6 @@ int SpecialPhotoMakeJudge()
 {
     int count;
     int ret;
-    u_char no;
     static int hint_tbl[48] = {
         HINT_00_PK2, HINT_01_PK2, HINT_02_PK2, HINT_03_PK2, HINT_04_PK2,
         HINT_05_PK2, HINT_06_PK2, HINT_07_PK2, HINT_08_PK2, HINT_09_PK2,
@@ -156,8 +171,6 @@ int SpecialPhotoMakeJudge()
         REA_15_PK2, REA_16_PK2, REA_17_PK2, REA_18_PK2, REA_19_PK2,
         REA_20_PK2, REA_21_PK2, REA_22_PK2, REA_23_PK2, REA_24_PK2,
     };
-    int i;
-
     ret = -1;
 
     count = 0;
@@ -170,61 +183,40 @@ int SpecialPhotoMakeJudge()
         count = 1;
     }
 
-    no = 0xff;
-
-    if (photo_wrk.ene_dead != no)
+    const auto queue_hint = [&](u_char marker)
     {
-        no = photo_wrk.ene_dead;
-
-        if (no >= 150 && no < 200)
-        {
-            ret = LoadReq(hint_rea_tbl[no - 150], EVENT_ADDRESS);
-        }
-        else
-        {
-            ret = LoadReq(hint_tbl[no], EVENT_ADDRESS);
-        }
+        if (marker < sizeof(hint_tbl) / sizeof(hint_tbl[0]))
+            ret = LoadReq(hint_tbl[marker], EVENT_ADDRESS);
+        else if (marker >= 150 && marker < 150 + sizeof(hint_rea_tbl) / sizeof(hint_rea_tbl[0]))
+            ret = LoadReq(hint_rea_tbl[marker - 150], EVENT_ADDRESS);
+        else if (!MikuPanXbox::UsesXboxGhostList() ||
+                 MikuPanXbox::HiddenGhostCaptureRgba(marker).empty())
+            return false;
 
         photo_wrk.spcl_pht_no[count][0] = 6;
-        photo_wrk.spcl_pht_no[count][1] = no;
-
+        photo_wrk.spcl_pht_no[count][1] = marker;
         count++;
-    }
+        return true;
+    };
 
-    if (no == 0xff)
+    if (!queue_hint(photo_wrk.ene_dead))
     {
-        for (i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
-            if (photo_wrk.furn[i].type == 32)
-            {
-                no = furn_dat[photo_wrk.furn[i].no].fp_mak;
-
-                if (no >= 150 && no < 200)
-                {
-                    ret = LoadReq(hint_rea_tbl[no - 150], EVENT_ADDRESS);
-                }
-                else
-                {
-                    ret = LoadReq(hint_tbl[no], EVENT_ADDRESS);
-                }
-
-                photo_wrk.spcl_pht_no[count][0] = 6;
-                photo_wrk.spcl_pht_no[count][1] = no;
-
-                count++;
-
+            const auto& subject = photo_wrk.furn[i];
+            if (subject.no != 0xffff && subject.type == 32 &&
+                queue_hint(GetFurnDatP(subject.no)->fp_mak))
                 break;
-            }
         }
     }
 
-    for (i = 0; i < 5; i++)
+    for (int i = 0; i < 5; i++)
     {
-        if (photo_wrk.furn[i].type == 64)
+        const auto& subject = photo_wrk.furn[i];
+        if (subject.no != 0xffff && subject.type == 64)
         {
             photo_wrk.spcl_pht_no[count][0] = 7;
-            photo_wrk.spcl_pht_no[count][1] =
-                furn_dat[photo_wrk.furn[i].no].fp_mak;
+            photo_wrk.spcl_pht_no[count][1] = GetFurnDatP(subject.no)->fp_mak;
 
             break;
         }

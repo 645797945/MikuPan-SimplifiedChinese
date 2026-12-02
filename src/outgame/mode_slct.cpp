@@ -10,7 +10,13 @@
 #include "mikupan/ui/mikupan_rml_mode_select.h"
 #include "mikupan/ui/mikupan_rml_options.h"
 #include "mikupan/ui/mikupan_ui_cheats.h"
+#include "mikupan/xbox/mikupan_xbox_import.h"
+#include "mikupan/xbox/mikupan_xbox_appearance.h"
+#include "mikupan/xbox/mikupan_xbox_player.h"
+#include "mikupan/xbox/mikupan_xbox_save.h"
 
+#include <algorithm>
+#include <iterator>
 #include <string.h>
 
 #include "main/glob.h"
@@ -59,6 +65,168 @@ static DSP_M_SLCT_WRK dsp_ms;
 static int ms_load_id;
 static bool mode_slct_cheat_new_game_plus;
 static bool mode_slct_has_continue = true;
+static u_char story_xbox_appearance = 0;
+static u_char battle_xbox_appearance = 0;
+static bool battle_costume_initialized;
+
+static bool ModeSlctFatalUnlocked(void)
+{
+    if (MikuPanXbox::SavedNightmareClear() || MikuPanXbox::GalleryUnlocked())
+        return true;
+
+    if (!mode_slct_has_continue || ingame_wrk.game != 0
+        || ingame_wrk.clear_count == 0 || mc_header.game.map_flg != 1)
+        return false;
+
+    // Chapter 5 is reserved for ending saves. The header's clear flag
+    // alone also appears on in-progress saves after a previous clear.
+    const bool nightmare_ending = mc_header.game.msn_no == 5
+        && mc_header.game.clear_flg == 1
+        && mc_header.game.difficult == 1 && ingame_wrk.difficult == 1;
+    if ((cribo.clear_info & 0x01) == 0 && !nightmare_ending)
+        return false;
+
+    MikuPanXbox::RecordNightmareClear();
+    return true;
+}
+
+static bool ModeSlctSavedFatalProfile(void)
+{
+    // A genuine FATAL save carries difficulty ID 2 in both the archive
+    // header and the loaded runtime work, plus the Xbox profile bit. The
+    // PS2 clear bit is masked by LoadGameInit() for in-progress saves, so
+    // it must not be used to validate an already saved FATAL run.
+    return mode_slct_has_continue
+        && MikuPanXbox::SavedFatalProfile()
+        && mc_header.game.difficult == 2
+        && ingame_wrk.difficult == 2;
+}
+
+static bool ModeSlctFatalOptionAvailable(void)
+{
+    return (ModeSlctFatalUnlocked() || ModeSlctSavedFatalProfile())
+        && MikuPan::Xbox::FatalStoryAssetsReady();
+}
+
+static bool ModeSlctFatalRmlSelectable(void)
+{
+    // The legacy fallback has no FATAL glyph. Only RmlUi may offer a new
+    // FATAL selection; an already saved FATAL run may keep its value in
+    // either renderer.
+    return ModeSlctFatalOptionAvailable()
+        && MikuPan_RmlModeSelectIsAvailable() != 0;
+}
+
+static bool ModeSlctFatalSelectionReachable(void)
+{
+    // In the legacy fallback a saved FATAL value may be retained, but once
+    // the player navigates away it must not be selectable again.
+    return ModeSlctFatalRmlSelectable()
+        || (dsp_ms.sm_slct[1] == 2 && ModeSlctSavedFatalProfile()
+            && MikuPan::Xbox::FatalStoryAssetsReady());
+}
+
+static u_char ModeSlctStoryDifficultyFromIngame(void)
+{
+    if (ModeSlctSavedFatalProfile() && MikuPan::Xbox::FatalStoryAssetsReady())
+    {
+        return 2;
+    }
+
+    // Raw ID 2 is FATAL only when the saved profile above validates it.
+    // Any other non-zero legacy value remains the PS2 Nightmare choice.
+    return ingame_wrk.difficult != 0 ? 1 : 0;
+}
+
+static bool ModeSlctXboxCostumesAvailable(void)
+{
+    // The port keeps the directly requested entry rule: Xbox rows appear only
+    // after the first FATAL clear. Inside that entry, the JP row cap still
+    // distinguishes ordinary FATAL (0x08, rows 0..6) from the qualifying
+    // result (0x08|0x10, rows 0..8).
+    return MikuPanXbox::XboxCostumesUnlocked()
+        && MikuPan::Xbox::PreparedMikuModelsAvailable();
+}
+
+constexpr int FirstXboxCostumeNumber = 4;
+// Indexed by the existing Xbox save value. Shared outfits use their original
+// PS2 menu numbers. The five unique outfits keep their relative Xbox order.
+static constexpr u_char xbox_costume_numbers[] = {0, 4, 5, 1, 2, 3, 6, 7, 8, 0};
+static_assert(std::size(xbox_costume_numbers) == MikuPanXbox::SaveFields::MaximumXboxAppearance + 1);
+
+static u_char ModeSlctInitialXboxAppearance(void)
+{
+    // Keep an already persisted value even when it is above the current JP
+    // stage cap; the commit path preserves it until the player changes it.
+    return ModeSlctXboxCostumesAvailable() ? MikuPanXbox::SavedXboxAppearance() : 0;
+}
+
+static int ModeSlctCostumeNumber(u_char classic, u_char xbox)
+{
+    return xbox == 0 ? classic : xbox_costume_numbers[xbox];
+}
+
+// The menu numbers above FirstXboxCostumeNumber are unique Xbox rows. Values
+// 3/4/5/9 deliberately alias the PS2 menu numbers and keep their original
+// resource numbers, so only the mapped save value is checked here.
+static u_char ModeSlctXboxValueForCostumeNumber(int number)
+{
+    for (u_char value = 1;
+         value <= MikuPanXbox::SaveFields::MaximumXboxAppearance; ++value)
+    {
+        if (xbox_costume_numbers[value] == number)
+            return value;
+    }
+    return 0;
+}
+
+static bool ModeSlctCostumeNumberAvailable(int number, int classic_limit)
+{
+    if (number < FirstXboxCostumeNumber)
+        return number <= classic_limit;
+
+    const u_char value = ModeSlctXboxValueForCostumeNumber(number);
+    return value != 0 && MikuPan::Xbox::IsAppearanceUnlocked(value);
+}
+
+static void ModeSlctCycleCostume(u_char& classic, u_char& xbox, int direction)
+{
+    const int classic_limit = sm_csr_info[1];
+    if (!ModeSlctXboxCostumesAvailable())
+    {
+        const int classic_count = classic_limit + 1;
+        classic = static_cast<u_char>((classic + direction + classic_count) % classic_count);
+        xbox = 0;
+        return;
+    }
+
+    constexpr int count = 1 + *std::max_element(std::begin(xbox_costume_numbers),
+                                                std::end(xbox_costume_numbers));
+    int next = ModeSlctCostumeNumber(classic, xbox);
+    do
+    {
+        next = (next + direction + count) % count;
+    } while (!ModeSlctCostumeNumberAvailable(next, classic_limit));
+
+    if (next < FirstXboxCostumeNumber)
+    {
+        classic = static_cast<u_char>(next);
+        xbox = 0;
+        return;
+    }
+
+    classic = 0;
+    xbox = static_cast<u_char>(std::find(std::begin(xbox_costume_numbers),
+                                         std::end(xbox_costume_numbers), next)
+                              - std::begin(xbox_costume_numbers));
+}
+
+static void ModeSlctCommitCostume(u_char classic, u_char xbox, bool preserve_unavailable)
+{
+    cribo.costume = classic;
+    if (ModeSlctXboxCostumesAvailable() || !preserve_unavailable)
+        MikuPanXbox::SetSavedXboxAppearance(xbox);
+}
 
 u_char ModeSlctGetCostume(void)
 {
@@ -78,9 +246,15 @@ void ModeSlctSetCostume(u_char costume)
     if (sys_wrk.game_mode == GAME_MODE_OUTGAME && outgame_wrk.mode == OUTGAME_MODE_MODESEL)
     {
         if (dsp_ms.now_mode == MS_STORY_MODE)
+        {
             dsp_ms.sm_slct[2] = costume;
+            story_xbox_appearance = 0;
+        }
         if (dsp_ms.now_mode == MS_BATTLE_MODE)
+        {
             dsp_ms.bm_slct[0] = costume;
+            battle_xbox_appearance = 0;
+        }
     }
 }
 
@@ -88,6 +262,7 @@ void ModeSlctInit(u_char top, u_char end)
 {
     mode_slct_cheat_new_game_plus = false;
     mode_slct_has_continue = true;
+    battle_costume_initialized = false;
 #ifdef BUILD_EU_VERSION
     ms_load_id = LoadReqLanguage(M_SLCT_CMN_E_PK2, 0xc80000);
 #else
@@ -191,13 +366,19 @@ void ModeSlctCtrl(u_char mode)
             else if (mode == MS_STORY_MODE)
             {
                 dsp_ms.sm_slct[2] = cribo.costume;
-                dsp_ms.sm_slct[1] = ingame_wrk.difficult;
+                story_xbox_appearance = ModeSlctInitialXboxAppearance();
+                dsp_ms.sm_slct[1] = ModeSlctStoryDifficultyFromIngame();
                 dsp_ms.sm_slct[0] = mode_slct_has_continue ? 0 : 1;
                 SetCsrInfoStoryMode();
             }
             else if (mode == MS_BATTLE_MODE)
             {
-                dsp_ms.bm_slct[0] = cribo.costume;
+                if (!battle_costume_initialized)
+                {
+                    dsp_ms.bm_slct[0] = cribo.costume;
+                    battle_xbox_appearance = ModeSlctInitialXboxAppearance();
+                    battle_costume_initialized = true;
+                }
 #ifdef BUILD_EU_VERSION
                 SetCsrInfoBattleMode();
 #endif
@@ -363,6 +544,7 @@ void ModeSlctCtrl(u_char mode)
                 const bool rml_mode_select =
                     (mode == 0 || mode == 1)
                     && MikuPan_RmlModeSelectIsAvailable() != 0;
+                const bool rml_gallery = rml_mode_select && mode == 0 && dsp_ms.side == 2;
                 const bool rml_options =
                     mode == 3 && MikuPan_RmlOptionsIsOpen() != 0;
 
@@ -370,7 +552,7 @@ void ModeSlctCtrl(u_char mode)
                 /* The RmlUi options screen draws this film itself, so it is
                  * the same from the title and in game and stays under its
                  * own windows. */
-                if (!rml_options)
+                if (!rml_options && !rml_gallery)
                 {
                     ModeSlctDspFlm(
                         dsp_ms.flm_lng,
@@ -394,7 +576,18 @@ void ModeSlctCtrl(u_char mode)
                     }
                     if (mode == 0)
                     {
-                        MikuPan_RmlModeSelectShowMain(dsp_ms.csr[0], opacity);
+                        if (rml_gallery)
+                        {
+                            MikuPan_RmlModeSelectShowGallery(opacity);
+                        }
+                        else
+                        {
+                            MikuPan_RmlModeSelectShowMain(
+                                dsp_ms.csr[0],
+                                MikuPanXbox::GalleryUnlocked(),
+                                MikuPan::Xbox::GalleryAssetsReady(),
+                                opacity);
+                        }
                     }
                     else
                     {
@@ -404,12 +597,16 @@ void ModeSlctCtrl(u_char mode)
                             sm_csr_info[0],
                             dsp_ms.sm_slct[0],
                             dsp_ms.sm_slct[1],
-                            dsp_ms.sm_slct[2],
+                            ModeSlctCostumeNumber(dsp_ms.sm_slct[2], story_xbox_appearance),
+                            ModeSlctFatalUnlocked() || ModeSlctSavedFatalProfile(),
                             opacity);
                     }
 
-                    SetSprFile(MikuPan_GetHostAddress(PL_STTS_PK2_ADDRESS));
-                    DispCaption(3, dsp_ms.chr_alp);
+                    if (!rml_gallery)
+                    {
+                        SetSprFile(MikuPan_GetHostAddress(PL_STTS_PK2_ADDRESS));
+                        DispCaption(3, dsp_ms.chr_alp);
+                    }
                 }
                 else
                 {
@@ -543,11 +740,21 @@ static BattleMouseAction BattleMenuMouseInput(u_char mode)
 char ModeSlctPad(u_char mode)
 {
     u_char rtrn;
-    u_char sm_slct_num[3] = {6, 2, 4};
+    const bool fatal_saved = ModeSlctSavedFatalProfile();
+    const bool fatal_rml_selectable = ModeSlctFatalRmlSelectable();
+    const bool fatal_keep = fatal_saved && dsp_ms.sm_slct[1] == 2
+        && MikuPan::Xbox::FatalStoryAssetsReady();
+    u_char sm_slct_num[3] = {6,
+        static_cast<u_char>((fatal_rml_selectable || fatal_keep) ? 3 : 2), 4};
     u_char bm_slct_num[1] = {4};
     int level;
     int rml_command = MIKUPAN_RML_MODE_SELECT_COMMAND_NONE;
     int rml_selection = -1;
+
+    if (mode == MS_STORY_MODE && dsp_ms.sm_slct[1] >= sm_slct_num[1])
+    {
+        dsp_ms.sm_slct[1] = sm_slct_num[1] - 1;
+    }
 
     if (mode == MS_STORY_MODE || mode == MS_BATTLE_MODE)
     {
@@ -560,13 +767,18 @@ char ModeSlctPad(u_char mode)
 
     const BattleMouseAction battle_mouse = (mode == MS_BATTLE_MODE || mode == MS_MISSION_SELECT)
         ? BattleMenuMouseInput(mode) : BattleMouseAction::None;
+    const bool gallery_unlocked = MikuPanXbox::GalleryUnlocked();
+    const bool gallery_assets_ready = MikuPan::Xbox::GalleryAssetsReady();
+    const int main_last_row = gallery_unlocked ? 5 : 4;
+    constexpr int story_last_row = 4;
 
     if ((mode == 0 || mode == 1) && MikuPan_RmlModeSelectIsAvailable() != 0)
     {
         rml_selection = MikuPan_RmlModeSelectConsumeSelection();
         rml_command = MikuPan_RmlModeSelectConsumeCommand();
 
-        if (mode == 0 && rml_selection >= 0 && rml_selection < 5)
+        if (mode == 0 && rml_selection >= 0
+            && rml_selection < (gallery_unlocked ? 6 : 5))
         {
             if (dsp_ms.csr[0] != rml_selection)
             {
@@ -612,7 +824,48 @@ char ModeSlctPad(u_char mode)
     switch (mode)
     {
     case 0:
-        if (TRIANGLE_PRESSED() == 1)
+        if (dsp_ms.side == 2)
+        {
+            if (MikuPan_GamepadPromptsActive())
+            {
+                MikuPan_LegacyMouseState gallery_mouse{};
+                MikuPan_LegacyMouseGetState(&gallery_mouse);
+                const bool mouse_confirm = gallery_mouse.left_pressed
+                    || gallery_mouse.left_down || gallery_mouse.left_released;
+                if (TRIANGLE_PRESSED() == 1)
+                {
+                    MikuPan_RmlModeSelectGalleryBack();
+                }
+                else if (DPAD_UP_PRESSED() == 1 || Ana2PadDirCnt(0) == 1)
+                {
+                    MikuPan_RmlModeSelectGalleryNavigate(-5);
+                }
+                else if (DPAD_DOWN_PRESSED() == 1 || Ana2PadDirCnt(2) == 1)
+                {
+                    MikuPan_RmlModeSelectGalleryNavigate(5);
+                }
+                else if (DPAD_LEFT_PRESSED() == 1 || Ana2PadDirCnt(3) == 1)
+                {
+                    MikuPan_RmlModeSelectGalleryNavigate(-1);
+                }
+                else if (DPAD_RIGHT_PRESSED() == 1 || Ana2PadDirCnt(1) == 1)
+                {
+                    MikuPan_RmlModeSelectGalleryNavigate(1);
+                }
+                else if (CROSS_PRESSED() == 1 && !mouse_confirm)
+                {
+                    MikuPan_RmlModeSelectGalleryConfirm();
+                }
+            }
+
+            if (MikuPan_RmlModeSelectConsumeGalleryReturn())
+            {
+                SeStartFix(SE_CANCEL, 0, 0x1000, 0x1000, 0);
+                dsp_ms.side = 0;
+                dsp_ms.csr[0] = 4;
+            }
+        }
+        else if (TRIANGLE_PRESSED() == 1)
         {
             SeStartFix(SE_CANCEL, 0, 0x1000, 0x1000, 0);
             dsp_ms.next_mode = MS_EXIT;
@@ -620,16 +873,35 @@ char ModeSlctPad(u_char mode)
         }
         else if (CROSS_PRESSED() == 1
                  || rml_command == MIKUPAN_RML_MODE_SELECT_COMMAND_CONFIRM)
-        { 
+        {
             SeStartFix(SE_CLIC, 0, 0x1000, 0x1000, 0);
-            dsp_ms.next_mode = dsp_ms.csr[0] + 1;
-            if (dsp_ms.next_mode == MS_OPTION || dsp_ms.next_mode == MS_SOUND_TEST)
+            if (dsp_ms.csr[0] == 4 && gallery_unlocked)
+            {
+                if (gallery_assets_ready
+                    && MikuPan_RmlModeSelectIsAvailable() != 0)
+                {
+                    dsp_ms.side = 2;
+                }
+            }
+            else if (dsp_ms.csr[0] == 4 || dsp_ms.csr[0] == 5)
+            {
+                dsp_ms.next_mode = MS_EXIT;
+                rtrn = 1;
+            }
+            else
+            {
+                dsp_ms.next_mode = dsp_ms.csr[0] + 1;
+                if (dsp_ms.next_mode == MS_BATTLE_MODE)
+                    battle_costume_initialized = false;
+                rtrn = 1;
+            }
+            if (rtrn != 0 &&
+                (dsp_ms.next_mode == MS_OPTION || dsp_ms.next_mode == MS_SOUND_TEST))
             {
                 EAdpcmFadeOut(0x3c);
             }
-            rtrn = 1;
         }
-        else
+        else if (dsp_ms.side != 2)
         {
             if (
                 DPAD_UP_PRESSED() == 1 ||
@@ -645,7 +917,7 @@ char ModeSlctPad(u_char mode)
                 }
                 else
                 {
-                    dsp_ms.csr[0] = 4;
+                    dsp_ms.csr[0] = static_cast<u_char>(main_last_row);
                 }
             }
             else if (
@@ -656,7 +928,7 @@ char ModeSlctPad(u_char mode)
             )
             {
                 SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 0);
-                if (dsp_ms.csr[0] <= 3)
+                if (dsp_ms.csr[0] < main_last_row)
                 {
                     dsp_ms.csr[0]++;
                 }
@@ -687,12 +959,9 @@ char ModeSlctPad(u_char mode)
                     (ingame_wrk.msn_no != 0 || mc_msn_flg != 1)
                 )
                 {
-                    dsp_ms.sm_slct[1] = ingame_wrk.difficult;
+                    dsp_ms.sm_slct[1] = ModeSlctStoryDifficultyFromIngame();
                 }
             }
-#ifdef BUILD_EU_VERSION
-            cribo.costume = dsp_ms.sm_slct[2];
-#endif
         }
         else if (CROSS_PRESSED() == 1
                  || rml_command == MIKUPAN_RML_MODE_SELECT_COMMAND_CONFIRM)
@@ -708,7 +977,7 @@ char ModeSlctPad(u_char mode)
                     (ingame_wrk.msn_no != 0 || mc_msn_flg != 1)
                 )
                 {
-                    dsp_ms.sm_slct[1] = ingame_wrk.difficult;
+                    dsp_ms.sm_slct[1] = ModeSlctStoryDifficultyFromIngame();
                 }
             break;
             case 1:
@@ -742,7 +1011,10 @@ char ModeSlctPad(u_char mode)
                     }
                 }
                 ingame_wrk.difficult = dsp_ms.sm_slct[1];
-                cribo.costume = dsp_ms.sm_slct[2];
+                // Only a confirmed start commits the Fatal profile, so hovering
+                // or backing out of the story menu leaves it untouched.
+                MikuPanXbox::SetSavedFatalProfile(ingame_wrk.difficult == 2);
+                ModeSlctCommitCostume(dsp_ms.sm_slct[2], story_xbox_appearance, sys_wrk.load != 0);
                 if (ingame_wrk.msn_no == 0)
                 {
                     cribo.clear_info = cribo.clear_info | 2;
@@ -751,9 +1023,10 @@ char ModeSlctPad(u_char mode)
             break;
             case 4:
                 dsp_ms.next_mode = MS_MODE_SLCT;
-#ifdef BUILD_EU_VERSION
-                cribo.costume = dsp_ms.sm_slct[2];
-#endif
+                rtrn = 1;
+            break;
+            case 5:
+                dsp_ms.next_mode = MS_MODE_SLCT;
                 rtrn = 1;
             break;
             }
@@ -777,7 +1050,7 @@ char ModeSlctPad(u_char mode)
                     }
                     else
                     {
-                        dsp_ms.csr[1] = 4;
+                        dsp_ms.csr[1] = static_cast<u_char>(story_last_row);
                     }
                 }
                 else if (
@@ -788,7 +1061,7 @@ char ModeSlctPad(u_char mode)
                 )
                 {
                     SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 0);
-                    if (dsp_ms.csr[1] <= 3)
+                    if (dsp_ms.csr[1] < story_last_row)
                     {
                         dsp_ms.csr[1]++;
                     }
@@ -810,21 +1083,20 @@ char ModeSlctPad(u_char mode)
                     SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 0);
                     if (dsp_ms.csr[1] == 2)
                     {
-                        if (dsp_ms.sm_slct[2] != 0)
-                        {
-                            dsp_ms.sm_slct[2]--;
-                        }
-                        else
-                        {
-                            dsp_ms.sm_slct[2] = sm_csr_info[1];
-                        }
+                        ModeSlctCycleCostume(dsp_ms.sm_slct[2], story_xbox_appearance, -1);
                     }
                     else
                     {
                         const int minimum = dsp_ms.csr[1] == 0 ? first_chapter : 0;
+                        int maximum = sm_slct_num[dsp_ms.csr[1]] - 1;
+                        if (dsp_ms.csr[1] == 1)
+                        {
+                            maximum = ModeSlctFatalSelectionReachable() ? 2 : 1;
+                        }
                         if (dsp_ms.sm_slct[dsp_ms.csr[1]] <= minimum)
                         {
-                            dsp_ms.sm_slct[dsp_ms.csr[1]] = sm_slct_num[dsp_ms.csr[1]] - 1;
+                            dsp_ms.sm_slct[dsp_ms.csr[1]] =
+                                static_cast<u_char>(maximum);
                         }
                         else
                         {
@@ -843,24 +1115,23 @@ char ModeSlctPad(u_char mode)
                     SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 0);
                     if (dsp_ms.csr[1] == 2)
                     {
-                        if (sm_csr_info[1] > dsp_ms.sm_slct[2])
-                        {
-                            dsp_ms.sm_slct[2]++;
-                        }
-                        else
-                        {
-                            dsp_ms.sm_slct[2] = 0;
-                        }
+                        ModeSlctCycleCostume(dsp_ms.sm_slct[2], story_xbox_appearance, 1);
                     }
                     else
                     {
-                        if (sm_slct_num[dsp_ms.csr[1]] - 1 > dsp_ms.sm_slct[dsp_ms.csr[1]])
+                        int maximum = sm_slct_num[dsp_ms.csr[1]] - 1;
+                        if (dsp_ms.csr[1] == 1)
+                        {
+                            maximum = ModeSlctFatalSelectionReachable() ? 2 : 1;
+                        }
+                        if (maximum > dsp_ms.sm_slct[dsp_ms.csr[1]])
                         {
                             dsp_ms.sm_slct[dsp_ms.csr[1]]++;
                         }
                         else
                         {
-                            dsp_ms.sm_slct[dsp_ms.csr[1]] = dsp_ms.csr[1] == 0 ? first_chapter : 0;
+                            dsp_ms.sm_slct[dsp_ms.csr[1]] =
+                                dsp_ms.csr[1] == 0 ? first_chapter : 0;
                         }
                     }
                 }
@@ -906,7 +1177,6 @@ char ModeSlctPad(u_char mode)
             case 4:
                 dsp_ms.next_mode = MS_MISSION_SELECT;
                 btl_wrk.stage_no = 0;
-                cribo.costume = dsp_ms.bm_slct[0];
                 rtrn = 1;
             break;
             case MS_MODE_FILM_OUT:
@@ -966,14 +1236,7 @@ char ModeSlctPad(u_char mode)
                     SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 0);
                     if (dsp_ms.csr[1] == 0)
                     {
-                        if (dsp_ms.bm_slct[0] != 0)
-                        {
-                            dsp_ms.bm_slct[0]--;
-                        }
-                        else
-                        {
-                            dsp_ms.bm_slct[0] = sm_csr_info[1];
-                        }
+                        ModeSlctCycleCostume(dsp_ms.bm_slct[0], battle_xbox_appearance, -1);
                     }
                     else
                     {
@@ -998,14 +1261,7 @@ char ModeSlctPad(u_char mode)
                     SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 0);
                     if (dsp_ms.csr[1] == 0)
                     {
-                        if (dsp_ms.bm_slct[0] < sm_csr_info[1])
-                        {
-                            dsp_ms.bm_slct[0]++;
-                        }
-                        else
-                        {
-                            dsp_ms.bm_slct[0] = 0;
-                        }
+                        ModeSlctCycleCostume(dsp_ms.bm_slct[0], battle_xbox_appearance, 1);
                     }
                     else
                     {
@@ -1021,7 +1277,6 @@ char ModeSlctPad(u_char mode)
                 }
             }
         }
-        cribo.costume = dsp_ms.bm_slct[0];
     break;
     case MS_OPTION:
         if (MikuPan_RmlOptionsConsumeExitRequest())
@@ -1053,6 +1308,7 @@ char ModeSlctPad(u_char mode)
         else if (battle_mouse == BattleMouseAction::Confirm || CROSS_PRESSED() == 1)
         {
             SeStartFix(SE_CLIC, 0, 0x1000, 0x1000, 0);
+            ModeSlctCommitCostume(dsp_ms.bm_slct[0], battle_xbox_appearance, true);
             ingame_wrk.game = 1;
             TitleModeEnd();
             sys_wrk.load = 0;
@@ -1443,6 +1699,9 @@ void DspStoryMode(u_char alp, float flsh)
     PutChrOneRGB(TM_SM_KAKKO_L, 0x15c, 0x90, dsp_rgb[9], dsp_alp[9], 0x0);
     PutChrOneRGB(TM_SM_KAKKO_R, 0x225, 0x90, dsp_rgb[9], dsp_alp[9], 0x0);
     
+    // The legacy sprite set has no FATAL glyph. A saved FATAL value stays
+    // intentionally blank here; ModeSlctPad retains it for an already saved
+    // profile but only RmlUi can select a new FATAL value.
     switch (dsp_ms.sm_slct[1])
     {
     case 0:
@@ -1458,7 +1717,8 @@ void DspStoryMode(u_char alp, float flsh)
     PutChrOneRGB(TM_SM_KAKKO_L, 0x15c, 0xbf, dsp_rgb[10], dsp_alp[10], 0x0);
     PutChrOneRGB(TM_SM_KAKKO_R, 0x225, 0xbf, dsp_rgb[10], dsp_alp[10], 0x0);
 
-    switch (dsp_ms.sm_slct[2])
+    const int costume_number = ModeSlctCostumeNumber(dsp_ms.sm_slct[2], story_xbox_appearance);
+    switch (costume_number)
     {
     case 0:
         PutChrOneRGB(TM_SM_NORMAL, 0x17e, 0xbb, dsp_rgb[7], dsp_alp[7], 0x0);
@@ -1474,6 +1734,11 @@ void DspStoryMode(u_char alp, float flsh)
     case 3:
         PutChrOneRGB(TM_SM_SPECIAL, 0xfff5, 0, dsp_rgb[7], dsp_alp[7], 0x0);
         PutChrOneRGB(TM_SM_3, 0x20f, 0xbb, dsp_rgb[7], dsp_alp[7], 0x0);
+    break;
+    default:
+        PutChrOneRGB(TM_SM_SPECIAL, 0xfff5, 0, dsp_rgb[7], dsp_alp[7], 0x0);
+        SetInteger3(0x23000, 0x215, 0xbf, 3, dsp_rgb[7] >> 16,
+                    dsp_rgb[7] >> 8, dsp_rgb[7], dsp_alp[7], costume_number);
     break;
     }
     
@@ -1563,23 +1828,27 @@ void DspBattleMode(u_char alp, float flsh)
     PutChrOne(TM_BM_KAKKO_L, 0x150, 0x62, dsp_rgb[7], dsp_alp[7], 0x0);
     PutChrOne(TM_BM_KAKKO_R, 0x230, 0x62, dsp_rgb[7], dsp_alp[7], 0x0);
 
-    switch (dsp_ms.bm_slct[0])
+    const int costume_number = ModeSlctCostumeNumber(dsp_ms.bm_slct[0], battle_xbox_appearance);
+    const float opacity = (dsp_rgb[6] * dsp_alp[6]) / (128.0f * 128.0f);
+    if (!MikuPan_RmlModeSelectShowBattleCostume(costume_number, opacity))
     {
-    case 0:
-        PutChrOne(TM_BM_NORMAL, 0x17b, 0x5f, dsp_rgb[6], dsp_alp[6], 0x0);
-    break;
-    case 1:
-        PutChrOne(TM_BM_SPECIAL, 0xfff2, 0xffd2, dsp_rgb[6], dsp_alp[6], 0x0);
-        PutChrOne(TM_BM_1, 0x20c, 0x5f, dsp_rgb[6], dsp_alp[6], 0x0);
-    break;
-    case 2:
-        PutChrOne(TM_BM_SPECIAL, 0xfff2, 0xffd2, dsp_rgb[6], dsp_alp[6], 0x0);
-        PutChrOne(TM_BM_2, 0x20c, 0x5f, dsp_rgb[6], dsp_alp[6], 0x0);
-    break;
-    case 3:
-        PutChrOne(TM_BM_SPECIAL, 0xfff2, 0xffd2, dsp_rgb[6], dsp_alp[6], 0x0);
-        PutChrOne(TM_BM_3, 0x20c, 0x5f, dsp_rgb[6], dsp_alp[6], 0x0);
-    break;
+        if (costume_number == 0)
+        {
+            PutChrOne(TM_BM_NORMAL, 0x17b, 0x5f, dsp_rgb[6], dsp_alp[6], 0x0);
+        }
+        else
+        {
+            PutChrOne(TM_BM_SPECIAL, 0xfff2, 0xffd2, dsp_rgb[6], dsp_alp[6], 0x0);
+            if (costume_number < FirstXboxCostumeNumber)
+            {
+                PutChrOne(TM_BM_1 + costume_number - 1, 0x20c, 0x5f, dsp_rgb[6], dsp_alp[6], 0x0);
+            }
+            else
+            {
+                SetInteger3(0x23000, 0x212, 0x62, 3, dsp_rgb[6], dsp_rgb[6],
+                            dsp_rgb[6], dsp_alp[6], costume_number);
+            }
+        }
     }
     
     SetSprFile(MikuPan_GetHostAddress(PL_STTS_PK2_ADDRESS));
@@ -1888,7 +2157,7 @@ void MsLoadCtrl(u_char mode)
 #endif
         if (ingame_wrk.difficult != 0x0)
         {
-            dsp_ms.sm_slct[1] = 0x1;
+            dsp_ms.sm_slct[1] = ModeSlctStoryDifficultyFromIngame();
         }
         
     break;

@@ -24,6 +24,11 @@ extern AENE_INFO_DAT aene_info_dat4[];
 extern ENE_DAT *jene_dat[];
 extern ENE_DAT *fene_dat[];
 extern AENE_INFO_DAT *aene_info_dat[];
+
+// Selects the standard (jene) enemy record for combat consumers. In the
+// Xbox FATAL fourth night this can return a profile-specific record.
+// Callers must not modify the returned record.
+ENE_DAT *EneGetStandardDat(int msn_no, int dat_no);
 extern u_char req_dmg_ef[3];
 extern int ene_dead_load;
 extern int ene_dead_mode;

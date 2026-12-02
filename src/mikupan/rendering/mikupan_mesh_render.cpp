@@ -442,12 +442,16 @@ void MikuPan_RenderShadowSilhouettePrepared(unsigned int *pVUVN,
         return;
     }
 
-    SGDVUMESHPOINTNUM* pMeshInfo = (SGDVUMESHPOINTNUM*) &((unsigned int*) pPUHead)[6];
     VUVN_PRIM *v = ((VUVN_PRIM *) &((int *) pVUVN)[2]);
 
     const int num_mesh = (int) GET_NUM_MESH(pPUHead);
     const int vnum     = (int) v->vnum;
     const int mesh_type = (int) GET_MESH_TYPE(pPUHead);
+    // The textured 0x0A packet places four headers before its strip table.
+    const auto strip_offset = mesh_type == 0x0a ? 4 * sizeof(SGDPROCUNITHEADER)
+                                               : 6 * sizeof(unsigned int);
+    const auto* mesh_info = reinterpret_cast<const SGDVUMESHPOINTNUM*>(
+        reinterpret_cast<const unsigned char*>(pPUHead) + strip_offset);
 
     MikuPan_PipelineInfo *pipeline = MikuPan_GetPipelineInfo(SHADOW_POSITION4);
     const int pos_stride = pipeline->buffers[0].attributes[0].stride;
@@ -472,7 +476,7 @@ void MikuPan_RenderShadowSilhouettePrepared(unsigned int *pVUVN,
     int index_write_offset = 0;
     for (int i = 0; i < num_mesh; i++)
     {
-        int vertex_count = (int) pMeshInfo[i].uiPointNum;
+        int vertex_count = (int) mesh_info[i].uiPointNum;
         if (vertex_count == 0) continue;
 
         if (vertex_count < 3 ||
@@ -508,10 +512,10 @@ void MikuPan_RenderShadowSilhouettePrepared(unsigned int *pVUVN,
                      mesh_type, num_mesh, vnum, (int) v->nnum,
                      (int) v->vif_size, (int) v->vtype,
                      vertex_offset, index_write_offset / 3,
-                     num_mesh > 0 ? (int) pMeshInfo[0].uiPointNum : -1,
-                     num_mesh > 1 ? (int) pMeshInfo[1].uiPointNum : -1,
-                     num_mesh > 2 ? (int) pMeshInfo[2].uiPointNum : -1,
-                     num_mesh > 3 ? (int) pMeshInfo[3].uiPointNum : -1);
+                     num_mesh > 0 ? (int) mesh_info[0].uiPointNum : -1,
+                     num_mesh > 1 ? (int) mesh_info[1].uiPointNum : -1,
+                     num_mesh > 2 ? (int) mesh_info[2].uiPointNum : -1,
+                     num_mesh > 3 ? (int) mesh_info[3].uiPointNum : -1);
         }
     }
 
@@ -531,9 +535,7 @@ void MikuPan_RenderShadowSilhouettePrepared(unsigned int *pVUVN,
 
     MikuPan_BindVAO(pipeline->vao);
 
-    /* Upload positions (interleaved pos+normal; the silhouette shader reads only
-     * location 0 = xyz) and the index list. UV/colour VAO attributes are left
-     * untouched — they are never sampled by the silhouette shader. */
+    /* The silhouette pipeline's vertex stream is position-only. */
     MikuPan_StreamUploadFull(GL_ARRAY_BUFFER, pipeline->buffers[0].id,
         (GLsizeiptr) ((long long) vnum * pos_stride), shadow_positions);
     MikuPan_StreamUploadFull(GL_ELEMENT_ARRAY_BUFFER, pipeline->ibo,

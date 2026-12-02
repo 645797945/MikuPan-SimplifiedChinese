@@ -7,9 +7,11 @@
 </head>
 <body>
     <div id="mode-select-root" class="hidden">
+        <div id="mode-select-battle-costume" class="hidden"></div>
         <div id="mode-select-main-panel">
+            <div class="mode-select-film-title">MODE SELECT</div>
             <div id="mode-select-main-menu">
-                <div class="mode-select-film-title">MODE SELECT</div>
+                <div id="mode-select-main-options">
                 <button id="mode-select-main-0" class="mode-select-main-button">
                     <span class="mode-select-main-board">
                         <span class="mode-select-main-board-backing left"></span>
@@ -78,8 +80,23 @@
                         <span class="mode-select-main-board-line bottom center"></span>
                         <span class="mode-select-main-board-line bottom right"></span>
                     </span>
-                    <span class="mode-select-main-label">Exit</span>
+                    <span class="mode-select-main-label">Gallery</span>
                 </button>
+                <button id="mode-select-main-5" class="mode-select-main-button">
+                    <span class="mode-select-main-board">
+                        <span class="mode-select-main-board-backing left"></span>
+                        <span class="mode-select-main-board-backing center"></span>
+                        <span class="mode-select-main-board-backing right"></span>
+                        <span class="mode-select-main-board-line top left"></span>
+                        <span class="mode-select-main-board-line top center"></span>
+                        <span class="mode-select-main-board-line top right"></span>
+                        <span class="mode-select-main-board-line bottom left"></span>
+                        <span class="mode-select-main-board-line bottom center"></span>
+                        <span class="mode-select-main-board-line bottom right"></span>
+                    </span>
+                    <span class="mode-select-main-label">Exit to Title</span>
+                </button>
+                </div>
             </div>
         </div>
 
@@ -134,6 +151,7 @@
                         <span class="mode-select-story-value">
                             <span id="mode-select-story-value-1-0" class="mode-select-story-value-option">Normal</span>
                             <span id="mode-select-story-value-1-1" class="mode-select-story-value-option hidden">Nightmare</span>
+                            <span id="mode-select-story-value-1-2" class="mode-select-story-value-option hidden">FATAL</span>
                         </span>
                         <span class="mode-select-story-bracket right">]</span>
                     </span>
@@ -161,6 +179,7 @@
                             <span id="mode-select-story-value-2-1" class="mode-select-story-value-option hidden">Special 1</span>
                             <span id="mode-select-story-value-2-2" class="mode-select-story-value-option hidden">Special 2</span>
                             <span id="mode-select-story-value-2-3" class="mode-select-story-value-option hidden">Special 3</span>
+                            <span id="mode-select-story-value-2-4" class="mode-select-story-value-option hidden"></span>
                         </span>
                         <span class="mode-select-story-bracket right">]</span>
                     </span>
@@ -200,6 +219,44 @@
             </div>
         </div>
 
+        <div id="mode-select-gallery-panel" class="hidden">
+            <div id="mode-select-gallery-menu">
+                <div id="mode-select-gallery-grid-view">
+                    <div id="mode-select-gallery-title">
+                        <img id="mode-select-gallery-scroll"/>
+                        <span id="mode-select-gallery-header">Gallery</span>
+                    </div>
+                    <button id="mode-select-gallery-enlarge-hint" class="mode-select-gallery-action">Enlarge</button>
+                    <button id="mode-select-gallery-back" class="mode-select-gallery-action">Back</button>
+                    <img id="mode-select-gallery-native-frame"/>
+                    <button id="mode-select-gallery-thumbnail-0" class="mode-select-gallery-thumbnail"><img id="mode-select-gallery-thumbnail-image-0"/></button>
+                    <button id="mode-select-gallery-thumbnail-1" class="mode-select-gallery-thumbnail"><img id="mode-select-gallery-thumbnail-image-1"/></button>
+                    <button id="mode-select-gallery-thumbnail-2" class="mode-select-gallery-thumbnail"><img id="mode-select-gallery-thumbnail-image-2"/></button>
+                    <button id="mode-select-gallery-thumbnail-3" class="mode-select-gallery-thumbnail"><img id="mode-select-gallery-thumbnail-image-3"/></button>
+                    <button id="mode-select-gallery-thumbnail-4" class="mode-select-gallery-thumbnail"><img id="mode-select-gallery-thumbnail-image-4"/></button>
+                    <button id="mode-select-gallery-thumbnail-5" class="mode-select-gallery-thumbnail"><img id="mode-select-gallery-thumbnail-image-5"/></button>
+                    <button id="mode-select-gallery-thumbnail-6" class="mode-select-gallery-thumbnail"><img id="mode-select-gallery-thumbnail-image-6"/></button>
+                    <button id="mode-select-gallery-thumbnail-7" class="mode-select-gallery-thumbnail"><img id="mode-select-gallery-thumbnail-image-7"/></button>
+                    <button id="mode-select-gallery-thumbnail-8" class="mode-select-gallery-thumbnail"><img id="mode-select-gallery-thumbnail-image-8"/></button>
+                    <button id="mode-select-gallery-thumbnail-9" class="mode-select-gallery-thumbnail"><img id="mode-select-gallery-thumbnail-image-9"/></button>
+                    <button id="mode-select-gallery-thumbnail-10" class="mode-select-gallery-thumbnail"><img id="mode-select-gallery-thumbnail-image-10"/></button>
+                    <button id="mode-select-gallery-thumbnail-11" class="mode-select-gallery-thumbnail"><img id="mode-select-gallery-thumbnail-image-11"/></button>
+                    <button id="mode-select-gallery-thumbnail-12" class="mode-select-gallery-thumbnail"><img id="mode-select-gallery-thumbnail-image-12"/></button>
+                    <button id="mode-select-gallery-thumbnail-13" class="mode-select-gallery-thumbnail"><img id="mode-select-gallery-thumbnail-image-13"/></button>
+                    <button id="mode-select-gallery-thumbnail-14" class="mode-select-gallery-thumbnail"><img id="mode-select-gallery-thumbnail-image-14"/></button>
+                    <button id="mode-select-gallery-thumbnail-15" class="mode-select-gallery-thumbnail"><img id="mode-select-gallery-thumbnail-image-15"/></button>
+                    <button id="mode-select-gallery-thumbnail-16" class="mode-select-gallery-thumbnail"><img id="mode-select-gallery-thumbnail-image-16"/></button>
+                    <button id="mode-select-gallery-thumbnail-17" class="mode-select-gallery-thumbnail"><img id="mode-select-gallery-thumbnail-image-17"/></button>
+                    <button id="mode-select-gallery-thumbnail-18" class="mode-select-gallery-thumbnail"><img id="mode-select-gallery-thumbnail-image-18"/></button>
+                    <button id="mode-select-gallery-thumbnail-19" class="mode-select-gallery-thumbnail"><img id="mode-select-gallery-thumbnail-image-19"/></button>
+                </div>
+                <div id="mode-select-gallery-picture-view" class="hidden">
+                    <img id="mode-select-gallery-picture"/>
+                    <button id="mode-select-gallery-close-picture" class="mode-select-gallery-action">Back</button>
+                </div>
+            </div>
+        </div>
+
         <div id="mode-select-message-box">
             <div class="ff-message-fill"></div>
             <div class="ff-message-frame">
@@ -233,7 +290,8 @@
                 <span id="mode-select-message-main-1" class="mode-select-message-copy hidden">Battle against ghosts in a series of missions.</span>
                 <span id="mode-select-message-main-2" class="mode-select-message-copy hidden">Change the game settings.</span>
                 <span id="mode-select-message-main-3" class="mode-select-message-copy hidden">Listen to music and sound effects.</span>
-                <span id="mode-select-message-main-4" class="mode-select-message-copy hidden">Return to the title screen.</span>
+                <span id="mode-select-message-main-4" class="mode-select-message-copy hidden">Browse various images.</span>
+                <span id="mode-select-message-main-5" class="mode-select-message-copy hidden">Return to the title screen.</span>
                 <span id="mode-select-message-story-0" class="mode-select-message-copy hidden">Choose the chapter to start from.</span>
                 <span id="mode-select-message-story-1" class="mode-select-message-copy hidden">Choose the game difficulty.</span>
                 <span id="mode-select-message-story-2" class="mode-select-message-copy hidden">Choose Miku's costume.</span>

@@ -912,7 +912,12 @@ char mcCtrlLoad()
                 return 2;
             }
 
-            if (mcSetLoadFile(mc_ctrl.work_addr, file_id) != 0)
+            const auto load_result = mcSetLoadFile(mc_ctrl.work_addr, file_id);
+            if (load_result == MC_LOAD_FILE_XBOX_MEDIA_REQUIRED)
+            {
+                return 2;
+            }
+            if (load_result != MC_LOAD_FILE_OK)
             {
                 return 3;
             }

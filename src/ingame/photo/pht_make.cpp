@@ -21,7 +21,9 @@
 #include "mikupan/debug/mikupan_logging_c.h"
 #include "mikupan/gameplay/mikupan_photo_capture.h"
 #include "mikupan/gameplay/mikupan_photo_hint.h"
+#include "mikupan/rendering/mikupan_gpu.h"
 #include "mikupan/rendering/mikupan_renderer.h"
+#include "mikupan/xbox/mikupan_xbox_ghost.h"
 #include "ingame/map/furn_spe/furn_spe.h"
 #include "ingame/menu/ig_album.h"
 #include "ingame/menu/ig_glst.h"
@@ -35,6 +37,7 @@
 #include "ingame/map/furn_ctl.h"// SetFurnAttrEve
 
 #include <string.h>
+#include <vector>
 #undef INCLUDING_FROM_PHT_MAKE_C
 
 #define PHT_MAKE_BUFFER_SIZE 0x18010
@@ -48,8 +51,62 @@ int ers_type = 1;
 
 #define PI 3.1415927f
 
+namespace
+{
+constexpr int XboxGhostPhotoSize = 256;
+constexpr int FirstXboxGhostPhoto = 175;
+constexpr int LastXboxGhostPhoto = 184;
+MikuPan_TextureInfo xbox_ghost_photo_texture{};
+int xbox_ghost_photo_marker = -1;
+bool xbox_ghost_photo_monochrome = false;
+
+void UnloadXboxGhostPhoto()
+{
+    if (xbox_ghost_photo_texture.id)
+        MikuPan_GPUReleaseTexture(xbox_ghost_photo_texture.id);
+    xbox_ghost_photo_texture = {};
+    xbox_ghost_photo_marker = -1;
+}
+
+MikuPan_TextureInfo* XboxGhostPhotoTexture(int marker, bool monochrome)
+{
+    const auto rgba = MikuPanXbox::HiddenGhostCaptureRgba(marker);
+    if (rgba.size() != XboxGhostPhotoSize * XboxGhostPhotoSize * 4)
+        return nullptr;
+    if (xbox_ghost_photo_marker == marker && xbox_ghost_photo_monochrome == monochrome)
+        return &xbox_ghost_photo_texture;
+
+    std::vector<std::uint8_t> grayscale;
+    const std::uint8_t* pixels = rgba.data();
+    if (monochrome)
+    {
+        grayscale.assign(rgba.begin(), rgba.end());
+        for (std::size_t i = 0; i < grayscale.size(); i += 4)
+        {
+            const auto luma = static_cast<std::uint8_t>(
+                (30 * grayscale[i] + 59 * grayscale[i + 1] + 11 * grayscale[i + 2]) / 100);
+            grayscale[i] = grayscale[i + 1] = grayscale[i + 2] = luma;
+        }
+        pixels = grayscale.data();
+    }
+    const auto id = MikuPan_GPUCreateTextureRGBA8(
+        XboxGhostPhotoSize, XboxGhostPhotoSize, pixels, XboxGhostPhotoSize * 4, 0, 0);
+    if (!id)
+        return nullptr;
+
+    UnloadXboxGhostPhoto();
+    xbox_ghost_photo_texture.id = id;
+    xbox_ghost_photo_texture.width = XboxGhostPhotoSize;
+    xbox_ghost_photo_texture.height = XboxGhostPhotoSize;
+    xbox_ghost_photo_marker = marker;
+    xbox_ghost_photo_monochrome = monochrome;
+    return &xbox_ghost_photo_texture;
+}
+} // namespace
+
 void InitPhotoMake()
 {
+    UnloadXboxGhostPhoto();
     hint_2d = 0;
     hint_rea = 0;
     hint_3d = 0;
@@ -594,11 +651,25 @@ void DrawPhotoHinttex2(u_int sw, u_int pri, int num)
     int max;
     SQAR_DAT sq;
     DISP_SQAR dq;
-    int i;
+    MikuPan_TextureInfo* xbox_texture = nullptr;
 
     if (hint_rea != 0)
     {
-        target = (num - 150) * 2 + monochrome_mode;
+        if (num >= FirstXboxGhostPhoto && num <= LastXboxGhostPhoto)
+        {
+            if (!MikuPanXbox::UsesXboxGhostList())
+                return;
+            xbox_texture = XboxGhostPhotoTexture(num, monochrome_mode != 0);
+            if (!xbox_texture)
+                return;
+            target = monochrome_mode != 0;
+        }
+        else
+        {
+            if (num < 150 || num >= FirstXboxGhostPhoto)
+                return;
+            target = (num - 150) * 2 + (monochrome_mode != 0);
+        }
 
         sd = &hintreadat[target];
 
@@ -606,7 +677,9 @@ void DrawPhotoHinttex2(u_int sw, u_int pri, int num)
     }
     else
     {
-        target = num * 2 + monochrome_mode;
+        if (num < 0 || num >= 48)
+            return;
+        target = num * 2 + (monochrome_mode != 0);
 
         sd = &hintdat[target];
 
@@ -615,20 +688,18 @@ void DrawPhotoHinttex2(u_int sw, u_int pri, int num)
 
     if (sw == 0)
     {
-        if (plyr_wrk.ap_timer <= 100)
+        if (plyr_wrk.ap_timer > 100)
+            return;
+        if (plyr_wrk.ap_timer >= 20)
         {
-            if (plyr_wrk.ap_timer >= 20)
-            {
-                time = 100 - plyr_wrk.ap_timer;
-
-                alp = (sd->alpha * 0.25f * time) / 80.0f;
-                alp2 = (time * max) / 80;
-            }
-            else
-            {
-                alp = sd->alpha / 4;
-                alp2 = max;
-            }
+            time = 100 - plyr_wrk.ap_timer;
+            alp = (sd->alpha * 0.25f * time) / 80.0f;
+            alp2 = (time * max) / 80;
+        }
+        else
+        {
+            alp = sd->alpha / 4;
+            alp2 = max;
         }
     }
     else
@@ -702,8 +773,11 @@ void DrawPhotoHinttex2(u_int sw, u_int pri, int num)
     f = sd->alpha * 0.25f;
     pos = (f - alp) * 4.0f / f;
 
-    MakeTim2ClutDirect4(MikuPan_GetHostAddress(EVENT_ADDRESS), 0, -1, -1, 0);
-    MakeTim2ClutDirect4(MikuPan_GetHostAddress(EVENT_ADDRESS), 1, -1, -1, 0);
+    if (!xbox_texture)
+    {
+        MakeTim2ClutDirect4(MikuPan_GetHostAddress(EVENT_ADDRESS), 0, -1, -1, 0);
+        MakeTim2ClutDirect4(MikuPan_GetHostAddress(EVENT_ADDRESS), 1, -1, -1, 0);
+    }
 
     CopySprDToSpr(&ds, sd);
 
@@ -718,25 +792,40 @@ void DrawPhotoHinttex2(u_int sw, u_int pri, int num)
 
     ds.alpha = alp;
 
+    const auto draw_hint = [&]
+    {
+        if (xbox_texture)
+        {
+            // A late sprite keeps the resolved base photo under the reveal.
+            const MikuPan_Rect source{float(ds.u), float(ds.v), float(ds.w), float(ds.h)};
+            const MikuPan_Rect destination{ds.x, ds.y, float(ds.w), float(ds.h)};
+            MikuPan_RenderSprite(source, destination, ds.r, ds.g, ds.b, ds.alpha, xbox_texture);
+        }
+        else
+        {
+            DispSprD(&ds);
+        }
+    };
+
     ds.x = (int)((384 - sd->w) / 2) + 128 - pos;
     ds.y = (int)((256 - sd->h) / 2) + 80 - pos;
 
-    DispSprD(&ds);
+    draw_hint();
 
     ds.x = (int)((384 - sd->w) / 2) + 128 - pos;
     ds.y = (int)((256 - sd->h) / 2) + 80 + pos;
 
-    DispSprD(&ds);
+    draw_hint();
 
     ds.x = (int)((384 - sd->w) / 2) + 128 + pos;
     ds.y = (int)((256 - sd->h) / 2) + 80 - pos;
 
-    DispSprD(&ds);
+    draw_hint();
 
     ds.x = (int)((384 - sd->w) / 2) + 128 + pos;
     ds.y = (int)((256 - sd->h) / 2) + 80 + pos;
 
-    DispSprD(&ds);
+    draw_hint();
 
     MikuPan_EndPhotoHintOverlayQueue();
 }
@@ -2599,10 +2688,13 @@ void PhotoMake()
 
             if (hint_rea != 0)
             {
-                SetFurnAttrEve(hint_2d_num + 227, 0x20, 0);
-                SetFurnAttrEve(hint_2d_num + 227, 0x80, 0);
+                const auto furniture = hint_2d_num >= FirstXboxGhostPhoto
+                    ? MikuPanXbox::FirstXboxHiddenGhost + hint_2d_num - FirstXboxGhostPhoto
+                    : hint_2d_num + 227;
+                SetFurnAttrEve(furniture, 0x20, 0);
+                SetFurnAttrEve(furniture, 0x80, 0);
 
-                FurnActOffEve(hint_2d_num + 227);
+                FurnActOffEve(furniture);
             }
             DrawAll2D();
             MikuPan_QueueResolvedPhotoPreview();

@@ -16,6 +16,7 @@
 #include "ingame/plyr/unit_ctl.h" // (miss) RotLimitChk
 #include "ingame/plyr/unit_ctl.h"
 #include "main/glob.h"
+#include "mikupan/xbox/mikupan_xbox_ghost.h"
 
 #include <string.h>
 
@@ -546,6 +547,35 @@ void FurnFreeFurnWrk(u_char rm_id)
     }
 }
 
+static void FurnSetXboxHiddenGhosts(u_char room, u_char use)
+{
+    if (!MikuPanXbox::UsesXboxGhostList())
+        return;
+
+    for (auto& ghost : MikuPanXbox::HiddenGhostPlacements())
+    {
+        // An inactive furniture action alone does not hide the photo target.
+        if (ghost.chapter != ingame_wrk.msn_no || ghost.room != room
+            || ingame_wrk.clear_count < ghost.required_clear_count)
+            continue;
+
+        auto& flags = furn_attr_flg[ghost.placement.id].flg;
+        // Existing pre-port Fatal saves have never initialized these slots.
+        // A photographed ghost retains the base 0x6000 bits.
+        if (flags == 0)
+            flags = furn_attr_dat[ghost.descriptor.attr_no][ghost.chapter];
+
+        for (int slot = 0; slot < 60; ++slot)
+        {
+            if (!FurnIsWrkUse(&furn_wrk[slot]))
+            {
+                FurnSetFurnWork(&ghost.placement, slot, ghost.chapter, use, room);
+                break;
+            }
+        }
+    }
+}
+
 void FurnDataInit()
 {
     FURN_DATA_POP *fdpp;
@@ -558,6 +588,7 @@ void FurnDataInit()
     u_char no_use_fw;
 
     InitFActWrk();
+    InstallXboxHiddenFurniture();
 
     addr_si = (int *)(map_wrk.dat_adr + MAP_FURNITUR * 4);
     addr_si = (int *)MikuPan_GetHostPointer(*addr_si + BASE_ADDRESS);
@@ -577,6 +608,7 @@ void FurnDataInit()
 
     if (i >= rm_num)
     {
+        FurnSetXboxHiddenGhosts(map_wrk.now_room, FURN_USER_NOW_ROOM);
         return;
     }
 
@@ -616,6 +648,7 @@ void FurnDataInit()
             furn_wrk[no_use_fw].furn_no = 0xffff;
         }
     }
+    FurnSetXboxHiddenGhosts(map_wrk.now_room, FURN_USER_NOW_ROOM);
 }
 
 void FurnDataRenewNext(u_char room_id)
@@ -652,6 +685,7 @@ void FurnDataRenewNext(u_char room_id)
 
     if (i >= rm_num)
     {
+        FurnSetXboxHiddenGhosts(room_id, FURN_USER_NEXT_ROOM);
         return;
     }
 
@@ -691,6 +725,7 @@ void FurnDataRenewNext(u_char room_id)
             furn_wrk[no_use_fw].furn_no = 0xffff;
         }
     }
+    FurnSetXboxHiddenGhosts(room_id, FURN_USER_NEXT_ROOM);
 }
 
 void FurnPicDispOn()

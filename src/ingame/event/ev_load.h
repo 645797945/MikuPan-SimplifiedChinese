@@ -206,6 +206,8 @@ extern EVENT_LOAD_WRK ev_load_wrk;
 
 void LoadUncoverBegin(void);
 void LoadUncoverCtrl(void);
+bool ArmoredWarriorResourcesResident();
+void ClearArmoredWarriorResources();
 
 void MissionTitleInit(int msn_no);
 int MissionTitleMain(int msn_no);

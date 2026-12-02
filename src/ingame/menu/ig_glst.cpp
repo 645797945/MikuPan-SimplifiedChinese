@@ -15,9 +15,13 @@
 #include "main/glob.h"
 #include "mikupan/io/mikupan_controller.h"
 #include "mikupan/io/mikupan_file.h"
+#include "mikupan/rendering/mikupan_font_textures.h"
+#include "mikupan/rendering/mikupan_gpu.h"
+#include "mikupan/xbox/mikupan_xbox_ghost.h"
 #include "os/eeiop/cdvd/eecdvd.h"
 #include "os/eeiop/eese.h"
 #include <algorithm>
+#include <SDL3/SDL.h>
 
 static void IngameMenuGlstData();
 static MenuScrollbarDrag ghost_scroll_drag;
@@ -36,6 +40,129 @@ GLIST_PHOTO glist_photo = {0};
 static FLSH_CORE flsh;
 
 static MENU_GLST menu_glist;
+
+#include "mikupan/xbox/mikupan_xbox_ghost_zh_hans.inc"
+
+static bool IsArmoredWarriorSubject(unsigned kind, unsigned subject, unsigned chapter)
+{
+    return kind == 1 && subject == 9 && chapter == 4 && MikuPan_IsJapaneseGameData();
+}
+
+bool MikuPanXbox::UsesXboxGhostList()
+{
+#ifdef _WIN32
+    return MikuPan_IsJapaneseGameData() && ingame_wrk.game == 0
+        && ingame_wrk.difficult == 2 && SavedFatalProfile() && GhostSourcesReady();
+#else
+    return false;
+#endif
+}
+
+static int GhostListKey(unsigned line)
+{
+    return MikuPanXbox::UsesXboxGhostList() ? MikuPanXbox::XboxGhostOrder[line]
+                                           : static_cast<int>(line);
+}
+
+static GLIST_INDEX GhostListState(unsigned line)
+{
+    const int key = GhostListKey(line);
+    if (key >= 0)
+        return glist_index[key];
+    const auto offset = MikuPanXbox::ExtraGhostStateOffset(-key - 1);
+    const auto& save = MikuPanXbox::save_extension;
+    return {static_cast<char>(save[offset]), static_cast<char>(save[offset + 1])};
+}
+
+static void MarkGhostListRead(unsigned line)
+{
+    const int key = GhostListKey(line);
+    if (key >= 0)
+        glist_index[key].new_flg = 0;
+    else
+        MikuPanXbox::save_extension[MikuPanXbox::ExtraGhostStateOffset(-key - 1) + 1] = 0;
+}
+
+static void RecordExtraGhost(unsigned index)
+{
+    MikuPanXbox::PrepareSaveExtension();
+    MikuPanXbox::save_extension[MikuPanXbox::ExtraGhostStateOffset(index)] = 1;
+}
+
+static void DrawXboxGhostText(const char* text, int x, int y, u_char gray, u_char alpha)
+{
+    STR_DAT style{};
+    style.str = reinterpret_cast<u_char*>(const_cast<char*>(text));
+    style.pos_x = x;
+    style.pos_y = y;
+    style.r = gray;
+    style.g = gray;
+    style.b = gray;
+    style.alpha = alpha;
+    style.pri = 0x5000;
+    DISP_STR draw;
+    CopyStrDToStr(&draw, &style);
+    SetMessageV2(&draw);
+}
+
+static void DrawXboxGhostThumbnail(unsigned extra, u_char alpha)
+{
+    int constexpr width = 256;
+    int constexpr height = 128;
+    static std::array<MikuPan_TextureInfo, MikuPanXbox::ExtraGhostCount> textures{};
+    auto& texture = textures[extra];
+    if (!texture.id)
+    {
+        const auto rgba = MikuPanXbox::GhostListThumbnailRgba(extra);
+        if (rgba.size() != width * height * 4)
+            return;
+        SDL_Surface* surface = SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGBA32,
+            const_cast<std::uint8_t*>(rgba.data()), width * 4);
+        if (surface)
+        {
+            texture.id = MikuPan_GPUCreateTextureFromSurface(surface);
+            SDL_DestroySurface(surface);
+        }
+        if (!texture.id)
+            return;
+    }
+
+    DISP_SPRT draw{};
+    CopySprDToSpr(&draw, &spr_dat[ITM_CAM_FLR]);
+    draw.tex0 = SCE_GS_SET_TEX0_1(0, 4, SCE_GS_PSMCT32, 8, 7, 1,
+        SCE_GS_MODULATE, 0, SCE_GS_PSMCT32, 0, 0, 0);
+    draw.tex1 = SCE_GS_SET_TEX1_1(1, 0, SCE_GS_LINEAR, SCE_GS_LINEAR_MIPMAP_LINEAR, 0, 0, 0);
+    draw.u = 1;
+    draw.v = 1;
+    draw.w = 190;
+    draw.h = 126;
+    draw.x = 379;
+    draw.y = 157;
+    draw.pri = 0x1d;
+    draw.z = 0x0fffffff - draw.pri;
+    draw.alpha = alpha;
+    DispSprDTextureInfo(&draw, &texture);
+}
+
+void MikuPanXbox::RecordArmoredGhostPhotographed()
+{
+    if (UsesXboxGhostList() && ingame_wrk.msn_no == 4)
+        RecordExtraGhost(0);
+}
+
+const char* MikuPanXbox::XboxGhostSubjectName(unsigned kind, unsigned subject, unsigned chapter)
+{
+    if (!MikuPan_IsJapaneseGameData() || !MikuPanFonts::UsesChineseGlyphGrid())
+        return nullptr;
+    if (IsArmoredWarriorSubject(kind, subject, chapter))
+        return xbox_ghost_text[0].name;
+    if (kind != 4)
+        return nullptr;
+    const auto extra = ExtraHiddenGhostIndex(subject);
+    if (extra == ExtraGhostCount)
+        return nullptr;
+    return xbox_ghost_text[extra].name;
+}
 
 #ifdef BUILD_EU_VERSION
 #define LOAD_ADDRESS 0x1d51db0
@@ -148,7 +275,8 @@ void IngameMenuGlst()
             }
             else if (SQUARE_PRESSED() == 1 || CROSS_PRESSED() == 1)
             {
-                if (glist_index[ig_menu_wrk.csr[1]].disp_flg == 1 && glist_index[ig_menu_wrk.csr[1]].new_flg == 1)
+                const auto state = GhostListState(ig_menu_wrk.csr[1]);
+                if (state.disp_flg == 1 && state.new_flg == 1)
                 {
                     switch (CheckGlistComplete(ig_menu_wrk.csr[1]))
                     {
@@ -165,9 +293,9 @@ void IngameMenuGlst()
                     break;
                     }
 
-                    menu_glist.flg = glist_index[ig_menu_wrk.csr[1]].new_flg;
+                    menu_glist.flg = state.new_flg;
 
-                    glist_index[ig_menu_wrk.csr[1]].new_flg = 0;
+                    MarkGhostListRead(ig_menu_wrk.csr[1]);
 
                     SeStartFix(SE_CLIC, 0, 0x1000, 0x1000, 1);
                 }
@@ -456,11 +584,22 @@ void DspLstOfs(u_short start, u_char alpha)
 
     for (i = 0; i < 10; i++)
     {
-        if (glist_index[start+i].disp_flg == 1)
+        const unsigned line = start + i;
+        const auto state = GhostListState(line);
+        if (state.disp_flg == 1)
         {
-            PutRayName(glist_order[start+i].knd, glist_order[start+i].no, glist_order[start+i].msn, 72, i * 30 + 108, 0x808080, alpha);
+            const int key = GhostListKey(line);
+            if (key >= 0)
+            {
+                const auto& entry = glist_order[key];
+                PutRayName(entry.knd, entry.no, entry.msn, 72, i * 30 + 108, 0x808080, alpha);
+            }
+            else if (MikuPanFonts::UsesChineseGlyphGrid())
+            {
+                DrawXboxGhostText(xbox_ghost_text[-key - 1].name, 72, i * 30 + 108, 0x80, alpha);
+            }
 
-            if (glist_index[start+i].new_flg == 1)
+            if (state.new_flg == 1)
             {
                 PutSpriteYW(GLST_COMPLETE, GLST_COMPLETE, 0.0f, i * 30 - 1, 0.0f, 0x808080, alpha, 1.0f, 1.0f, 0, 0xff, 1, 0, 0);
             }
@@ -558,10 +697,12 @@ void DspGdtl(u_char alpha)
 {
     u_char photo_alpha;
     u_int cur;
+    const auto line = ig_menu_wrk.csr[1];
+    const auto state = GhostListState(line);
 
     photo_alpha = 0;
 
-    if (glist_index[ig_menu_wrk.csr[1]].disp_flg == 1)
+    if (state.disp_flg == 1)
     {
         if (menu_glist.flg != 0 && menu_glist.mode != 0)
         {
@@ -569,7 +710,7 @@ void DspGdtl(u_char alpha)
 
             photo_alpha = menu_glist.dtl_alp;
         }
-        else if (glist_index[ig_menu_wrk.csr[1]].new_flg == 1)
+        else if (state.new_flg == 1)
         {
             PolySquareYW(379.0f, 157.0f, 190, 126, 0x808080, (alpha - menu_glist.dtl_alp), 1.0f, 1.0f, 0x1000, 0, 0, 0);
 
@@ -580,7 +721,7 @@ void DspGdtl(u_char alpha)
             photo_alpha = alpha;
         }
 
-        DispGlistPhoto(ig_menu_wrk.csr[1], photo_alpha);
+        DispGlistPhoto(line, photo_alpha);
     }
 
     Sheet(GLST_PHT_DAI, 322, 86, 296, 340, 0x32, alpha);
@@ -607,15 +748,26 @@ void DspGdtl(u_char alpha)
         menu_glist.dtl_alp = 0;
     }
 
-    if (glist_index[ig_menu_wrk.csr[1]].disp_flg == 1)
+    if (state.disp_flg != 1)
+        return;
+
+    const int key = GhostListKey(line);
+    if (key < 0)
     {
-        if (glist_order[ig_menu_wrk.csr[1]].knd == 4)
+        const auto& translated = xbox_ghost_text[-key - 1];
+        PutStringYW(30, translated.room, 469, 122, 0, photo_alpha, 0x5000, 1);
+        if (MikuPanFonts::UsesChineseGlyphGrid())
+            DrawXboxGhostText(translated.detail, 335, 295, 0, photo_alpha);
+    }
+    else
+    {
+        if (glist_order[key].knd == 4)
         {
-            cur = glist_order[ig_menu_wrk.csr[1]].no - 301;
+            cur = glist_order[key].no - 301;
         }
         else
         {
-            cur = ig_menu_wrk.csr[1];
+            cur = key;
         }
 
         PutStringYW(47, cur, 469, 122, 0, photo_alpha, 0x5000, 1);
@@ -793,6 +945,11 @@ void ReSetGhostList(PICTURE_WRK new_pic)
         switch(ray_knd)
         {
         case 1:
+            if (IsArmoredWarriorSubject(ray_knd, ray_no, ray_msn))
+            {
+                MikuPanXbox::RecordArmoredGhostPhotographed();
+                break;
+            }
             edat = jene_dat[ray_msn];
 
             for (i = 0; i < 29; i++)
@@ -921,6 +1078,15 @@ void ReSetGhostList(PICTURE_WRK new_pic)
             break;
         case 4:
         case 5:
+            if (ray_knd == 4 && MikuPanXbox::UsesXboxGhostList())
+            {
+                const auto extra = MikuPanXbox::ExtraHiddenGhostIndex(ray_no);
+                if (extra != MikuPanXbox::ExtraGhostCount)
+                {
+                    RecordExtraGhost(extra);
+                    break;
+                }
+            }
             i = 0;
 
             while (glist_order[i].mdl_no != 0xff)
@@ -938,7 +1104,9 @@ void ReSetGhostList(PICTURE_WRK new_pic)
         }
     }
 
-    if (GetGlistGNum() == 108 && cam_custom_wrk.func_spe[4] == 0)
+    const auto classic_discovered = std::count_if(std::begin(glist_index), std::end(glist_index),
+        [](const GLIST_INDEX& entry) { return entry.disp_flg == 1; });
+    if (classic_discovered == MikuPanXbox::ClassicGhostCount && cam_custom_wrk.func_spe[4] == 0)
     {
         cam_custom_wrk.func_spe[4] = 1;
     }
@@ -946,16 +1114,8 @@ void ReSetGhostList(PICTURE_WRK new_pic)
 
 u_short GetGlistAllNum()
 {
-    u_int i;
-
-    i = 0;
-
-    while (glist_order[i].mdl_no != 0xFF)
-    {
-        i++;
-    }
-
-    return i;
+    return MikuPanXbox::UsesXboxGhostList() ? MikuPanXbox::XboxGhostOrder.size()
+                                          : MikuPanXbox::ClassicGhostCount;
 }
 
 u_short GetGlistGNum()
@@ -966,9 +1126,10 @@ u_short GetGlistGNum()
     i = 0;
     j = 0;
 
-    while (glist_order[i].mdl_no != 0xff)
+    const auto count = GetGlistAllNum();
+    while (i < count)
     {
-        if (glist_index[i].disp_flg == 1)
+        if (GhostListState(i).disp_flg == 1)
         {
             j++;
         }
@@ -988,6 +1149,13 @@ void DispGlistPhoto(u_int line, u_char alpha)
         return;
     }
 
+    const int key = GhostListKey(line);
+    if (key < 0)
+    {
+        DrawXboxGhostThumbnail(-key - 1, alpha);
+        return;
+    }
+    line = key;
     const bool japanese = MikuPan_IsJapaneseGameData();
     switch(glist_order[line].knd)
     {
@@ -1046,48 +1214,24 @@ void DispGlistPhoto(u_int line, u_char alpha)
 
 char CheckGlistComplete(u_int list)
 {
-    u_int i;
-    u_int flg;
-
-    flg = 0;
-
-    if (list == 0xffff)
+    bool final_unread = false;
+    const auto count = GetGlistAllNum();
+    for (unsigned line = 0; line < count; ++line)
     {
-        for (i = 0; i < 108; i++)
-        {
-            if (glist_index[i].new_flg == 1)
-            {
-                return 0;
-            }
-        }
+        if (GhostListState(line).new_flg != 1)
+            continue;
+        if (line != list)
+            return 0;
+        final_unread = true;
     }
-    else
-    {
-        for (i = 0; i < 108; i++)
-        {
-            if (glist_index[i].new_flg == 1)
-            {
-                flg = 1;
-
-                if (i != list)
-                {
-                    return 0;
-                }
-            }
-        }
-    }
-
-    if (flg)
-    {
-        return 2;
-    }
-
-    return 1;
+    return final_unread ? 2 : 1;
 }
 
 char CheckGlistRareGhost(u_int kind, u_int no)
 {
-    if (kind == 4 && (no >= 377 && no < 402))
+    if (kind == 4 && ((no >= 377 && no < 402)
+        || (MikuPanXbox::UsesXboxGhostList()
+            && MikuPanXbox::ExtraHiddenGhostIndex(no) != MikuPanXbox::ExtraGhostCount)))
     {
         return 1;
     }

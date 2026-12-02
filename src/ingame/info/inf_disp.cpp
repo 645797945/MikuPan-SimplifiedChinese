@@ -9,6 +9,10 @@
 #include "mikupan/gameplay/mikupan_item_icon_hud.h"
 #include "mikupan/rendering/mikupan_renderer.h"
 #include "mikupan/ui/mikupan_ui.h"
+#include "mikupan/xbox/mikupan_xbox_save.h"
+#ifdef _WIN32
+#include "mikupan/xbox/mikupan_xbox_gallery_assets.h"
+#endif
 
 #include "graphics/graph2d/effect.h"
 #include "graphics/graph2d/effect_ene.h"
@@ -346,7 +350,7 @@ static void FndrInit()
     new_inf.dsp_dmg_flg = 0;
     new_inf.rmp_alp = 0;
 
-    for (i = 0; i < 3; i++)
+    for (i = 0; i < 7; i++)
     {
         new_inf.shot_kind[i] = 0;
     }
@@ -3194,52 +3198,300 @@ static void BukiyouMan(short int px, short int py)
     }
 }
 
+#ifdef _WIN32
+namespace
+{
+constexpr int kJustKillLabelWidth = MikuPan::Xbox::JustKillSpriteWidth;
+constexpr int kJustKillLabelHeight = MikuPan::Xbox::JustKillSpriteHeight;
+
+// GS texture dimensions are powers of two. Upload the 179x15 crop into the
+// top-left of a 256x16 texture so DispSprDTextureInfo's TEX0-derived UVs
+// address exactly the label without scaling it or sampling the padding.
+constexpr int kJustKillTextureWidth = 256;
+constexpr int kJustKillTextureHeight = 16;
+constexpr int kJustKillPriority = 0x23000;
+constexpr float kJustKillOffsetX = -19.0f;
+constexpr float kJustKillOffsetY = -16.0f;
+
+MikuPan_TextureInfo just_kill_textures[2] = {};
+bool just_kill_texture_attempted[2] = {false, false};
+
+bool EnsureJustKillHudTexture(int row)
+{
+    if (just_kill_textures[row].id != 0)
+    {
+        return true;
+    }
+
+    if (just_kill_texture_attempted[row])
+    {
+        return false;
+    }
+
+    const std::span<const std::uint8_t> rgba =
+        MikuPan::Xbox::JustKillSpriteRgba(row != 0);
+    const std::size_t expected =
+        (std::size_t)kJustKillLabelWidth * kJustKillLabelHeight * 4;
+
+    if (rgba.size() != expected)
+    {
+        return false;
+    }
+
+    just_kill_texture_attempted[row] = true;
+
+    unsigned char padded[kJustKillTextureWidth * kJustKillTextureHeight * 4] = {};
+
+    for (int y = 0; y < kJustKillLabelHeight; y++)
+    {
+        memcpy(padded + y * kJustKillTextureWidth * 4,
+               rgba.data() + y * kJustKillLabelWidth * 4,
+               (std::size_t)kJustKillLabelWidth * 4);
+    }
+
+    const unsigned int texture_id = MikuPan_GPUCreateTextureRGBA8(
+        kJustKillTextureWidth, kJustKillTextureHeight, padded,
+        kJustKillTextureWidth * 4, 0, 0);
+
+    if (texture_id == 0)
+    {
+        return false;
+    }
+
+    just_kill_textures[row].id = texture_id;
+    just_kill_textures[row].width = kJustKillTextureWidth;
+    just_kill_textures[row].height = kJustKillTextureHeight;
+    return true;
+}
+
+void EnsureJustKillHudTextures()
+{
+    // The import is all-or-nothing. Keep the highlight row unavailable rather
+    // than drawing a lone additive pass if the normal row cannot be uploaded.
+    if (EnsureJustKillHudTexture(0))
+    {
+        EnsureJustKillHudTexture(1);
+    }
+}
+} // namespace
+#endif
+
+static int MikuPan_JustKillHudSourceAvailable()
+{
+#ifdef _WIN32
+    const std::size_t expected =
+        (std::size_t)MikuPan::Xbox::JustKillSpriteWidth *
+        MikuPan::Xbox::JustKillSpriteHeight * 4;
+
+    return MikuPan::Xbox::JustKillSpriteRgba(false).size() == expected
+        && MikuPan::Xbox::JustKillSpriteRgba(true).size() == expected;
+#else
+    return 0;
+#endif
+}
+
+void MikuPan_ReleaseJustKillHudTextures()
+{
+#ifdef _WIN32
+    const bool renderer_alive = MikuPan_GPUGetDevice() != nullptr;
+
+    for (int row = 0; row < 2; row++)
+    {
+        if (renderer_alive && just_kill_textures[row].id != 0)
+        {
+            MikuPan_GPUReleaseTexture(just_kill_textures[row].id);
+        }
+
+        just_kill_textures[row] = {};
+        just_kill_texture_attempted[row] = false;
+    }
+#endif
+}
+
+static void MikuPan_DrawJustKillHudLabel(float x, float y, u_char alpha,
+                                         int highlight)
+{
+#ifdef _WIN32
+    if (alpha == 0)
+    {
+        return;
+    }
+
+    EnsureJustKillHudTextures();
+
+    MikuPan_TextureInfo &texture =
+        just_kill_textures[highlight != 0 ? 1 : 0];
+
+    if (texture.id == 0)
+    {
+        return;
+    }
+
+    DISP_SPRT ds = {};
+
+    ds.att = MIKUPAN_SPRITE_SMOOTHABLE;
+    ds.u = 0;
+    ds.v = 0;
+    ds.w = (u_int)kJustKillLabelWidth;
+    ds.h = (u_int)kJustKillLabelHeight;
+    ds.x = x + kJustKillOffsetX;
+    ds.y = y + kJustKillOffsetY;
+    ds.crx = ds.x + (ds.w >> 1);
+    ds.cry = ds.y + (ds.h >> 1);
+    ds.csx = ds.crx;
+    ds.csy = ds.cry;
+    ds.z = 0x0fffffff - (u_int)kJustKillPriority;
+    ds.scw = 1.0f;
+    ds.sch = 1.0f;
+    ds.rot = 0.0f;
+    ds.tex0 = SCE_GS_SET_TEX0_1(0, 4, SCE_GS_PSMCT32, 8, 4, 1,
+                                SCE_GS_MODULATE, 0, SCE_GS_PSMCT32, 0, 0, 0);
+    ds.tex1 = SCE_GS_SET_TEX1_1(1, 0, SCE_GS_LINEAR,
+                                SCE_GS_LINEAR_MIPMAP_LINEAR, 0, 0, 0);
+    ds.texa = SCE_GS_SET_TEXA(0, 1, 128);
+    ds.alphar = highlight != 0
+        ? SCE_GS_SET_ALPHA_1(SCE_GS_ALPHA_CS, SCE_GS_ALPHA_ZERO,
+                             SCE_GS_ALPHA_AS, SCE_GS_ALPHA_CD, 0)
+        : SCE_GS_SET_ALPHA_1(SCE_GS_ALPHA_CS, SCE_GS_ALPHA_CD,
+                             SCE_GS_ALPHA_AS, SCE_GS_ALPHA_CD, 0);
+    ds.zbuf = SCE_GS_SET_ZBUF_1(0x8c, SCE_GS_PSMCT24, 0);
+    ds.test = SCE_GS_SET_TEST_1(1, SCE_GS_ALPHA_GREATER, 0,
+                                SCE_GS_AFAIL_KEEP, 0, 0, 1,
+                                SCE_GS_DEPTH_GEQUAL);
+    ds.gftg = (u_long)SCE_GS_XYZF2
+        | ((u_long)SCE_GS_XYZ2 << (4 * 1))
+        | ((u_long)SCE_GS_RGBAQ << (4 * 2));
+    ds.pri = (u_int)kJustKillPriority;
+    ds.r = 0x80;
+    ds.g = 0x80;
+    ds.b = 0x80;
+    ds.alpha = alpha;
+    ds.col = 0;
+
+    if (highlight == 0)
+    {
+        // The normal PS2 tag pass is blnd=0; DispSprDTextureInfo consumes the
+        // external texture under exactly that GS alpha mode.
+        DispSprDTextureInfo(&ds, &texture);
+        return;
+    }
+
+    // The Xbox XBE draws the highlight row with the PS2 tag's second,
+    // blnd=1 additive pass. DispSprDTextureInfo only binds an external
+    // texture for MIKUPAN_GS_ALPHA_NORMAL, so the additive pass uses the
+    // renderer's existing external-texture additive sprite path with the same
+    // PutSpriteYW geometry, priority and depth state.
+    const float tex_w = (float)texture.width;
+    const float tex_h = (float)texture.height;
+    const float u0 = (float)ds.u / tex_w + 0.5f / tex_w;
+    const float u1 = ((float)ds.u + (float)ds.w) / tex_w - 0.5f / tex_w;
+    const float v0 = (float)ds.v / tex_h + 0.5f / tex_h;
+    const float v1 = ((float)ds.v + (float)ds.h) / tex_h - 0.5f / tex_h;
+
+    float ndc[4][2] = {};
+    const float left = ds.x;
+    const float top = ds.y;
+    const float right = ds.x + (float)ds.w;
+    const float bottom = ds.y + (float)ds.h;
+    const float render_width = (float)MikuPan_GetRenderResolutionWidth();
+    const float render_height = (float)MikuPan_GetRenderResolutionHeight();
+
+    MikuPan_ConvertPs2ScreenCoordToNDCMaintainAspectRatio(
+        ndc[0], render_width, render_height, left, top);
+    MikuPan_ConvertPs2ScreenCoordToNDCMaintainAspectRatio(
+        ndc[1], render_width, render_height, right, top);
+    MikuPan_ConvertPs2ScreenCoordToNDCMaintainAspectRatio(
+        ndc[2], render_width, render_height, left, bottom);
+    MikuPan_ConvertPs2ScreenCoordToNDCMaintainAspectRatio(
+        ndc[3], render_width, render_height, right, bottom);
+
+    const float z = MikuPan_ConvertGsDepthToNDC((float)ds.z);
+    const float r = (float)ds.r / 128.0f;
+    const float g = (float)ds.g / 128.0f;
+    const float b = (float)ds.b / 128.0f;
+    const float a = (float)ds.alpha / 128.0f;
+
+    float vertices[6][12] =
+    {
+        {u0, v0, 0.0f, 0.0f, r, g, b, a, ndc[0][0], ndc[0][1], z, 1.0f},
+        {u1, v0, 0.0f, 0.0f, r, g, b, a, ndc[1][0], ndc[1][1], z, 1.0f},
+        {u1, v1, 0.0f, 0.0f, r, g, b, a, ndc[3][0], ndc[3][1], z, 1.0f},
+        {u0, v0, 0.0f, 0.0f, r, g, b, a, ndc[0][0], ndc[0][1], z, 1.0f},
+        {u1, v1, 0.0f, 0.0f, r, g, b, a, ndc[3][0], ndc[3][1], z, 1.0f},
+        {u0, v1, 0.0f, 0.0f, r, g, b, a, ndc[2][0], ndc[2][1], z, 1.0f},
+    };
+
+    MikuPan_RenderTextureIdClipTriangles3DRaw(
+        texture.id, texture.width, texture.height, &vertices[0][0], 6,
+        MIKUPAN_DEPTH_GEQUAL, MIKUPAN_GPU_BLEND_ADDITIVE);
+#else
+    (void)x;
+    (void)y;
+    (void)alpha;
+    (void)highlight;
+#endif
+}
+
+static void AddShotKind(u_char kind)
+{
+    if (new_inf.shot_num < 7)
+    {
+        new_inf.shot_kind[new_inf.shot_num] = kind;
+        new_inf.shot_num++;
+    }
+}
+
 static void DameDameInit()
 {
     int i;
 
-    for (i = 0; i < 4; i++)
+    for (i = 0; i < 7; i++)
     {
         new_inf.shot_kind[i] = 0xff;
-        new_inf.shot_kind2 = 0xff;
     }
 
+    new_inf.shot_kind2 = 0xff;
     new_inf.shot_num = 0;
 
     if (photo_wrk.bonus_sta & 0x20)
     {
-        new_inf.shot_kind[new_inf.shot_num] = 1;
-        new_inf.shot_num++;
+        AddShotKind(1);
     }
 
     if (photo_wrk.bonus_sta & 0x10)
     {
-        new_inf.shot_kind[new_inf.shot_num] = 2;
-        new_inf.shot_num++;
+        AddShotKind(2);
     }
 
     if (photo_wrk.bonus_sta & 0x8)
     {
-        new_inf.shot_kind[new_inf.shot_num] = 3;
-        new_inf.shot_num++;
+        AddShotKind(3);
     }
 
     if (photo_wrk.bonus_sta & 0x2)
     {
-        new_inf.shot_kind[new_inf.shot_num] = 4;
-        new_inf.shot_num++;
+        AddShotKind(4);
     }
 
     if (photo_wrk.bonus_sta & 0x4)
     {
-        new_inf.shot_kind[new_inf.shot_num] = 5;
-        new_inf.shot_num++;
+        AddShotKind(5);
     }
 
     if (photo_wrk.bonus_sta & 0x80)
     {
-        new_inf.shot_kind[new_inf.shot_num] = 6;
-        new_inf.shot_num++;
+        AddShotKind(6);
+    }
+
+    // Set only by the FATAL-guarded photo score path. Do not reserve the row
+    // when the verified Xbox label source is unavailable; the other PS2 tags
+    // keep their existing order and positions.
+    if ((photo_wrk.bonus_sta & 0x1000)
+        && ingame_wrk.game == 0 && ingame_wrk.difficult == 2
+        && MikuPanXbox::SavedFatalProfile()
+        && MikuPan_JustKillHudSourceAvailable())
+    {
+        AddShotKind(7);
     }
 
     if (photo_wrk.bonus_sta & 0x100)
@@ -3356,13 +3608,19 @@ static void GekisyaBoyGeisyaGirl(short int px, short int py)
         y[4] = 377;
         y[5] = 393;
     break;
+    case 7:
+        for (i = 0; i < 7; i++)
+        {
+            y[i] = 313 + i * 16;
+        }
+    break;
     }
 
     i = 0;
 
     SetSprFile(MikuPan_GetHostAddress(PL_LIFE_PK2_ADDRESS));
 
-    while (y[i] != -1)
+    while (i < 7 && i < new_inf.shot_num && y[i] != -1)
     {
         switch(new_inf.shot_kind[i])
         {
@@ -3430,6 +3688,17 @@ static void GekisyaBoyGeisyaGirl(short int px, short int py)
             if (alp2 != 0)
             {
                 PutSpriteYW(FND_DM_FNT_SPCIAL, FND_DM_FNT_SPCIAL, mov + px, y[i] + py, 0.0f, 0x808080, alp2, 1.0f, 1.0f, 0, 0xff, 1, 1, 0);
+            }
+        break;
+        case 7:
+            if (alp1 != 0)
+            {
+                MikuPan_DrawJustKillHudLabel(mov + px, y[i] + py, alp1, 0);
+            }
+
+            if (alp2 != 0)
+            {
+                MikuPan_DrawJustKillHudLabel(mov + px, y[i] + py, alp2, 1);
             }
         break;
         }

@@ -3,6 +3,7 @@
 
 #include "typedefs.h"
 
+#include "graphics/motion/mdldat.h"
 #include "graphics/graph3d/light_types.h"
 #include "ingame/camera/camera.h"
 #include "ingame/map/furn_spe/furn_spe.h"
@@ -22,9 +23,9 @@ extern sceVu0FVECTOR fog_param_finder[64];
 extern sceVu0IVECTOR fog_rgb_finder[64];
 extern int disp_frame_counter;
 extern u_char mimchodo_num[];
-extern u_int *pmanmodel[70];
-extern u_int *pmanmpk[70];
-extern u_int *pmanpk2[70];
+extern u_int *pmanmodel[MANMDL_ACTOR_COUNT];
+extern u_int *pmanmpk[MANMDL_ACTOR_COUNT];
+extern u_int *pmanpk2[MANMDL_ACTOR_COUNT];
 extern u_int *pgirlbase;
 extern u_int *pgirlshadow;
 extern u_int *pgirlacs[]; // [2] wrong declaration
@@ -68,6 +69,7 @@ char* appendchar(char *dest, char *source, char *append);
 void SetUnitMatrix(u_int *pmodel);
 void InitializeRoom(RMDL_ADDR *room_tbl);
 void gra3dInitFirst();
+void ManmdlClearActorModel(u_int mdl_no);
 int64_t PlayerModelInit();
 int64_t PlayerAccessoryInit(int64_t addr);
 int64_t SGDLoadInit(u_int *addr, int size);

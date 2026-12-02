@@ -45,6 +45,7 @@
 #include "mikupan/rendering/mikupan_renderer.h"
 #include "mikupan/rendering/mikupan_shader.h"
 #include "mikupan/ui/mikupan_ui_debug.h"
+#include "mikupan/xbox/mikupan_xbox_save.h"
 #include "os/eeiop/eese.h"
 #include "os/key_cnf.h"
 #include "os/pad.h"
@@ -73,6 +74,12 @@ u_short photo_dmg_tbl[] = {
      10,  20,  30,  40,  50,  60,  70,  80,  90, 100, 110,
     120, 130, 140, 150, 160, 170, 180, 190, 200, 210, 250,
 };
+// JP XBE 0x17927c: 24 entries, 10..230 step 10 plus 250. Keep the 22-entry
+// PS2 table above unchanged for every non-FATAL profile.
+static const u_short xbox_photo_dmg_tbl[] = {
+     10,  20,  30,  40,  50,  60,  70,  80,  90, 100, 110, 120,
+    130, 140, 150, 160, 170, 180, 190, 200, 210, 220, 230, 250,
+};
 float photo_dist_ratio[] = {
     1.2f, 1.15f, 1.1f, 1.0f, 0.95f,
     0.9f, 0.85f, 0.8f, 0.75, 0.70f,
@@ -97,6 +104,12 @@ static u_char dmg_step = 0;
 namespace {
 constexpr u_int kShutterHit = 0x400;
 constexpr u_int kShutterChance = 0x20000;
+
+bool IsFatalCombatProfile()
+{
+    return ingame_wrk.game == 0 && ingame_wrk.difficult == 2
+        && MikuPanXbox::SavedFatalProfile();
+}
 
 bool CanTakePhoto()
 {
@@ -2122,14 +2135,24 @@ void EneFrameHitChk()
 
                 if (in_capture_area && (ew->sta & 0x200) && ew->tr_rate != 0)
                 {
-                    ew->sta |= kShutterHit;
-                    if (ew->type == 0 || ew->type == 1)
+                    const bool combat_target = ew->type == 0 || ew->type == 1;
+
+                    // JP XBE 0x2f100..0x2f125: Xbox FATAL gates both
+                    // valid-shot state and charging for combat targets at
+                    // 1500; other photographed types keep their existing path.
+                    // The gate is inactive for PS2 modes.
+                    if (!(combat_target && IsFatalCombatProfile() && dpe > 1500.0f))
                     {
-                        PlyrChargeCtrl(1, ew);
-                    }
-                    else
-                    {
-                        plyr_wrk.charge_rate = 3.0f;
+                        ew->sta |= kShutterHit;
+
+                        if (combat_target)
+                        {
+                            PlyrChargeCtrl(1, ew);
+                        }
+                        else
+                        {
+                            plyr_wrk.charge_rate = 3.0f;
+                        }
                     }
                 }
             }
@@ -2475,12 +2498,16 @@ u_short PhotoDmgChkSub(ENE_WRK *ew)
 {
     u_int i;
     u_char film_up_tbl[5] = { 0, 0, 2, 3, 4 };
+    const bool fat = IsFatalCombatProfile();
+    const u_short *damage_tbl = fat ? xbox_photo_dmg_tbl : photo_dmg_tbl;
+    const u_int damage_last = fat ? 23 : 21;
 
     i = plyr_wrk.charge_num;
 
     if (ew->sta & 0x20000)
     {
-        i += 3;
+        // JP XBE 0x2c8d0: the Xbox shutter index adds 5; PS2 adds 3.
+        i += fat ? 5 : 3;
     }
 
     if (ew->sta & 0x100)
@@ -2490,12 +2517,12 @@ u_short PhotoDmgChkSub(ENE_WRK *ew)
 
     i += film_up_tbl[plyr_wrk.film_no];
 
-    if (i > 21)
+    if (i > damage_last)
     {
-        i = 21;
+        i = damage_last;
     }
 
-    ew->dmg = photo_dmg_tbl[i];
+    ew->dmg = damage_tbl[i];
 
     if (ew->hp <= ew->dmg)
     {
@@ -2636,6 +2663,9 @@ void PhotoPointCulcEne(ENE_WRK *ew, PHOTO_WRK *pw)
     float ratio;
     float ratio_tmp;
     float dist;
+    // JP XBE 0x2c9e0 combat score path. Only story FATAL takes the values
+    // below; every PS2 branch remains the original formula.
+    const bool fatal_combat = IsFatalCombatProfile();
 
     sw = pw->ene;
 
@@ -2656,6 +2686,7 @@ void PhotoPointCulcEne(ENE_WRK *ew, PHOTO_WRK *pw)
     {
     case PMODE_NORMAL:
     case 1:
+    {
         sw->dmg = ew->dmg;
 
         if (ew->sta & 0x80000000 && (ew->sta & 0x800) == 0)
@@ -2687,7 +2718,23 @@ void PhotoPointCulcEne(ENE_WRK *ew, PHOTO_WRK *pw)
         {
             dist = ew->dist_p_e - ew->dat->hit_rng;
 
-            if (dist <= 1000.0f)
+            if (fatal_combat)
+            {
+                if (dist <= 1000.0f)
+                {
+                    dist = (1000.0f - dist) * 0.0006f + 1.0f;
+                }
+                else
+                {
+                    if (dist > 2000.0f)
+                    {
+                        dist = 2000.0f;
+                    }
+
+                    dist = (2000.0f - dist) * 0.0005f + 0.5f;
+                }
+            }
+            else if (dist <= 1000.0f)
             {
                 dist = ((1000.0f - dist) / 1000.0f) * 0.6f + 1.0f;
             }
@@ -2704,7 +2751,44 @@ void PhotoPointCulcEne(ENE_WRK *ew, PHOTO_WRK *pw)
 
         ratio *= dist;
 
-        if (ew->dist_c_e <= 10.0f)
+        if (fatal_combat)
+        {
+            if (ew->dist_c_e <= 15.0f)
+            {
+                point++;
+
+                ratio_tmp = 2.1f;
+
+                pw->bonus_sta |= 0x4;
+            }
+            else
+            {
+                dist = ew->dist_c_e;
+
+                if (dist < 30.0f)
+                {
+                    ratio_tmp = (30.0f - dist) * 0.013333328999578953f + 1.7f;
+                }
+                else if (dist < 60.0f)
+                {
+                    ratio_tmp = (60.0f - dist) * 0.01333333645015955f + 1.3f;
+                }
+                else if (dist < 90.0f)
+                {
+                    ratio_tmp = (90.0f - dist) * 0.009999998845160007f + 1.0f;
+                }
+                else
+                {
+                    if (dist > 120.0f)
+                    {
+                        dist = 120.0f;
+                    }
+
+                    ratio_tmp = (120.0f - dist) * 0.010000000707805157f + 0.7f;
+                }
+            }
+        }
+        else if (ew->dist_c_e <= 10.0f)
         {
             point++;
 
@@ -2743,11 +2827,22 @@ void PhotoPointCulcEne(ENE_WRK *ew, PHOTO_WRK *pw)
 
         ratio *= ratio_tmp;
 
-        if (plyr_wrk.charge_num >= charge_max_tbl[cam_custom_wrk.charge_max])
+        const bool full_charge =
+            plyr_wrk.charge_num >= charge_max_tbl[cam_custom_wrk.charge_max];
+
+        if (full_charge)
         {
             point += 2;
 
-            ratio *= photo_charge_ratio[cam_custom_wrk.charge_max];
+            if (fatal_combat)
+            {
+                static const float xbox_charge_ratio[] = {1.3f, 1.4f, 1.5f, 1.6f};
+                ratio *= xbox_charge_ratio[cam_custom_wrk.charge_max];
+            }
+            else
+            {
+                ratio *= photo_charge_ratio[cam_custom_wrk.charge_max];
+            }
 
             pw->bonus_sta |= 0x40;
 
@@ -2755,9 +2850,13 @@ void PhotoPointCulcEne(ENE_WRK *ew, PHOTO_WRK *pw)
             {
                 pw->bonus_sta |= 0x20;
 
-                ratio *= 1.3f;
+                ratio *= fatal_combat ? 2.0f : 1.3f;
             }
 
+        }
+        else if (fatal_combat && (ew->sta & 0x800))
+        {
+            ratio *= 1.8f;
         }
 
         if (ew->tr_rate < 10)
@@ -2778,7 +2877,31 @@ void PhotoPointCulcEne(ENE_WRK *ew, PHOTO_WRK *pw)
 
         if (ew->dmg >= ew->hp)
         {
-            if (pw->bonus_sta & 0x20)
+            if (fatal_combat)
+            {
+                if (ew->sta & 0x800)
+                {
+                    ratio *= 1.5f;
+
+                    pw->bonus_sta |= 0x80;
+                }
+                else
+                {
+                    ratio *= 1.1f;
+                }
+
+                if (ew->dmg == ew->hp)
+                {
+                    // PhotoDmgChkSub assigns this shot's nonzero damage before
+                    // scoring, and EneDmgChk applies hp damage later, so this
+                    // is the exact pre-hit remaining HP; a 0/0 stale pair is
+                    // not reachable for a combat target here.
+                    pw->bonus_sta |= 0x1000;
+
+                    ratio *= 1.1f;
+                }
+            }
+            else if (pw->bonus_sta & 0x20)
             {
                 ratio *= 1.6f;
 
@@ -2794,7 +2917,10 @@ void PhotoPointCulcEne(ENE_WRK *ew, PHOTO_WRK *pw)
         }
         else
         {
-            ratio *= 0.7f;
+            if (!fatal_combat)
+            {
+                ratio *= 0.7f;
+            }
         }
 
         if (ew->stm_view != 0)
@@ -2826,7 +2952,7 @@ void PhotoPointCulcEne(ENE_WRK *ew, PHOTO_WRK *pw)
         sw->ratio = ratio;
 
         if (ew->sta & 0x800) {
-            point += 4;
+            point += fatal_combat ? 5 : 4;
         }
 
         if (ew->type == 0)
@@ -2839,6 +2965,11 @@ void PhotoPointCulcEne(ENE_WRK *ew, PHOTO_WRK *pw)
         }
 
         sw->point = point + (int)point_plus;
+
+        if (fatal_combat)
+        {
+            sw->point += ew->dat->hp / 10;
+        }
 
         if ((int)(sw->point * sw->ratio) < ew->dmg)
         {
@@ -2857,7 +2988,8 @@ void PhotoPointCulcEne(ENE_WRK *ew, PHOTO_WRK *pw)
         {
             pw->ene_dead = ew->dat->hint_pic;
         }
-    break;
+        break;
+    }
     case 2:
         sw->point = ew->dat->point_base;
 
@@ -4965,7 +5097,7 @@ void PlyrMessageDisp(void)
             eff_blur_off = 0;
         }
     }
-    else if (ev_wrk.btl_lock != 0)
+    else if (ev_wrk.btl_lock != 0 || ArmoredWarriorSealMessageActive())
     {
         LockBattleDoorOpenMSGDisp();
     }

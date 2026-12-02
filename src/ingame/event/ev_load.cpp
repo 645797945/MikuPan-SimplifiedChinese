@@ -23,6 +23,15 @@
 #include "mikupan/debug/mikupan_logging_c.h"
 #include "mikupan/io/mikupan_file.h"
 #include "mikupan/mikupan_memory.h"
+#include "mikupan/xbox/mikupan_xbox_documents.h"
+#include "mikupan/xbox/mikupan_xbox_save.h"
+#ifdef _WIN32
+#include "mikupan/xbox/mikupan_xbox_armored_action.h"
+#include "mikupan/xbox/mikupan_xbox_armored_assets.h"
+#include "mikupan/xbox/mikupan_xbox_texture.h"
+#include <array>
+#include <vector>
+#endif
 #include "os/eeiop/adpcm/ea_cmd.h"
 #include "os/eeiop/adpcm/ea_ctrl.h"
 #include "os/eeiop/cdvd/eecdvd.h"
@@ -228,6 +237,115 @@ void LoadUncoverCtrl(void)
     }
 }
 
+#ifdef _WIN32
+namespace
+{
+constexpr int ArmoredProjectileAddress = 0xd00000;
+bool armored_model_registered;
+bool armored_projectiles_registered;
+std::vector<std::uint8_t> armored_model_source;
+
+bool IsArmoredAnimationRecord(const MSN_LOAD_DAT& data)
+{
+    return data.file_type == FILE_TYPE_BENE_MOT && data.file_no == M037_TOUSHU_ANM
+        && data.tmp_no == MANMDL_XBOX_ARMORED_ACTOR && data.addr == ANIM_ADDRESS;
+}
+
+MSN_LOAD_DAT* ArmoredMissionLoadTable()
+{
+    static auto table = [] {
+        std::array<MSN_LOAD_DAT, std::size(msn4_title_load_dat)> data{};
+        for (std::size_t i = 0; i < data.size(); ++i)
+        {
+            auto& entry = data[i];
+            entry = msn4_title_load_dat[i];
+            if (entry.file_no == M027_KONNA_MDL && entry.addr == MODEL_ADDRESS)
+                entry = {M900_ONNRYOU_MPK, FILE_TYPE_ENE_MDL, 0, ArmoredProjectileAddress};
+            else if (entry.file_no == M027_KONNA_ANM && entry.addr == ANIM_ADDRESS)
+                entry = {M037_TOUSHU_ANM, FILE_TYPE_BENE_MOT, MANMDL_XBOX_ARMORED_ACTOR,
+                         ANIM_ADDRESS};
+            else if (entry.file_type == FILE_TYPE_SE && entry.addr == SE_ADDRNO_GHOST2)
+                entry.file_no = SG037_TOUSHU_BD;
+        }
+        return data;
+    }();
+    return table.data();
+}
+
+bool PrepareArmoredModel()
+{
+    if (MikuPan::Xbox::ArmoredActionSourceBytes().empty())
+        return false;
+
+    std::string error;
+    if (MikuPan::Xbox::ReadArmoredModel(armored_model_source, error)
+        && MikuPan::Xbox::LoadCharacterTextureRegistry(error))
+        return true;
+
+    armored_model_source.clear();
+    warn_log("Could not prepare Xbox armored warrior: %s", error.c_str());
+    return false;
+}
+
+void RegisterArmoredModel(const MSN_LOAD_DAT& data)
+{
+    if (armored_model_source.empty() && !PrepareArmoredModel())
+        return;
+
+    auto* model = static_cast<u_int*>(MikuPan_GetHostPointer(MODEL_ADDRESS));
+    auto* animation = static_cast<u_int*>(MikuPan_GetHostPointer(data.addr));
+    // The converted file is an MPK. An ordinary actor expects an outer PAK
+    // with a kind-5 MPK followed by a kind-6 texture PAK.
+    constexpr u_int outer_header[] = {2, 0, 0, 0};
+    const u_int mesh_header[] = {static_cast<u_int>(armored_model_source.size()), 5, 0, 0};
+    constexpr u_int texture_record[] = {32, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    auto* payload = reinterpret_cast<u_char*>(model);
+    memcpy(payload, outer_header, sizeof(outer_header));
+    payload += sizeof(outer_header);
+    memcpy(payload, mesh_header, sizeof(mesh_header));
+    payload += sizeof(mesh_header);
+    memcpy(payload, armored_model_source.data(), armored_model_source.size());
+    payload += armored_model_source.size();
+    memcpy(payload, texture_record, sizeof(texture_record));
+    armored_model_source.clear();
+    armored_model_registered = ManmdlRegisterOrdinaryActor(
+        MANMDL_XBOX_ARMORED_ACTOR, model, MANMDL_ANM_CONTROL_TOUSHU, animation) != 0xff;
+    if (!armored_model_registered)
+        warn_log("Could not register the Xbox armored warrior model and animation");
+}
+} // namespace
+#endif
+
+bool ArmoredWarriorResourcesResident()
+{
+#ifdef _WIN32
+    return armored_model_registered && armored_projectiles_registered;
+#else
+    return false;
+#endif
+}
+
+void ClearArmoredWarriorResources()
+{
+#ifdef _WIN32
+    if (armored_model_registered)
+    {
+        MikuPan_MeshCache_Flush();
+        ManmdlRetireOrdinaryActor(MANMDL_XBOX_ARMORED_ACTOR, MANMDL_ANM_CONTROL_TOUSHU,
+                                  static_cast<u_int*>(MikuPan_GetHostPointer(ANIM_ADDRESS)));
+    }
+    if (armored_projectiles_registered)
+    {
+        for (int actor = MANMDL_FIRST_PROJECTILE_ACTOR; actor <= MANMDL_LAST_PROJECTILE_ACTOR;
+             ++actor)
+            ManmdlClearActorModel(actor);
+    }
+    armored_model_registered = false;
+    armored_projectiles_registered = false;
+    armored_model_source.clear();
+#endif
+}
+
 void MissionTitleInit(int msn_no)
 {
     DataLoadWrkInit();
@@ -257,6 +375,17 @@ void MissionTitleInit(int msn_no)
         mttl_wrk.load_id = StageTitleInit();
     }
     MissionStartMapItemInit(msn_no);
+    MikuPan::Xbox::ActivateNightFourDocuments();
+#ifdef _WIN32
+    if (msn_no == 4 && ingame_wrk.game == 0 && ingame_wrk.difficult == 2
+        && MikuPanXbox::SavedFatalProfile())
+    {
+        MikuPanXbox::PrepareSaveExtension();
+        MikuPanXbox::save_extension[MikuPanXbox::SaveFields::ArmoredSpawned] = 0;
+        MikuPanXbox::save_extension[MikuPanXbox::SaveFields::ArmoredPhase] = 1;
+        PrepareArmoredModel();
+    }
+#endif
     AdpcmMapNoUse();
 }
 
@@ -381,7 +510,12 @@ int MissionTitleLoad(int msn_no)
         return 0;
     }
     
-    if (msn_title_load_dat[msn_no][mttl_wrk.load_count].file_no == 0xFFFF)
+    auto* load_table = msn_title_load_dat[msn_no];
+#ifdef _WIN32
+    if (msn_no == 4 && (!armored_model_source.empty() || armored_projectiles_registered))
+        load_table = ArmoredMissionLoadTable();
+#endif
+    if (load_table[mttl_wrk.load_count].file_no == 0xFFFF)
     {
         mttl_wrk.load_mode = MT_LOAD_MODE_RREQ;
         mttl_wrk.load_count = 0;
@@ -390,15 +524,15 @@ int MissionTitleLoad(int msn_no)
     {
         if (IsLoadEnd(mttl_wrk.load_id))
         {
-            MissionDataLoadAfterInit(msn_title_load_dat[msn_no] + mttl_wrk.load_count);
-            SetDataLoadWrk(msn_title_load_dat[msn_no] + mttl_wrk.load_count);
+            MissionDataLoadAfterInit(load_table + mttl_wrk.load_count);
+            SetDataLoadWrk(load_table + mttl_wrk.load_count);
             mttl_wrk.load_mode = MT_LOAD_MODE_DREQ;
             mttl_wrk.load_count++;
         }
     }
     else if (mttl_wrk.load_mode == MT_LOAD_MODE_DREQ)
     {
-        mttl_wrk.load_id = MissionDataLoadReq(&msn_title_load_dat[msn_no][mttl_wrk.load_count]);
+        mttl_wrk.load_id = MissionDataLoadReq(load_table + mttl_wrk.load_count);
         mttl_wrk.load_mode = MT_LOAD_MODE_DATA;
     }
     else if (mttl_wrk.load_mode == MT_LOAD_MODE_RREQ)
@@ -505,6 +639,9 @@ int MissionDataLoadReq(MSN_LOAD_DAT* dat)
     {
         if (dat->file_type == FILE_TYPE_BENE_MOT)
         {
+#ifdef _WIN32
+            if (!IsArmoredAnimationRecord(*dat))
+#endif
             LoadEneDmgTex(dat->tmp_no, (u_int *)MikuPan_GetHostPointer(dat->addr + ENE_DMG_TEX_BASE_ADDRESS));
             ret = LoadReq(dat->file_no, (int64_t)dat->addr);
         }
@@ -550,10 +687,22 @@ void MissionDataLoadAfterInit(MSN_LOAD_DAT* dat)
 
         case FILE_TYPE_ENE_MDL:
             motInitEnemyMdl((u_int *)MikuPan_GetHostPointer(dat->addr), dat->file_no - M000_MIKU_MDL);
+#ifdef _WIN32
+            if (dat->file_no == M900_ONNRYOU_MPK && dat->addr == ArmoredProjectileAddress
+                && ingame_wrk.msn_no == 4 && MikuPanXbox::SavedFatalProfile())
+                armored_projectiles_registered = true;
+#endif
             break;
 
         case FILE_TYPE_BENE_MOT:
         case FILE_TYPE_ENE_MOT:
+#ifdef _WIN32
+            if (IsArmoredAnimationRecord(*dat))
+            {
+                RegisterArmoredModel(*dat);
+                break;
+            }
+#endif
             motInitEnemyAnm((u_int *)MikuPan_GetHostPointer(dat->addr), dat->tmp_no, dat->file_no -  M000_MIKU_ANM);
             break;
         

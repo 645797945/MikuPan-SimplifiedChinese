@@ -11,6 +11,7 @@
 #include "main/glob.h"
 #include "mikupan/io/mikupan_controller.h"
 #include "mikupan/io/mikupan_file.h"
+#include "mikupan/xbox/mikupan_xbox_save.h"
 #include "graphics/graph2d/tim2.h"
 #include "mikupan/rendering/mikupan_font_textures.h"
 #include "os/eeiop/eese.h"
@@ -149,6 +150,63 @@ int camera_sub_abi_point[5] = {
 int camera_spe_abi_point[5] = {
     42000, 64000, 80000, 74000, 96000,
 };
+
+static bool IsFatalCombatProfile()
+{
+    return ingame_wrk.game == 0 && ingame_wrk.difficult == 2
+        && MikuPanXbox::SavedFatalProfile();
+}
+
+static int CameraSpecialAbilityPrice(int index)
+{
+    static const int xbox_special_price[5] = {
+        64000, 76000, 80000, 92000, 98000,
+    };
+
+    if (index < 0 || index >= 5)
+    {
+        // The menu owns exactly five special and five auxiliary slots.
+        return 0x7fffffff;
+    }
+
+    return IsFatalCombatProfile() ? xbox_special_price[index]
+                                  : camera_spe_abi_point[index];
+}
+
+static int CameraPowerCost(int attribute, int level)
+{
+    // JP XBE 0x19d2e8: verified FATAL power table; same attribute/level axes
+    // as the PS2 table above.
+    static const int xbox_power_price[3][3] = {
+        { 4000, 12000, 36000 },
+        { 3000,  9000, 27000 },
+        { 6000, 18000, 54000 },
+    };
+
+    if (attribute < 0 || attribute >= 3 || level < 0 || level >= 3)
+    {
+        return 0x7fffffff;
+    }
+
+    return IsFatalCombatProfile() ? xbox_power_price[attribute][level]
+                                  : camera_power_up_point[attribute][level];
+}
+
+static int CameraSubAbilityCost(int index)
+{
+    // JP XBE 0x19d30c: verified FATAL auxiliary-ability table.
+    static const int xbox_sub_price[5] = {
+        24000, 27000, 18000, 32000, 20000,
+    };
+
+    if (index < 0 || index >= 5)
+    {
+        return 0x7fffffff;
+    }
+
+    return IsFatalCombatProfile() ? xbox_sub_price[index]
+                                  : camera_sub_abi_point[index];
+}
 
 static CAM_DSP cam_dsp;
 
@@ -486,7 +544,7 @@ void CameraCustomPowerUp(char *err)
                 }
                 else if (*pow[cmr_menu_wrk.csr[2]] != 3)
                 {
-                    if (cam_custom_wrk.point >= camera_power_up_point[cmr_menu_wrk.csr[2]][*pow[cmr_menu_wrk.csr[2]]])
+                    if (cam_custom_wrk.point >= CameraPowerCost(cmr_menu_wrk.csr[2], *pow[cmr_menu_wrk.csr[2]]))
                     {
                         cmr_menu_wrk.yn_mode = 1;
 
@@ -550,7 +608,7 @@ void CameraCustomPowerUp(char *err)
                 }
                 else
                 {
-                    cam_custom_wrk.point = cam_custom_wrk.point - camera_power_up_point[cmr_menu_wrk.csr[2]][*pow[cmr_menu_wrk.csr[2]]];
+                    cam_custom_wrk.point = cam_custom_wrk.point - CameraPowerCost(cmr_menu_wrk.csr[2], *pow[cmr_menu_wrk.csr[2]]);
 
                     (*pow[cmr_menu_wrk.csr[2]])++;
 
@@ -644,7 +702,7 @@ void CameraCustomSubAbility(char *err)
                 }
                 else if (cam_custom_wrk.func_sub[cmr_menu_wrk.csr[3]] == 1)
                 {
-                    if (cam_custom_wrk.point >= camera_sub_abi_point[cmr_menu_wrk.csr[3]])
+                    if (cam_custom_wrk.point >= CameraSubAbilityCost(cmr_menu_wrk.csr[3]))
                     {
                         cmr_menu_wrk.yn_mode = 1;
                         cmr_menu_wrk.csr[5] = 0;
@@ -727,7 +785,7 @@ void CameraCustomSubAbility(char *err)
                 else
                 {
                     cam_custom_wrk.func_sub[cmr_menu_wrk.csr[3]] = 2;
-                    cam_custom_wrk.point = cam_custom_wrk.point - camera_sub_abi_point[cmr_menu_wrk.csr[3]];
+                    cam_custom_wrk.point = cam_custom_wrk.point - CameraSubAbilityCost(cmr_menu_wrk.csr[3]);
 
                     cmr_menu_wrk.yn_mode = 2;
                 }
@@ -933,7 +991,7 @@ void CameraCustomSpecialAbility(char *err)
                 }
                 else if (cam_custom_wrk.func_spe[cmr_menu_wrk.csr[4]] == 1)
                 {
-                    if (camera_spe_abi_point[cmr_menu_wrk.csr[4]] <= cam_custom_wrk.point)
+                    if (CameraSpecialAbilityPrice(cmr_menu_wrk.csr[4]) <= cam_custom_wrk.point)
                     {
                         SeStartFix(SE_CLIC, 0, 0x1000, 0x1000, 1);
 
@@ -1019,7 +1077,7 @@ void CameraCustomSpecialAbility(char *err)
                 else
                 {
                     cam_custom_wrk.func_spe[cmr_menu_wrk.csr[4]] = 2;
-                    cam_custom_wrk.point = cam_custom_wrk.point - camera_spe_abi_point[cmr_menu_wrk.csr[4]];
+                    cam_custom_wrk.point = cam_custom_wrk.point - CameraSpecialAbilityPrice(cmr_menu_wrk.csr[4]);
 
                     cmr_menu_wrk.yn_mode = 2;
                 }
@@ -1244,19 +1302,19 @@ void CameraDsp(short int pos_x, short int pos_y, u_char alp, u_char msg)
     case 1:
         if (*pow[cmr_menu_wrk.csr[2]] != 3)
         {
-            cost = camera_power_up_point[cmr_menu_wrk.csr[2]][*pow[cmr_menu_wrk.csr[2]]];
+            cost = CameraPowerCost(cmr_menu_wrk.csr[2], *pow[cmr_menu_wrk.csr[2]]);
         }
     break;
     case 2:
         if (cam_custom_wrk.func_sub[cmr_menu_wrk.csr[3]] == 1)
         {
-            cost = camera_sub_abi_point[cmr_menu_wrk.csr[3]];
+            cost = CameraSubAbilityCost(cmr_menu_wrk.csr[3]);
         }
     break;
     case 3:
         if (cam_custom_wrk.func_spe[cmr_menu_wrk.csr[4]] == 1)
         {
-             cost = camera_spe_abi_point[cmr_menu_wrk.csr[4]];
+             cost = CameraSpecialAbilityPrice(cmr_menu_wrk.csr[4]);
         }
     break;
     }

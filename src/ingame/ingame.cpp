@@ -20,6 +20,7 @@
 #include "main/glob.h"// *
 #include "mc/mc_main.h"
 #include "mikupan/mikupan_memory.h"
+#include "mikupan/xbox/mikupan_xbox_save.h"
 #include "os/eeiop/adpcm/ea_ctrl.h"
 #include "os/eeiop/eese.h"
 #include "os/eeiop/se_ev.h"
@@ -40,6 +41,7 @@
 #include "graphics/mov/movie.h"
 #include "graphics/scene/scene.h"
 #include "ingame/plyr/plyr_ctl.h"
+#include "ingame/plyr/unit_ctl.h"
 #include "main/gamemain.h"
 #include "map/item_ctl.h"
 #include "map/map_area.h"
@@ -57,6 +59,57 @@ int ItemGetMain();
 
 int start_msn = 0;
 int msn0_wait_timer = 0;
+
+static void ArmoredWarriorTick()
+{
+    if (ingame_wrk.game != 0 || ingame_wrk.msn_no != 4 || ingame_wrk.difficult != 2
+        || ingame_wrk.mode != INGAME_MODE_NOMAL || !MikuPanXbox::SavedFatalProfile()
+        || !ArmoredWarriorResourcesResident())
+        return;
+
+    auto& spawned = MikuPanXbox::save_extension[MikuPanXbox::SaveFields::ArmoredSpawned];
+    auto& phase = MikuPanXbox::save_extension[MikuPanXbox::SaveFields::ArmoredPhase];
+    auto& position = plyr_wrk.move_box.pos;
+    const float x = position[0];
+    const float z = position[2];
+
+    if (phase == 1 && x > 25500.0f && x < 26500.0f && z > 19000.0f && z < 20000.0f)
+    {
+        DoorKeyLockOnly(41);
+        DoorKeyLockOnly(101);
+        phase = 2;
+    }
+
+    if (phase == 3 && plyr_wrk.mode != PMODE_MSG_DISP)
+    {
+        ReqEneStop(0, 0);
+        phase = 2;
+        return;
+    }
+
+    if (phase == 2 && plyr_wrk.mode == PMODE_NORMAL && find_wrk.mode == 0
+        && CROSS_PRESSED() == 1 && x > 21800.0f && x < 22100.0f
+        && position[1] == -225.0f && z > 24800.0f && z < 24930.0f)
+    {
+        sceVu0FVECTOR seal = {21960.0f, -225.0f, 24980.0f, 0.0f};
+        if (OutSightChk(seal, position, plyr_wrk.move_box.rot[1], 3.1415927f, 300.0f) == 0)
+        {
+            ReqEneStop(1, 0);
+            plyr_wrk.mode = PMODE_MSG_DISP;
+            phase = 3;
+            return;
+        }
+    }
+
+    auto& enemy = ene_wrk[0];
+    if (!spawned && enemy.sta == 0 && x > 19500.0f && x < 20500.0f && z > 38000.0f)
+    {
+        enemy.type = 0;
+        enemy.dat_no = 9;
+        enemy.sta = 2;
+        spawned = 1;
+    }
+}
 
 void InGameCtrl(void)
 {    
@@ -246,6 +299,7 @@ int InGameFirstLoad(void)
 
 void InGameInit(void) 
 {
+    ClearArmoredWarriorResources();
     int next_msn_chk = 0;
     
     if (sys_wrk.load == 1 && mc_msn_flg == 1 || ev_wrk.next_msn == 1)
@@ -629,6 +683,7 @@ void InGameMain()
     
     LoadUncoverCtrl();
 
+    ArmoredWarriorTick();
     gra2dDraw(GRA2D_CALL_IG3);
     AdpcmMapCtrl();
     

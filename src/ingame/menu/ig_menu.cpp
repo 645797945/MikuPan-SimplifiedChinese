@@ -8,6 +8,7 @@
 
 #include "mikupan/mikupan_memory.h"
 #include "mikupan/mikupan_textoverride.h"
+#include "mikupan/xbox/mikupan_xbox_documents.h"
 #include "mikupan/io/mikupan_controller.h"
 #include "mikupan/io/mikupan_file.h"
 #include "mikupan/rendering/mikupan_font_textures.h"
@@ -712,6 +713,9 @@ int64_t GetIngameMSGAddrInGroup(u_char type, int group, int msg_no)
 
 int64_t GetIngameMSGAddr(u_char type, int msg_no)
 {
+    if (const auto* document = MikuPan::Xbox::XboxDocumentMessage(type, msg_no))
+        return reinterpret_cast<int64_t>(document);
+
     int64_t addr;
     char mod_category[16];
 

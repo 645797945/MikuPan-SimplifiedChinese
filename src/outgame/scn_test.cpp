@@ -23,6 +23,9 @@
 #include "graphics/mov/movie.h"
 #include "graphics/scene/fod.h"
 #include "graphics/scene/scene.h"
+#ifdef _WIN32
+#include "mikupan/xbox/mikupan_xbox_scene.h"
+#endif
 #include "graphics/graph2d/effect.h"
 #include "graphics/graph2d/effect_scr.h"
 #include "graphics/graph2d/effect_obj.h"
@@ -362,7 +365,12 @@ int SceneTestLoad()
         if (ScnTestMdlLoadWait() != 0)
         {
             SceneCheckModelEntry(scn_p);
+#ifdef _WIN32
+            if (!MikuPan::Xbox::InitSceneModelsWithPreparedMiku(scn_p))
+                break;
+#else
             SceneAllMdlInit(scn_p);
+#endif
 
             scn_test_wrk.load_status = 6;
         }

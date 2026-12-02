@@ -251,6 +251,7 @@ enum MikuPanSaveLoadString
     kSaveLoadStrInvalidSize,
     kSaveLoadStrCouldNotReadSave,
     kSaveLoadStrCorrupt,
+    kSaveLoadStrXboxMediaRequired,
     kSaveLoadStrIntro,
     kSaveLoadStrNight1st,
     kSaveLoadStrNight2nd,
@@ -262,6 +263,7 @@ enum MikuPanSaveLoadString
     kSaveLoadStrRoomPrefix,
     kSaveLoadStrNormal,
     kSaveLoadStrNightmare,
+    kSaveLoadStrFatal,
     kSaveLoadStrDifficultyPrefix,
     kSaveLoadStrUnknownDate,
     kSaveLoadStrLegacySave,
@@ -289,9 +291,10 @@ static const char* MikuPan_RmlSaveLoadTr(MikuPanSaveLoadString id)
         "Save data updated.", "Load system is not ready.",
         "This save file has an invalid size.",
         "Could not read the save file.", "The save file is corrupt.",
+        "This FATAL save requires the Japanese Xbox ISO or game files in the binary folder.",
         "Intro", "1st Night", "2nd Night", "3rd Night", "4th Night",
         "Clear Data", "Prologue", "Night", "Room",
-        "Normal", "Nightmare", "Difficulty",
+        "Normal", "Nightmare", "FATAL", "Difficulty",
         "Unknown date", "Legacy Save", "Save", "Clear",
         "Item data unavailable", "Play", "Shots", "Points",
     };
@@ -1843,6 +1846,8 @@ static std::string MikuPan_RmlSaveLoadDifficulty(const MC_GAME_HEADER& header)
         return MikuPan_RmlSaveLoadTr(kSaveLoadStrNormal);
     case 1:
         return MikuPan_RmlSaveLoadTr(kSaveLoadStrNightmare);
+    case 2:
+        return MikuPan_RmlSaveLoadTr(kSaveLoadStrFatal);
     default:
         return std::string(MikuPan_RmlSaveLoadTr(kSaveLoadStrDifficultyPrefix))
             + " " + std::to_string(header.difficult);
@@ -2505,9 +2510,12 @@ static bool MikuPan_RmlSaveLoadRead(const MikuPanSaveEntry& entry)
 
     mc_ctrl.rw.header_flg = 0;
     mc_ctrl.rw.size = static_cast<int>(size);
-    if (mcSetLoadFile(mc_ctrl.work_addr, MC_FILE_GAMEDATA1) != 0)
+    const auto load_result = mcSetLoadFile(mc_ctrl.work_addr, MC_FILE_GAMEDATA1);
+    if (load_result != MC_LOAD_FILE_OK)
     {
-        MikuPan_RmlSaveLoadSetStatus(MikuPan_RmlSaveLoadTr(kSaveLoadStrCorrupt), true);
+        const auto message = load_result == MC_LOAD_FILE_XBOX_MEDIA_REQUIRED
+            ? kSaveLoadStrXboxMediaRequired : kSaveLoadStrCorrupt;
+        MikuPan_RmlSaveLoadSetStatus(MikuPan_RmlSaveLoadTr(message), true);
         return false;
     }
 

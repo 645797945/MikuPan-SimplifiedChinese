@@ -5,7 +5,7 @@
 #include "graphics/graph3d/light_types.h"
 #include "typedefs.h"
 
-extern FURN_DAT furn_dat[];
+extern FURN_DAT furn_dat[419];
 extern u_int furn_attr_dat[][5];
 // extern sceVu0FVECTOR furn_photo_center00[];
 // extern sceVu0FVECTOR furn_photo_center01[];
@@ -110,9 +110,10 @@ extern u_int furn_attr_dat[][5];
 // extern sceVu0FVECTOR furn_photo_center100[];
 // extern sceVu0FVECTOR furn_photo_center101[];
 // extern sceVu0FVECTOR furn_photo_center102[];
-extern sceVu0FVECTOR* fpc_dat[];
+extern sceVu0FVECTOR* fpc_dat[113];
 // extern u_char fpc_rot_dat[][8];
 
 FURN_DAT* GetFurnDatP(u_short furn_id);
+void InstallXboxHiddenFurniture();
 
 #endif// INGAME_MAP_FURN_DAT_H

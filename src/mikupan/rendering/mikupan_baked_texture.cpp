@@ -1,4 +1,7 @@
 #include "mikupan_baked_texture.h"
+#ifdef _WIN32
+#include "mikupan/xbox/mikupan_xbox_texture.h"
+#endif
 
 #include "mikupan/bake/mikupan_bake.h"
 #include "mikupan/bake/mikupan_bake_format.h"
@@ -650,6 +653,15 @@ void MikuPan_BakedTexture_BindMesh(const void* slot)
 {
     uint32_t w[4];
     std::memcpy(w, slot, sizeof(w));
+
+#ifdef _WIN32
+    if (w[2] == MikuPan::Xbox::CharacterTextureSlotMarker)
+    {
+        MikuPan::Xbox::BindCharacterTexture(w[0], w[1], w[3],
+                                           g_player_black_white != 0, loadbw_flg != 0);
+        return;
+    }
+#endif
 
     if (w[2] != kSlotMarker)
     {

@@ -32,11 +32,69 @@
 #include "graphics/graph3d/gra3d.h"
 #include "mikupan/mikupan_utils.h"
 #include "mikupan/rendering/mikupan_renderer.h"
+#include "mikupan/xbox/mikupan_xbox_armored_assets.h"
+
+#include <algorithm>
+#include <iterator>
 
 static sceVu0FVECTOR reserve_lig;
 static sceVu0FVECTOR spos[96];
 static int64_t enedmg_tex_addr[4];
 static NEW_PERTICLE new_perticle[44];
+
+namespace
+{
+constexpr int kArmoredActor = 70;
+bool armored_damage_bound[std::size(enedmg_tex_addr)]{};
+unsigned int armored_damage_texture = 0;
+SDL_GPUDevice* armored_damage_device = nullptr;
+SDL_GPUTexture* armored_damage_handle = nullptr;
+
+bool IsArmoredDamageTextureCurrent()
+{
+    return armored_damage_texture != 0 && armored_damage_handle != nullptr &&
+        MikuPan_GPUGetDevice() == armored_damage_device &&
+        MikuPan_GPUGetTextureHandle(armored_damage_texture) == armored_damage_handle;
+}
+
+void SetArmoredDamageBinding(int slot, bool bound)
+{
+    const bool was_bound = armored_damage_bound[slot];
+    armored_damage_bound[slot] = bound;
+    if (was_bound && !bound &&
+        std::none_of(std::begin(armored_damage_bound), std::end(armored_damage_bound),
+                     [](bool active) { return active; }))
+        EneDmgReleaseArmoredTexture();
+}
+
+unsigned int GetArmoredDamageTexture()
+{
+    using namespace MikuPan::Xbox;
+    const auto rgba = ArmoredDamageRgba();
+    if (rgba.size() != ArmoredDamageWidth * ArmoredDamageHeight * 4)
+    {
+        EneDmgReleaseArmoredTexture();
+        return 0;
+    }
+    if (IsArmoredDamageTextureCurrent())
+        return armored_damage_texture;
+
+    EneDmgReleaseArmoredTexture();
+    armored_damage_device = MikuPan_GPUGetDevice();
+    if (!armored_damage_device)
+        return 0;
+
+    armored_damage_texture = MikuPan_GPUCreateTextureRGBA8(
+        ArmoredDamageWidth, ArmoredDamageHeight, rgba.data(), ArmoredDamageWidth * 4, 0, 0);
+    armored_damage_handle = MikuPan_GPUGetTextureHandle(armored_damage_texture);
+    return armored_damage_handle ? armored_damage_texture : 0;
+}
+
+int DamageTextureModel(const ENE_WRK& enemy)
+{
+    return (enemy.type == 0 || enemy.type == 1) && enemy.dat ? enemy.dat->mdl_no : -1;
+}
+} // namespace
 
 #define PI 3.1415927f
 #define PI2 6.2831855f
@@ -4202,10 +4260,23 @@ void EneDmgTexInit()
 {
     int i;
 
+    EneDmgReleaseArmoredTexture();
+    std::fill(std::begin(armored_damage_bound), std::end(armored_damage_bound), false);
+    std::fill(std::begin(enedmg_tex_addr), std::end(enedmg_tex_addr), 0);
+
     for (i = 0; i < 10; i++)
     {
         edmg_tex_wrk[i].mdl_no = 0xff;
     }
+}
+
+void EneDmgReleaseArmoredTexture()
+{
+    if (IsArmoredDamageTextureCurrent())
+        MikuPan_GPUReleaseTexture(armored_damage_texture);
+    armored_damage_texture = 0;
+    armored_damage_device = nullptr;
+    armored_damage_handle = nullptr;
 }
 
 void LoadEneDmgTex(int no, u_int *addr)
@@ -4219,7 +4290,7 @@ void LoadEneDmgTex(int no, u_int *addr)
         no = 42;
     }
 
-    if (no > sizeof(enedmg_fileno_tbl)/sizeof(enedmg_fileno_tbl[0]))
+    if (no < 0 || static_cast<std::size_t>(no) >= std::size(enedmg_fileno_tbl))
     {
         return;
     }
@@ -4260,52 +4331,39 @@ void LoadEneDmgTex(int no, u_int *addr)
 
 void SetEneDmgTex(int wrk_no)
 {
-    int i;
+    if (wrk_no < 0 || static_cast<std::size_t>(wrk_no) >= std::size(enedmg_tex_addr))
+        return;
+    const int model = DamageTextureModel(ene_wrk[wrk_no]);
+    enedmg_tex_addr[wrk_no] = 0;
+    SetArmoredDamageBinding(wrk_no, model == kArmoredActor);
+    if (model < 0 || static_cast<std::size_t>(model) >= std::size(enedmg_fileno_tbl))
+        return;
 
-    for (i = 0; i < 10; i++)
+    for (const auto& texture : edmg_tex_wrk)
     {
-        switch (ene_wrk[wrk_no].type)
+        if (texture.mdl_no == model)
         {
-        case 0:
-            if (edmg_tex_wrk[i].mdl_no == jene_dat[ingame_wrk.msn_no][ene_wrk[wrk_no].dat_no].mdl_no)
-            {
-                enedmg_tex_addr[wrk_no] = edmg_tex_wrk[i].addr;
-                return;
-            }
-        break;
-        case 1:
-            if (edmg_tex_wrk[i].mdl_no == fene_dat[ingame_wrk.msn_no][ene_wrk[wrk_no].dat_no].mdl_no)
-            {
-                enedmg_tex_addr[wrk_no] = edmg_tex_wrk[i].addr;
-                return;
-            }
-        break;
+            enedmg_tex_addr[wrk_no] = texture.addr;
+            return;
         }
     }
 }
 
 void EneDmgTexDel(int wrk_no)
 {
-    int i;
+    if (wrk_no < 0 || static_cast<std::size_t>(wrk_no) >= std::size(enedmg_tex_addr))
+        return;
+    const int model = DamageTextureModel(ene_wrk[wrk_no]);
+    SetArmoredDamageBinding(wrk_no, false);
+    if (model < 0 || static_cast<std::size_t>(model) >= std::size(enedmg_fileno_tbl))
+        return;
 
-    for (i = 0; i < 10; i++)
+    for (auto& texture : edmg_tex_wrk)
     {
-        switch (ene_wrk[wrk_no].type)
+        if (texture.mdl_no == model)
         {
-        case 0:
-            if (edmg_tex_wrk[i].mdl_no == jene_dat[ingame_wrk.msn_no][ene_wrk[wrk_no].dat_no].mdl_no)
-            {
-                edmg_tex_wrk[i].mdl_no = 0xff;
-                return;
-            }
-        break;
-        case 1:
-            if (edmg_tex_wrk[i].mdl_no == fene_dat[ingame_wrk.msn_no][ene_wrk[wrk_no].dat_no].mdl_no)
-            {
-                edmg_tex_wrk[i].mdl_no = 0xff;
-                return;
-            }
-        break;
+            texture.mdl_no = 0xff;
+            return;
         }
     }
 }
@@ -4327,6 +4385,9 @@ void ZeroHourEneDmgTexDel(int mdl_no)
 
 void SetEneDmgEffect1_Sub2(int num)
 {
+    if (num < 0 || static_cast<std::size_t>(num) >= std::size(enedmg1))
+        return;
+
     u_char rgb[2][2][2][3] = {
         {
             {{0x80, 0x80, 0x80}, {0xff, 0x20, 0x20}},
@@ -4344,7 +4405,7 @@ void SetEneDmgEffect1_Sub2(int num)
     int i;
     int j;
     int n;
-    int st;
+    int st = 1;
     int bak;
     float rot_x;
     float rot_y;
@@ -4404,6 +4465,17 @@ void SetEneDmgEffect1_Sub2(int num)
     {
         return;
     }
+
+    const auto slot = dmg1->enedmg_no;
+    if (slot >= std::size(enedmg_tex_addr))
+    {
+        dmg1->enedmg1_flg = 0;
+        return;
+    }
+    const auto* enemy_data = ene_wrk[slot].dat;
+    const int model = enemy_data ? enemy_data->mdl_no : -1;
+    const bool armored = model == kArmoredActor;
+    const int chance = dmg1->enedmg_chance != 0;
 
     mono = monochrome_mode;
     monochrome_mode = 0;
@@ -4568,31 +4640,33 @@ void SetEneDmgEffect1_Sub2(int num)
 
         if (j == 0)
         {
-            if (enedmg_fileno_tbl[ene_wrk[dmg1->enedmg_no].dat->mdl_no][0] != -1)
+            if (armored)
             {
-                if (
-                    ene_wrk[dmg1->enedmg_no].dat->mdl_no == M042_SYOUKI2 ||
-                    ene_wrk[dmg1->enedmg_no].dat->mdl_no == M043_SYOUKI3 ||
-                    ene_wrk[dmg1->enedmg_no].dat->mdl_no == M044_SYOUKI4
-                )
-                {
-                    SetSprFile2(MikuPan_GetHostAddress(ADDRESS_2), 0);
-                }
-                else
-                {
-                    SetSprFile2(enedmg_tex_addr[dmg1->enedmg_no], 0);
-                }
+                if (!armored_damage_bound[slot] || MikuPan::Xbox::ArmoredDamageRgba().empty())
+                    continue;
+                tw[j] = MikuPan::Xbox::ArmoredDamageWidth;
+                th[j] = MikuPan::Xbox::ArmoredDamageHeight;
+                st = 0;
+            }
+            else if (model >= 0 && static_cast<std::size_t>(model) < std::size(enedmg_fileno_tbl) &&
+                     enedmg_fileno_tbl[model][0] != -1)
+            {
+                const bool syouki =
+                    model == M042_SYOUKI2 || model == M043_SYOUKI3 || model == M044_SYOUKI4;
+                const auto address = syouki ? MikuPan_GetHostAddress(ADDRESS_2) : enedmg_tex_addr[slot];
+                n = enedmg_fileno_tbl[model][1] + monochrome_mode;
+                if (!address || n < 0 || static_cast<std::size_t>(n) >= std::size(enedmg_texno_tbl))
+                    continue;
 
-                n = enedmg_fileno_tbl[ene_wrk[dmg1->enedmg_no].dat->mdl_no][1];
-
-                tex0[j] = enedmg_texno_tbl[n + monochrome_mode].tex0;
-                tw[j] = enedmg_texno_tbl[n + monochrome_mode].w;
-                th[j] = enedmg_texno_tbl[n + monochrome_mode].h;
+                SetSprFile2(address, 0);
+                tex0[j] = enedmg_texno_tbl[n].tex0;
+                tw[j] = enedmg_texno_tbl[n].w;
+                th[j] = enedmg_texno_tbl[n].h;
                 st = 0;
             }
             else
             {
-                st = 1;
+                continue;
             }
         }
         else
@@ -4621,9 +4695,12 @@ void SetEneDmgEffect1_Sub2(int num)
                 clip[j] = 0;
             }
 
-            tq[j][i].fl32 = 1.0f / ivec[j][i][3];
-            ts[j][i].fl32 = (tw[j] * tq[j][i].fl32) / szw[j];
-            tt[j][i].fl32 = (th[j] * tq[j][i].fl32) / szh[j];
+            if (!armored || j != 0)
+            {
+                tq[j][i].fl32 = 1.0f / ivec[j][i][3];
+                ts[j][i].fl32 = (tw[j] * tq[j][i].fl32) / szw[j];
+                tt[j][i].fl32 = (th[j] * tq[j][i].fl32) / szh[j];
+            }
         }
     }
 
@@ -4653,7 +4730,7 @@ void SetEneDmgEffect1_Sub2(int num)
 
     for (j = st; j < 2; j++)
     {
-        if (clip[j] != 0)
+        if (clip[j] != 0 && (!armored || j != 0))
         {
             pbuf[ndpkt].ul64[0] = SCE_GIF_SET_TAG(1, SCE_GS_TRUE, SCE_GS_FALSE, 0, SCE_GIF_PACKED, 1);
             pbuf[ndpkt++].ul64[1] = SCE_GIF_PACKED_AD;
@@ -4674,9 +4751,9 @@ void SetEneDmgEffect1_Sub2(int num)
                 pbuf[ndpkt].ui32[2] = tq[j][i].ui32;
                 pbuf[ndpkt++].ui32[3] = 0;
 
-                pbuf[ndpkt].ui32[0] = rgb[monochrome_mode][j][dmg1->enedmg_chance][0];
-                pbuf[ndpkt].ui32[1] = rgb[monochrome_mode][j][dmg1->enedmg_chance][1];
-                pbuf[ndpkt].ui32[2] = rgb[monochrome_mode][j][dmg1->enedmg_chance][2];
+                pbuf[ndpkt].ui32[0] = rgb[monochrome_mode][j][chance][0];
+                pbuf[ndpkt].ui32[1] = rgb[monochrome_mode][j][chance][1];
+                pbuf[ndpkt].ui32[2] = rgb[monochrome_mode][j][chance][2];
                 pbuf[ndpkt++].ui32[3] = dmg1->alp[j];
 
                 pbuf[ndpkt].ui32[0] = ivec[j][i][0];
@@ -4706,13 +4783,39 @@ void SetEneDmgEffect1_Sub2(int num)
                     (i & 1) ? umax : 0.0f,
                     (i / 2) ? vmax : 0.0f,
                     fvec[j][i],
-                    rgb[monochrome_mode][j][dmg1->enedmg_chance][0],
-                    rgb[monochrome_mode][j][dmg1->enedmg_chance][1],
-                    rgb[monochrome_mode][j][dmg1->enedmg_chance][2],
+                    rgb[monochrome_mode][j][chance][0],
+                    rgb[monochrome_mode][j][chance][1],
+                    rgb[monochrome_mode][j][chance][2],
                     (u_char)dmg1->alp[j]);
             }
 
-            MikuPan_RenderSprite3D((sceGsTex0 *)&tex0[j], &verts[0][0]);
+            if (armored && j == 0)
+            {
+                if (dmg1->alp[j] <= 0.0f)
+                    continue;
+                const auto texture = GetArmoredDamageTexture();
+                if (!texture)
+                    continue;
+
+                // Use the same depth normalization as the Classic strip.
+                for (auto& vertex : verts)
+                {
+                    if (!(vertex[10] >= -1.0f && vertex[10] <= 1.0f))
+                        vertex[10] = MikuPan_ConvertGsDepthToNDC(vertex[10]);
+                }
+                constexpr int triangle_vertices[] = {0, 1, 2, 2, 1, 3};
+                float triangles[6][12];
+                for (std::size_t index = 0; index < std::size(triangle_vertices); ++index)
+                    std::copy_n(verts[triangle_vertices[index]], 12, triangles[index]);
+
+                MikuPan_RenderTextureIdClipTriangles3DRaw(
+                    texture, MikuPan::Xbox::ArmoredDamageWidth, MikuPan::Xbox::ArmoredDamageHeight,
+                    &triangles[0][0], 6, MIKUPAN_DEPTH_LEQUAL, MIKUPAN_GPU_BLEND_NORMAL);
+            }
+            else
+            {
+                MikuPan_RenderSprite3D((sceGsTex0 *)&tex0[j], &verts[0][0]);
+            }
         }
     }
 

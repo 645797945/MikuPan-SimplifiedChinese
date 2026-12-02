@@ -78,7 +78,7 @@ void PhotoCtrl()
                         hint_2d = 1;
                         hint_2d_num = photo_wrk.spcl_pht_no[i][1];
 
-                        if (hint_2d_num >= 150 && hint_2d_num < 200)
+                        if (hint_2d_num >= 150 && hint_2d_num <= 184)
                         {
                             hint_rea = 1;
                         }
@@ -322,7 +322,7 @@ void PhotoCtrl()
                         && photo_wrk.furn[i].type == 32)
                     {
                         if (PhotoEventOpenJudge(
-                                furn_dat[photo_wrk.furn[i].no].fp_mak, 0xff)
+                                GetFurnDatP(photo_wrk.furn[i].no)->fp_mak, 0xff)
                             != 0)
                         {
                             break;

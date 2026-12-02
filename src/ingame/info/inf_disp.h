@@ -93,7 +93,8 @@ typedef struct {
     u_char buki_use_alp;
     u_char buki_use_flr;
     u_char buki_use_tmr;
-    u_char shot_kind[4];
+    // Native capacity: six PS2 tags plus the Xbox FATAL Just Kill tag.
+    u_char shot_kind[7];
     u_char shot_kind2;
     u_char shot_mov;
     u_char shot_pse;
@@ -154,6 +155,9 @@ typedef struct {
 
 extern SPRT_DAT spr_dat[];
 void MikuPan_ApplyJapaneseMenuSpriteLayout();
+// Releases the Xbox FATAL Just Kill HUD label textures. Must be called while
+// the renderer is still alive, before MikuPan_GPUShutdown().
+void MikuPan_ReleaseJustKillHudTextures();
 extern short unsigned int flip_table[];
 // extern float NC_ADJ;
 // extern SPRT_DAT raze_sprt;

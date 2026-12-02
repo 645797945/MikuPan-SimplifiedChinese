@@ -22,6 +22,7 @@ inline constexpr const char *NativePrefix = "BASLUS-20388zero";
 #endif
 inline constexpr size_t Ps2Size = 585596;
 size_t NativeSize();
+bool IsSupportedNativeSize(size_t size);
 bool Empty(const Bytes &data);
 bool Checksum(const Bytes &data);
 void Seal(Bytes &data);

@@ -126,7 +126,7 @@ void motInitEnemyMdl(u_int *mdl_p, u_int mdl_no)
     {
         motInitMultiEnemyMdl(mdl_p, M042_SYOUKI2);
     }
-    else if (mdl_no >= M900_ONNRYOU)
+    else if (mdl_no >= MANMDL_FIRST_PROJECTILE_ACTOR && mdl_no <= MANMDL_LAST_PROJECTILE_ACTOR)
     {
         motInitFlyMdl(mdl_p, mdl_no);
     }

@@ -501,6 +501,7 @@ void ShadowModelMesh(u_int *prim)
             FlushModel(0);
             break;
         case 2:
+        {
             //mesh_read_p = SetVUVNData(vuvnprim);
             read_p = SetVUVNDataShadowModel(vuvnprim);
 
@@ -509,9 +510,20 @@ void ShadowModelMesh(u_int *prim)
                 break;
             }
 
-            MikuPan_RenderMeshType0x2((SGDPROCUNITHEADER *) vuvnprim,
-                (SGDPROCUNITHEADER *) prim,
-                GetPreparedShadowPositions(vuvnprim, read_p));
+            const auto* vuvn = reinterpret_cast<const VUVN_PRIM*>(&vuvnprim[2]);
+            if (mtype == 0x0a && vuvn->vtype == 4 && lphead->pWeightedList != 0)
+            {
+                // The Xbox ACS proxy supplies one skinned vec4 per vertex.
+                // The silhouette renderer consumes that layout and draws only in a shadow pass.
+                MikuPan_RenderShadowSilhouettePrepared(
+                    vuvnprim, prim, GetPreparedShadowPositions(vuvnprim, read_p));
+            }
+            else
+            {
+                MikuPan_RenderMeshType0x2((SGDPROCUNITHEADER *) vuvnprim,
+                    (SGDPROCUNITHEADER *) prim,
+                    GetPreparedShadowPositions(vuvnprim, read_p));
+            }
 
             read_p[0] = 0x14000000 | ((u_int) SHADOWDRAWTYPE2 >> 3);
             read_p[1] = 0x17000000;
@@ -522,6 +534,7 @@ void ShadowModelMesh(u_int *prim)
             AppendDmaBuffer(tmp[4] + 3);
             FlushModel(0);
             break;
+        }
         case 0x80:
             MikuPan_RenderShadowSilhouette0x80(vuvnprim, prim);
 

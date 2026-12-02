@@ -4,6 +4,10 @@
 #include "ig_file.h"
 #include "graphics/graph2d/effect_sub.h"
 #include "graphics/graph2d/message.h"
+#include "mikupan/xbox/mikupan_xbox_documents.h"
+#ifdef _WIN32
+#include "mikupan/xbox/mikupan_xbox_component_import.h"
+#endif
 #include "graphics/graph2d/tim2.h"
 #include "ingame/info/inf_disp.h"
 #include "ingame/map/item_ctl.h"
@@ -22,10 +26,128 @@
 #include "os/pad.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <SDL3/SDL.h>
 #include <span>
 #include <string.h>
+
+namespace
+{
+struct DocumentText
+{
+    int slot;
+    int pages;
+    const char* title;
+    const char* description;
+    const char* body;
+};
+
+constexpr DocumentText xbox_documents_zh_hans[] = {
+#include "mikupan/xbox/mikupan_xbox_documents_zh_hans.inc"
+};
+
+const DocumentText* XboxDocumentText(int slot)
+{
+    for (const auto& document : xbox_documents_zh_hans)
+    {
+        if (document.slot == slot)
+            return &document;
+    }
+    return nullptr;
+}
+
+#ifdef _WIN32
+std::span<const unsigned char> JapaneseXboxDocumentBank()
+{
+    static const auto bank = []() -> std::vector<std::uint8_t> {
+        const char* base = SDL_GetBasePath();
+        if (!base)
+            return {};
+
+        constexpr std::array<MikuPan::Xbox::ComponentSourceFile, 1> files{{
+            {"Media/msg/ig_msg_j.obj", 103400,
+             "227e66219ba2b0f1e84ed21e5674990738b19af0c27de9fa01678c8826d6b27a"},
+        }};
+        const std::filesystem::path binary =
+            std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(base))) / "binary";
+        const auto cache = binary / ".mikupan-xbox" / "document-source-v1";
+        const auto imported = MikuPan::Xbox::PrepareVerifiedComponentFiles(
+            binary, cache, files, 1851392,
+            "54cff7979d5b77a86c68ba09f9efd90335b465e38d39865a2a3a941b2c405def");
+        if (imported != MikuPan::Xbox::ComponentImportResult::Cached &&
+            imported != MikuPan::Xbox::ComponentImportResult::Imported)
+            return {};
+
+        auto source = MikuPan::Xbox::ReadVerifiedComponentSource(
+            binary, cache, files, files[0].relative_path);
+        return source ? std::move(*source) : std::vector<std::uint8_t>{};
+    }();
+    return bank;
+}
+
+const unsigned char* JapaneseXboxDocumentMessage(int category, int slot)
+{
+    const auto bank = JapaneseXboxDocumentBank();
+    if (bank.empty())
+        return nullptr;
+
+    const auto offset = [bank](std::size_t address) {
+        return std::uint32_t(bank[address]) | (std::uint32_t(bank[address + 1]) << 8) |
+               (std::uint32_t(bank[address + 2]) << 16) | (std::uint32_t(bank[address + 3]) << 24);
+    };
+    const std::size_t table = offset(category * 4);
+    const std::size_t entry = table + slot * 4;
+    if (entry > bank.size() - 4)
+        return nullptr;
+
+    const std::size_t message = offset(entry);
+    if (message <= entry || message >= bank.size())
+        return nullptr;
+    return bank.data() + message;
+}
+#endif
+} // namespace
+
+bool MikuPan::Xbox::XboxDocumentTextAvailable()
+{
+    if (MikuPanFonts::UsesChineseGlyphGrid())
+        return true;
+#ifdef _WIN32
+    return !JapaneseXboxDocumentBank().empty();
+#else
+    return false;
+#endif
+}
+
+const unsigned char* MikuPan::Xbox::XboxDocumentMessage(int category, int slot)
+{
+    if ((category != 10 && category != 14 && category != 18) || !FatalDocumentsActive())
+        return nullptr;
+    const auto* document = XboxDocumentText(slot);
+    if (!document)
+        return nullptr;
+
+    if (MikuPanFonts::UsesChineseGlyphGrid())
+    {
+        const char* text = category == 10 ? document->title
+            : category == 14 ? document->description : document->body;
+        return reinterpret_cast<const unsigned char*>(text);
+    }
+#ifdef _WIN32
+    return JapaneseXboxDocumentMessage(category, slot);
+#else
+    return nullptr;
+#endif
+}
+
+int MikuPan::Xbox::XboxDocumentPageCount(int category, int slot)
+{
+    if (category != 18 || !FatalDocumentsActive())
+        return 0;
+    const auto* document = XboxDocumentText(slot);
+    return document && XboxDocumentTextAvailable() ? document->pages : 0;
+}
 
 static void FileCntInit();
 static void FileCntRenew();
@@ -813,6 +935,10 @@ void GetDispMenuFile(u_char csr)
 
     for (i = 0; i < 50; i++)
     {
+        if (MikuPan::Xbox::IsFatalDocument(csr, i) &&
+            (!MikuPan::Xbox::FatalDocumentsActive() || !MikuPan::Xbox::XboxDocumentTextAvailable()))
+            continue;
+
         if (poss_file[csr][i]> 1)
         {
             menu_dsp_file[ig_menu_wrk.file_num] = i;
@@ -1036,7 +1162,7 @@ static void DspFile2D2(short int pos_x, short int pos_y, short int alpha)
             {
                 no = menu_dsp_file[ig_menu_wrk.csr[2]];
 
-                menu_file.csr_now = map_file_dat[file_kind[ig_menu_wrk.csr[1]]][no].dsp_pct;
+                menu_file.csr_now = GetMapFileData(file_kind[ig_menu_wrk.csr[1]], no).dsp_pct;
 
                 if (menu_file.csr_now != menu_file.can_dsp)
                 {

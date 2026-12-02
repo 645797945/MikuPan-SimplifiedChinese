@@ -16,6 +16,7 @@
 #include "mikupan/mikupan_config.h"
 #include "mikupan/mikupan_memory.h"
 #include "mikupan/mikupan_i18n.h"
+#include "mikupan/xbox/mikupan_xbox_import.h"
 #include "mikupan/rendering/mikupan_gl_compat.h"
 #include "os/eeiop/cdvd/eecdvd.h"
 
@@ -1127,6 +1128,28 @@ private:
 
         std::string normalized = source;
         std::replace(normalized.begin(), normalized.end(), '\\', '/');
+
+        static constexpr std::string_view gallery_scheme =
+            "mikupan-xbox-gallery://";
+        if (normalized.rfind(gallery_scheme, 0) == 0)
+        {
+            const std::string_view asset_name(normalized.data() + gallery_scheme.size(),
+                                               normalized.size() - gallery_scheme.size());
+            if (!MikuPan::Xbox::GalleryAssetsReady() ||
+                !MikuPan::Xbox::IsGalleryAssetFileName(asset_name))
+            {
+                return nullptr;
+            }
+
+            const std::string relative_path = "binary/" +
+                std::string(MikuPan::Xbox::GalleryCacheRelativePath) + "/" + std::string(asset_name);
+            char path[1024];
+            if (!MikuPan_ResolveBasePath(relative_path.c_str(), path, sizeof(path)))
+            {
+                return nullptr;
+            }
+            return SDL_LoadPNG(path);
+        }
 
         static constexpr std::string_view save_preview_scheme =
             "mikupan-save-preview:";
@@ -2275,6 +2298,11 @@ void MikuPan_RmlUiProcessEvent(SDL_Event* event)
         }
         case SDL_EVENT_KEY_DOWN:
         {
+            if (MikuPan_RmlModeSelectHandleGalleryKey(event->key.scancode,
+                                                     event->key.repeat))
+            {
+                break;
+            }
             const Rml::Input::KeyIdentifier key = ConvertKey(event->key.key);
             if (MikuPan_RmlSavePointInputEnabled())
             {

@@ -5,6 +5,9 @@
 
 #include "move_ctl.h"
 
+#include <array>
+#include <cstddef>
+#include <cstring>
 #include <string.h>
 
 #include "sce/libvu0.h"
@@ -61,6 +64,10 @@
 #include "outgame/btl_mode/btl_mode.h"
 #include "mikupan/gameplay/mikupan_enemy_entry.h"
 #include "mikupan/gameplay/mikupan_point_depth.h"
+#include "mikupan/xbox/mikupan_xbox_save.h"
+#ifdef _WIN32
+#include "mikupan/xbox/mikupan_xbox_armored_action.h"
+#endif
 int erootd0[20][3] = {0};
 int erootd1[20][3] = {0};
 int erootd2[20][3] = {0};
@@ -176,6 +183,81 @@ void EneEntryChk(u_char no)
     RequestSpirit(no, 1);
 }
 
+static constexpr int kFatalFourthNightMsnNo = 4;
+static constexpr std::size_t kFourthNightStandardEnemyCount =
+    sizeof(jene_dat4) / sizeof(jene_dat4[0]);
+
+// The Japanese Xbox encounter uses the shared Toushu audio and animation.
+// The Port assigns its model to 70, leaving the projectile models at 67–69.
+static ENE_DAT xbox_armored_enemy{
+    .attr1 = 0,
+    .dst_gthr = 8000,
+    .way_gthr = 1,
+    .atk_ptn = 1,
+    .wspd = 5,
+    .rspd = 8,
+    .hp = 880,
+    .atk_rng = 900,
+    .hit_rng = 600,
+    .chance_rng = 900,
+    .hit_adjx = 0,
+    .atk_p = 150,
+    .atk_h = 220,
+    .atk = 1,
+    .atk_tm = 6,
+    .mdl_no = MANMDL_XBOX_ARMORED_ACTOR,
+    .anm_no = MANMDL_ANM_CONTROL_TOUSHU,
+    .se_no = SG037_TOUSHU_BD,
+    .adpcm_no = AY037_TOUSHU_STR,
+    .dead_adpcm = -1,
+    .point_base = 666,
+    .hint_pic = 255,
+    .aura_alp = 32,
+    .area = {22, 255, 255, 255, 255, 255},
+    .dir = 270,
+    .px = 20500,
+    .py = 400,
+    .pz = 34300,
+};
+
+static bool IsFatalFourthNightStandardEnemyProfile()
+{
+    return ingame_wrk.game == 0 && ingame_wrk.difficult == 2
+        && MikuPanXbox::SavedFatalProfile();
+}
+
+// Japanese Xbox fourth-night standard-enemy non-resource values. The Xbox
+// mdl_no/anm_no/se_no/adpcm_no changes remain unverified and are intentionally
+// left on the PS2 resource namespace.
+static ENE_DAT *FatalFourthNightStandardEnemyStats()
+{
+    static std::array<ENE_DAT, kFourthNightStandardEnemyCount> stats = [] {
+        std::array<ENE_DAT, kFourthNightStandardEnemyCount> table{};
+        std::memcpy(table.data(), jene_dat4, sizeof(table));
+        table[0].hp = 160;
+        table[4].atk_p = 70;
+        table[5].atk_p = 60;
+        table[6].hp = 180;
+        table[7].hp = 420;
+        return table;
+    }();
+
+    return stats.data();
+}
+
+ENE_DAT *EneGetStandardDat(int msn_no, int dat_no)
+{
+    if (msn_no == kFatalFourthNightMsnNo && IsFatalFourthNightStandardEnemyProfile())
+    {
+        if (dat_no == 9)
+            return &xbox_armored_enemy;
+        if (dat_no >= 0 && static_cast<std::size_t>(dat_no) < kFourthNightStandardEnemyCount)
+            return FatalFourthNightStandardEnemyStats() + dat_no;
+    }
+
+    return &jene_dat[msn_no][dat_no];
+}
+
 void JEneEntry(u_char wrk_no, u_char dat_no)
 {
     ENE_WRK *ew;
@@ -199,7 +281,7 @@ void JEneEntry(u_char wrk_no, u_char dat_no)
     ew->type = 0;
     ew->dat_no = dat_no;
     ew->sta |= sta_save | 0x1;
-    ew->dat = &jene_dat[ingame_wrk.msn_no][dat_no];
+    ew->dat = EneGetStandardDat(ingame_wrk.msn_no, dat_no);
     ew->hp = ew->dat->hp;
 
     if ((ew->sta & 0x80000000) != 0)
@@ -1073,24 +1155,40 @@ void EneActIniSet(ENE_WRK *ew, u_char act_no)
     EneActSet(ew, act_no);
 }
 
+static int64_t EnemyActionBase(const ENE_WRK& enemy)
+{
+#ifdef _WIN32
+    if (enemy.type == 0 && enemy.dat_no == 9 && ingame_wrk.msn_no == kFatalFourthNightMsnNo
+        && IsFatalFourthNightStandardEnemyProfile())
+    {
+        const auto source = MikuPan::Xbox::ArmoredActionSourceBytes();
+        if (!source.empty())
+            return reinterpret_cast<int64_t>(source.data());
+    }
+#endif
+    return MikuPan_GetHostAddress(ADDRESS);
+}
+
+static int64_t EnemyActionEntry(int64_t base, int64_t table, unsigned index)
+{
+    const auto* offset = reinterpret_cast<const u_char*>(table) + index * 2;
+    return base + (offset[0] | (offset[1] << 8));
+}
+
+static int64_t EnemyActionTable(const ENE_WRK& enemy, int64_t base)
+{
+    const int64_t type_table = EnemyActionEntry(base, base, enemy.type);
+    return EnemyActionEntry(base, type_table, enemy.dat_no);
+}
+
 void EneActSet(ENE_WRK *ew, u_char act_no)
 {
-    MOVE_BOX *mb;
-
-    int64_t v0, v1; // not in STAB
-    int64_t t3;     // not in STAB but trivial to remove (keeping it for symmetry)
-
-    mb = &ew->move_box;
+    MOVE_BOX* mb = &ew->move_box;
 
     ew->act_no = act_no;
-    mb->comm_add_top = MikuPan_GetHostAddress(ADDRESS);
-
-    v1 = (int64_t)MikuPan_GetHostAddress((u_long)(ew->type) * 2 + ADDRESS);
-    v0 = (int64_t)MikuPan_GetHostAddress((ADDRESS | (((u_char *)((int64_t)v1))[0] | (((u_char *)((int64_t)v1))[1] << 8)))) + (int64_t)(ew->dat_no * 2);
-    v1 = (int64_t)MikuPan_GetHostAddress((ADDRESS | (((u_char *)((int64_t)v0))[0] | (((u_char *)((int64_t)v0))[1] << 8)))) + (int64_t)(    act_no * 2);
-    t3 = (int64_t)MikuPan_GetHostAddress((ADDRESS | (((u_char *)((int64_t)v1))[0] | (((u_char *)((int64_t)v1))[1] << 8))));
-
-    mb->comm_add.wrk = t3;
+    const int64_t base = EnemyActionBase(*ew);
+    mb->comm_add_top = base;
+    mb->comm_add.wrk = EnemyActionEntry(base, EnemyActionTable(*ew, base), act_no);
     mb->pos_no = 0;
     mb->wait_time = 1;
 
@@ -1117,35 +1215,19 @@ void EneActSet(ENE_WRK *ew, u_char act_no)
 
 void EneBlinkDataSet(ENE_WRK *ew)
 {
-    int64_t v0, v1; // not in STAB
-    int64_t a3;     // not in STAB but trivial to remove (keeping it for symmetry)
-
-    ew->bcomm_add_top = MikuPan_GetHostAddress(ADDRESS);
-
-    v1 = (int64_t)MikuPan_GetHostAddress((ew->type) * 2 + ADDRESS);
-    v0 = MikuPan_GetHostAddress((ADDRESS | (((u_char *)((int64_t)v1))[0] | (((u_char *)((int64_t)v1))[1] << 8)))) + (int64_t)(ew->dat_no * 2);
-    v1 = MikuPan_GetHostAddress((ADDRESS | (((u_char *)((int64_t)v0))[0] | (((u_char *)((int64_t)v0))[1] << 8))));
-    a3 = MikuPan_GetHostAddress((ADDRESS | (((u_char *)((int64_t)v1))[0] | (((u_char *)((int64_t)v1))[1] << 8))));
-
-    ew->bcomm_add.wrk = a3;
+    const int64_t base = EnemyActionBase(*ew);
+    ew->bcomm_add_top = base;
+    ew->bcomm_add.wrk = EnemyActionEntry(base, EnemyActionTable(*ew, base), 0);
     ew->bpos_no = 0;
     ew->bwait_time = 1;
 }
 
 void EneARatioDataSet(ENE_WRK *ew, u_char anime_no)
 {
-    int64_t v0, v1, v2; // not in STAB
-    int64_t a3;         // not in STAB but trivial to remove (keeping it for symmetry)
-
-    ew->acomm_add_top = ADDRESS;
-
-    v0 = (int64_t)MikuPan_GetHostAddress((ew->type) * 2 + ADDRESS);
-    v1 = MikuPan_GetHostAddress((ADDRESS | (((u_char *)((int64_t)v0))[0] | (((u_char *)((int64_t)v0))[1] << 8)))) + (u_long)(ew->dat_no * 2);
-    v2 = MikuPan_GetHostAddress((ADDRESS | (((u_char *)((int64_t)v1))[0] | (((u_char *)((int64_t)v1))[1] << 8)))) + (u_long)(             2);
-    v0 = MikuPan_GetHostAddress((ADDRESS | (((u_char *)((int64_t)v2))[0] | (((u_char *)((int64_t)v2))[1] << 8)))) + (u_long)(  anime_no * 2);
-    a3 = MikuPan_GetHostAddress((ADDRESS | (((u_char *)((int64_t)v0))[0] | (((u_char *)((int64_t)v0))[1] << 8))));
-
-    ew->acomm_add.wrk = a3;
+    const int64_t base = EnemyActionBase(*ew);
+    const int64_t ratio_table = EnemyActionEntry(base, EnemyActionTable(*ew, base), 1);
+    ew->acomm_add_top = base;
+    ew->acomm_add.wrk = EnemyActionEntry(base, ratio_table, anime_no);
     ew->apos_no = 0;
     ew->await_time = 1;
 }

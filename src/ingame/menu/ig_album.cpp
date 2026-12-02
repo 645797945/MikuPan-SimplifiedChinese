@@ -10,6 +10,7 @@
 #include "ingame/photo/photo.h"
 #include "ingame/photo/pht_make.h"
 #include "main/glob.h"
+#include "mikupan/xbox/mikupan_xbox_ghost.h"
 #include "mikupan/io/mikupan_controller.h"
 #include "mikupan/io/mikupan_file.h"
 #include "mikupan/mikupan_memory.h"
@@ -1741,6 +1742,9 @@ static void PhotOnlyBig(u_char csr, short int pos_x, short int pos_y, short int 
 u_char* GetSubjectNameAddr(u_short kind, u_short no, u_short show)
 {
     int *addr;
+
+    if (const char* name = MikuPanXbox::XboxGhostSubjectName(kind, no, show))
+        return reinterpret_cast<u_char*>(const_cast<char*>(name));
 
     if (MikuPan_IsJapaneseGameData())
     {

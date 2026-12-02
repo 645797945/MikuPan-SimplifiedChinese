@@ -2034,6 +2034,145 @@ static unsigned int CreateTexture(int width, int height,
     return id;
 }
 
+unsigned int MikuPan_GPUCreateTextureMipChain(
+    unsigned int width, unsigned int height, MikuPan_GPUTextureDataFormat data_format,
+    const MikuPan_GPUTextureMipData* levels, unsigned int level_count, int repeat)
+{
+    // This is an additive immutable-upload path. In particular, do not change
+    // the existing single-level CreateTexture/UploadTextureRGBA8 contracts.
+    if (g_device == NULL || g_cmd == NULL || levels == NULL || width == 0
+        || height == 0 || width > 4096 || height > 4096
+        || level_count == 0 || level_count > 13)
+        return 0;
+
+    SDL_GPUTextureFormat format;
+    bool compressed = false;
+    switch (data_format)
+    {
+        case MIKUPAN_GPU_TEXTURE_DATA_RGBA8:
+            format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+            break;
+        case MIKUPAN_GPU_TEXTURE_DATA_BC2:
+            format = SDL_GPU_TEXTUREFORMAT_BC2_RGBA_UNORM;
+            compressed = true;
+            break;
+        case MIKUPAN_GPU_TEXTURE_DATA_BC3:
+            format = SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM;
+            compressed = true;
+            break;
+        default:
+            return 0;
+    }
+    if ((compressed && ((width % 4) != 0 || (height % 4) != 0))
+        || !SDL_GPUTextureSupportsFormat(g_device, format,
+                SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_SAMPLER))
+        return 0;
+
+    struct UploadLevel
+    {
+        Uint32 width, height, row_bytes, rows, pitch, offset;
+    } layout[13]{};
+    Uint64 total = 0;
+    Uint32 w = width, h = height;
+    for (unsigned int level = 0; level < level_count; ++level)
+    {
+        const Uint32 rows = compressed ? (h + 3) / 4 : h;
+        const Uint32 row_bytes = compressed ? ((w + 3) / 4) * 16 : w * 4;
+        if (levels[level].pixels == NULL
+            || levels[level].size != Uint64(row_bytes) * rows)
+            return 0;
+        // SDL 3.4.12 documents D3D12 pitch/offset requirements. Padding here
+        // preserves the native blocks and avoids a backend realignment copy.
+        const Uint32 pitch = (row_bytes + 255u) & ~255u;
+        total = (total + 511u) & ~Uint64(511u);
+        if (total + Uint64(pitch) * rows > 0xffffffffu)
+            return 0;
+        layout[level] = {w, h, row_bytes, rows, pitch, Uint32(total)};
+        total += Uint64(pitch) * rows;
+        if (level + 1 < level_count && w == 1 && h == 1)
+            return 0;
+        w = w > 1 ? w / 2 : 1;
+        h = h > 1 ? h / 2 : 1;
+    }
+
+    const unsigned int id = AllocTextureId();
+    if (id == 0)
+        return 0;
+    SDL_GPUTextureCreateInfo info{};
+    info.type = SDL_GPU_TEXTURETYPE_2D;
+    info.format = format;
+    info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    info.width = width;
+    info.height = height;
+    info.layer_count_or_depth = 1;
+    info.num_levels = level_count;
+    info.sample_count = SDL_GPU_SAMPLECOUNT_1;
+    auto& entry = g_textures[id];
+    entry.texture = SDL_CreateGPUTexture(g_device, &info);
+    entry.sampler = CreateSampler(repeat, level_count > 1, 0);
+    entry.sampler_nearest = CreateSampler(repeat, level_count > 1, 1);
+    entry.width = int(width);
+    entry.height = int(height);
+    entry.format = format;
+    entry.usage = info.usage;
+    if (entry.texture == NULL || entry.sampler == NULL || entry.sampler_nearest == NULL)
+    {
+        MikuPan_GPUReleaseTexture(id);
+        return 0;
+    }
+
+    MikuPan_GPUFlushRenderPass();
+    SDL_GPUTransferBuffer* transfer = AcquireUploadTransfer(Uint32(total));
+    if (transfer == NULL)
+    {
+        MikuPan_GPUReleaseTexture(id);
+        return 0;
+    }
+    auto* mapped = static_cast<Uint8*>(SDL_MapGPUTransferBuffer(g_device, transfer, true));
+    if (mapped == NULL)
+    {
+        MikuPan_GPUReleaseTexture(id);
+        return 0;
+    }
+    memset(mapped, 0, size_t(total));
+    for (unsigned int level = 0; level < level_count; ++level)
+    {
+        const auto& l = layout[level];
+        const auto* source = static_cast<const Uint8*>(levels[level].pixels);
+        for (Uint32 row = 0; row < l.rows; ++row)
+            memcpy(mapped + l.offset + row * l.pitch, source + row * l.row_bytes, l.row_bytes);
+    }
+    SDL_UnmapGPUTransferBuffer(g_device, transfer);
+
+    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(g_cmd);
+    if (copy == NULL)
+    {
+        MikuPan_GPUReleaseTexture(id);
+        return 0;
+    }
+    for (unsigned int level = 0; level < level_count; ++level)
+    {
+        const auto& l = layout[level];
+        SDL_GPUTextureTransferInfo source{};
+        source.transfer_buffer = transfer;
+        source.offset = l.offset;
+        source.pixels_per_row = compressed ? (l.pitch / 16) * 4 : l.pitch / 4;
+        source.rows_per_layer = compressed ? l.rows * 4 : l.rows;
+        SDL_GPUTextureRegion destination{};
+        destination.texture = entry.texture;
+        destination.mip_level = level;
+        destination.w = l.width;
+        destination.h = l.height;
+        destination.d = 1;
+        // A new texture owns all levels. Cycling on each mip upload could
+        // discard earlier levels; every level here targets the same storage.
+        SDL_UploadToGPUTexture(copy, &source, &destination, false);
+    }
+    SDL_EndGPUCopyPass(copy);
+    return id;
+}
+
+
 unsigned int MikuPan_GPUCreateTextureFromSurface(SDL_Surface* surface)
 {
     unsigned int id = CreateTexture(surface->w, surface->h,

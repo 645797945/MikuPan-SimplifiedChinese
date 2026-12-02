@@ -20,6 +20,8 @@
 #include "ingame/menu/item_get.h"
 #include "main/glob.h"
 #include "mikupan/mikupan_memory.h"
+#include "mikupan/xbox/mikupan_xbox_documents.h"
+#include "mikupan/xbox/mikupan_xbox_items.h"
 #include "mikupan/io/mikupan_controller.h"
 #include "mikupan/io/mikupan_file.h"
 #include "mikupan/mikupan_utils.h"
@@ -2095,6 +2097,9 @@ int ChkChrNumUS(u_char msg_knd, u_char msg_no)
 
 char ChkPageYW(const u_char msg_knd, const u_char msg_no)
 {
+    if (const int pages = MikuPan::Xbox::XboxDocumentPageCount(msg_knd, msg_no))
+        return static_cast<char>(pages);
+
     u_char *chk_str;
     u_char *nxt_str;
     char page_now;
@@ -2145,7 +2150,10 @@ void PutPageYW(u_char msg_knd, u_char msg_no, u_char open_page, short int pos_x,
     u_char g;
     u_char b;
 
-    chk_str = (u_char *)GetIngameMSGAddr(msg_knd, msg_no);
+    if (const auto* text = MikuPanXbox::XboxMapItemMessage(msg_knd, msg_no))
+        chk_str = const_cast<u_char*>(text);
+    else
+        chk_str = (u_char *)GetIngameMSGAddr(msg_knd, msg_no);
 
     page_now = 1;
 

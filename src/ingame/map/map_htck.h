@@ -3,7 +3,7 @@
 
 #include "typedefs.h"
 
-u_char PosInAreaJudgeSub(int *addr, u_short pos_x, u_short pos_y, u_char type);
+u_char PosInAreaJudgeSub(const int *addr, u_short pos_x, u_short pos_y, u_char type);
 void Get2DLinearConstFromPos(float *a, float *b, float *c, float x0, float y0, float x1, float y1);
 int Get2DLinearCrossPoint(float *cpx, float *cpy, float a0, float b0, float c0, float a1, float b1, float c1);
 int ChkLineCross(float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3);

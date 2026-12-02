@@ -20,6 +20,7 @@
 #include "graphics/motion/mime.h"
 #include "ingame/ig_glob.h"
 #include "ingame/map/furn_dat.h"
+#include "mikupan/xbox/mikupan_xbox_ghost.h"
 #include "ingame/map/furn_eff.h"
 #include "ingame/map/furn_spe/adj_valg.h"
 #include "ingame/map/furn_spe/fsla_main.h"
@@ -503,7 +504,17 @@ int SetFurnActData(FURN_ACT_WRK *fawp, u_char fact_no)
     u_short temp;
     u_char *pointer;
 
-    pointer = FSpeGetTopAddr(fact_no);
+    if (MikuPanXbox::ExtraHiddenGhostIndex(fawp->furn_id) != MikuPanXbox::ExtraGhostCount)
+    {
+        pointer = MikuPanXbox::UsesXboxGhostList()
+            ? MikuPanXbox::HiddenGhostAction(ingame_wrk.msn_no, fact_no) : nullptr;
+        if (pointer == nullptr)
+            return 0;
+    }
+    else
+    {
+        pointer = FSpeGetTopAddr(fact_no);
+    }
 
     fawp->attribute = *pointer;
 

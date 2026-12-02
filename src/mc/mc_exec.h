@@ -22,7 +22,14 @@ u_int mcGetFileSize(u_int file_id);
 char mcCheckHeaderFile();
 int strindex(char *s, char *t);
 void mcMakeSaveFile(u_int *work_addr, u_char file_id);
-char mcSetLoadFile(u_int *work_addr, u_char file_id);
+enum McLoadFileResult : char
+{
+    MC_LOAD_FILE_OK = 0,
+    MC_LOAD_FILE_INVALID,
+    MC_LOAD_FILE_XBOX_MEDIA_REQUIRED,
+};
+
+McLoadFileResult mcSetLoadFile(u_int *work_addr, u_char file_id);
 char mcCompareCheckSum(u_char *data_ptr, int data_size);
 void mcMakeHeaderFile();
 void mcSetHeaderFile();

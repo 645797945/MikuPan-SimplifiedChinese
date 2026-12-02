@@ -62,6 +62,21 @@ void motInitAniMdlBufSub(ANI_MDL_CTRL *am_ctrl);
 u_char motSetAniMdlBuf(u_int anm_no, u_int *anm_p);
 void motReleaseOneAniMdlBuf(u_int anm_no, u_int *anm_p);
 void motReleaseAniMdlBuf(u_int anm_no, u_int *anm_p);
+
+// Registers an ordinary (non-fly) actor model PAK and its shared animation
+// control. The XboxFatal armored ghost uses:
+//   ManmdlRegisterOrdinaryActor(MANMDL_XBOX_ARMORED_ACTOR, model_pak,
+//                               MANMDL_ANM_CONTROL_TOUSHU, toushu_anm);
+// Returns the ANI_CTRL/ANI_MDL_CTRL slot (1..19), or 0xff without leaving a
+// roster change. Classic model 37, classic model 62 and projectile models
+// 67..69 are rejected so this helper cannot overwrite their identities.
+u_char ManmdlRegisterOrdinaryActor(u_int mdl_no, u_int *mdl_p,
+                                   u_int anm_no, u_int *anm_p);
+
+// Releases all shared animation registrations matching anm_no/anm_p, then
+// clears the ordinary model pointers. Callers still own texture, packet and
+// gameplay-work cleanup.
+void ManmdlRetireOrdinaryActor(u_int mdl_no, u_int anm_no, u_int *anm_p);
 ANI_CTRL* motGetAniMdl(u_int work_no);
 void motInitPacketCtrl();
 void motSetAnmPacket(u_char no);

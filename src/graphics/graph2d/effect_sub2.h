@@ -119,6 +119,7 @@ int CallMissionClear();
 uint64_t CallMissionFailed();
 int CallMissionAllClear();
 int CallStoryClear();
+bool StoryClearBestFatal();
 int BtlAnmInit(int anm_no);
 int BtlAnmMain();
 void* BtlTblIncl(ANM2D_DAT_TABLE *b_table, void *p_table, short int *count_keep);

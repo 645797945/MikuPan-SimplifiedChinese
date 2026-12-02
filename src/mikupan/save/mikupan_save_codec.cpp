@@ -3,6 +3,7 @@
 #include "ingame/map/map_area.h"
 #include "main/glob.h"
 #include "mc/mc.h"
+#include "mikupan/xbox/mikupan_xbox_save.h"
 #include "outgame/btl_mode/btl_mode.h"
 #include <algorithm>
 #include <array>
@@ -55,7 +56,9 @@ bool Fail(std::string &error, const char *text)
 }
 size_t Size(unsigned b, bool native, bool legacy = false)
 {
-    return native ? (b == 26 && legacy ? 160 : size_t(mc_gamedata_str[b].size)) : ps2_sizes[b];
+    if (!native)
+        return b < ps2_sizes.size() ? ps2_sizes[b] : 0;
+    return legacy && b == 26 ? 160 : size_t(mc_gamedata_str[b].size);
 }
 size_t Offset(unsigned b, bool native, bool legacy = false)
 {
@@ -79,23 +82,42 @@ bool Convert(const Bytes &in, Bytes &out, bool native, std::string &error)
     if (!Validate(in, error))
         return false;
     bool source_native = in.size() != Ps2Size;
-    bool legacy = source_native && in.size() != NativeSize();
-    if (source_native && legacy)
+    const size_t classic_size = NativeSize() - MikuPanXbox::SaveExtensionSize;
+    const bool legacy_stage = source_native && in.size() == classic_size - 160;
+    const bool classic_native = source_native && in.size() == classic_size;
+    if (classic_native || legacy_stage)
     {
         Bytes upgraded(NativeSize(), 0);
-        size_t at = Offset(26, true, true);
-        std::copy_n(in.data(), at, upgraded.data());
-        for (unsigned i = 0; i < 20; ++i)
+        if (legacy_stage)
         {
-            auto *d = upgraded.data() + at + i * sizeof(STAGE_WRK);
-            const auto *p = in.data() + at + i * 8;
-            std::copy_n(p, 4, d);
-            Put(d + offsetof(STAGE_WRK, best_shot), uint64_t(int64_t(int32_t(Get(p + 4)))), 8);
+            size_t at = Offset(26, true, true);
+            std::copy_n(in.data(), at, upgraded.data());
+            for (unsigned i = 0; i < 20; ++i)
+            {
+                auto *d = upgraded.data() + at + i * sizeof(STAGE_WRK);
+                const auto *p = in.data() + at + i * 8;
+                std::copy_n(p, 4, d);
+                Put(d + offsetof(STAGE_WRK, best_shot), uint64_t(int64_t(int32_t(Get(p + 4)))), 8);
+            }
+            size_t from = Offset(27, true, true), to = Offset(27, true);
+            std::copy(in.begin() + from, in.end(), upgraded.begin() + to);
         }
-        size_t from = Offset(27, true, true), to = Offset(27, true);
-        std::copy(in.begin() + from, in.end(), upgraded.begin() + to);
+        else
+        {
+            std::copy_n(in.data(), Offset(30, true), upgraded.data());
+        }
+        const auto extension = MikuPanXbox::DefaultSaveExtension();
+        std::copy(extension.begin(), extension.end(),
+                  upgraded.begin() + Offset(30, true));
         Seal(upgraded);
         return Convert(upgraded, out, native, error);
+    }
+    if (source_native && !native
+        && MikuPanXbox::HasXboxSaveProgress(
+               in.data() + Offset(30, true), MikuPanXbox::SaveExtensionSize))
+    {
+        return Fail(error,
+                    "Xbox profile/progress cannot be exported to a PS2 save. Keep the native save.");
     }
     if (source_native == native)
     {
@@ -106,7 +128,7 @@ bool Convert(const Bytes &in, Bytes &out, bool native, std::string &error)
     std::copy_n(in.data(), 16, result.data());
     for (unsigned b = 0; b < 30; ++b)
     {
-        const auto *p = in.data() + Offset(b, source_native, legacy);
+        const auto *p = in.data() + Offset(b, source_native, legacy_stage);
         auto *dst = result.data() + Offset(b, native);
         if (b == 6)
         {
@@ -152,6 +174,12 @@ bool Convert(const Bytes &in, Bytes &out, bool native, std::string &error)
         std::memcpy(dst, p, Size(b, false));
     }
     // Map/room caches are rebuilt by MapDataInit and LoadStartDataSet after loading.
+    if (native)
+    {
+        const auto extension = MikuPanXbox::DefaultSaveExtension();
+        std::copy(extension.begin(), extension.end(),
+                  result.begin() + Offset(30, true));
+    }
     Seal(result);
     out = std::move(result);
     error.clear();
@@ -161,9 +189,14 @@ bool Convert(const Bytes &in, Bytes &out, bool native, std::string &error)
 size_t NativeSize()
 {
     size_t n = 16;
-    for (unsigned b = 0; b < 30; ++b)
+    for (unsigned b = 0; b < mc_gamedata_str_num; ++b)
         n += Size(b, true);
     return Align(n);
+}
+bool IsSupportedNativeSize(size_t size)
+{
+    const size_t classic = NativeSize() - MikuPanXbox::SaveExtensionSize;
+    return size == NativeSize() || size == classic || size == classic - 160;
 }
 bool Empty(const Bytes &d) { return d.size() >= 48 && Get(d.data() + 16) == 0; }
 bool Checksum(const Bytes &d)
@@ -193,8 +226,8 @@ bool Validate(const Bytes &d, std::string &error)
 {
     if (sizeof(void *) != 8)
         return Fail(error, "Save conversion requires a 64-bit build.");
-    size_t old = NativeSize() - 160;
-    if (d.size() != Ps2Size && d.size() != NativeSize() && d.size() != old)
+    const size_t classic = NativeSize() - MikuPanXbox::SaveExtensionSize;
+    if (d.size() != Ps2Size && !IsSupportedNativeSize(d.size()))
         return Fail(error, "Unknown gameplay save size/version.");
     if (Empty(d) || !Checksum(d))
         return Fail(error, "Empty slot or invalid save checksum.");
@@ -206,7 +239,16 @@ bool Validate(const Bytes &d, std::string &error)
     if ((head[29] & 0x7f) > 4)
         return Fail(error, "Invalid EU save language.");
 #endif
-    bool n = d.size() != Ps2Size, old_native = n && d.size() != NativeSize();
+    bool n = d.size() != Ps2Size;
+    bool old_native = n && d.size() == classic - 160;
+    if (d.size() == NativeSize()
+        && !MikuPanXbox::ValidateSaveExtension(
+            d.data() + Offset(30, true),
+            MikuPanXbox::SaveExtensionSize,
+            error))
+    {
+        return false;
+    }
     for (unsigned b = 0; b < 30; ++b)
         if (Size(b, true) == 0)
             return Fail(error, "Save layout is not ready.");

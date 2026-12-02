@@ -8,11 +8,11 @@
 #include "ingame/map/map_ctrl.h"
 #include "main/glob.h"
 
-#define GET(t, o) (*((t *) (((u_char *) addr) + o)))
+#define GET(t, o) (*((const t *) (((const u_char *) addr) + o)))
 
 #define BASE_ADDRESS 0x7f8000
 
-u_char PosInAreaJudgeSub(int *addr, u_short pos_x, u_short pos_y, u_char type)
+u_char PosInAreaJudgeSub(const int *addr, u_short pos_x, u_short pos_y, u_char type)
 {
 
     if (type == 2)

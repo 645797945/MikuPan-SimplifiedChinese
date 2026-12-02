@@ -39,8 +39,26 @@ body {
     height: 100%;
 }
 
+#mode-select-battle-costume {
+    position: absolute;
+    left: 50%;
+    top: 111dp;
+    width: 213dp;
+    height: 28dp;
+    margin-left: 35dp;
+    color: #f7ecb6;
+    font-family: MikuPanRmlZapf;
+    font-size: 20dp;
+    line-height: 28dp;
+    text-align: center;
+    white-space: nowrap;
+    font-effect: glow(1px 3px 0px 0px #f0bb5bb0);
+    pointer-events: none;
+}
+
 #mode-select-main-panel,
-#mode-select-story-panel {
+#mode-select-story-panel,
+#mode-select-gallery-panel {
     position: absolute;
     left: 0dp;
     top: 0dp;
@@ -80,6 +98,27 @@ body {
     margin-left: -190dp;
 }
 
+#mode-select-main-panel > .mode-select-film-title {
+    position: absolute;
+    left: 50%;
+    top: 40dp;
+    margin-left: -252.5dp;
+}
+
+#mode-select-main-options {
+    position: absolute;
+    left: 0dp;
+    top: 0dp;
+    display: block;
+    width: 380dp;
+}
+
+#mode-select-main-menu.gallery-unlocked #mode-select-main-options {
+    left: 31.666667dp;
+    transform: scale(0.833333);
+    transform-origin: left top;
+}
+
 .mode-select-main-button {
     position: relative;
     z-index: 1;
@@ -105,6 +144,19 @@ body {
 
 .mode-select-main-button.selected {
     animation: 2.4s sine-in-out infinite alternate mode-select-selected-pulse;
+}
+
+.mode-select-main-button.disabled {
+    cursor: default;
+    pointer-events: none;
+}
+
+.mode-select-main-button.disabled .mode-select-main-board {
+    opacity: 0.24;
+}
+
+.mode-select-main-button.disabled .mode-select-main-label {
+    opacity: 0.2;
 }
 
 .mode-select-main-board {
@@ -543,6 +595,154 @@ body {
     font-effect: none;
 }
 
+#mode-select-gallery-menu {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 640dp;
+    height: 480dp;
+    margin-left: -320dp;
+    margin-top: -240dp;
+    transform: scale(0.933333);
+    transform-origin: center center;
+    opacity: 1;
+}
+
+#mode-select-gallery-title {
+    position: absolute;
+    left: 9dp;
+    top: 5dp;
+    width: 168dp;
+    height: 66dp;
+    pointer-events: none;
+}
+
+#mode-select-gallery-scroll,
+#mode-select-gallery-header {
+    position: absolute;
+    left: 0dp;
+    top: 0dp;
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+#mode-select-gallery-header {
+    color: #f7ecb6;
+    font-family: MikuPanRml;
+    font-size: 23dp;
+    line-height: 66dp;
+    text-align: center;
+    font-effect: glow(1px 3px 0px 0px #805b2f48);
+}
+
+#mode-select-gallery-header.fallback {
+    top: 12dp;
+    height: 46dp;
+    line-height: 44dp;
+    border-width: 1dp 3dp;
+    border-color: #a88955;
+    background-color: #07050360;
+}
+
+#mode-select-gallery-native-frame {
+    position: absolute;
+    left: 50dp;
+    top: 105dp;
+    display: block;
+    width: 544dp;
+    height: 304dp;
+    pointer-events: none;
+}
+
+.mode-select-gallery-thumbnail {
+    position: absolute;
+    display: block;
+    width: 90dp;
+    height: 60dp;
+    margin: 0dp;
+    padding: 0dp;
+    border-width: 0dp;
+    background-color: transparent;
+    cursor: pointer;
+    tab-index: none;
+}
+
+.mode-select-gallery-thumbnail img {
+    display: block;
+    width: 87dp;
+    height: 57dp;
+    pointer-events: none;
+}
+
+.mode-select-gallery-thumbnail.selected img {
+    width: 90dp;
+    height: 60dp;
+}
+
+.mode-select-gallery-action {
+    position: absolute;
+    display: block;
+    width: 94dp;
+    height: 29dp;
+    padding: 0dp;
+    color: #f7ecb6;
+    font-family: MikuPanRml;
+    font-size: 18dp;
+    line-height: 29dp;
+    text-align: center;
+    background-color: transparent;
+    border-width: 0dp;
+    cursor: pointer;
+    tab-index: none;
+    font-effect: glow(1px 3px 0px 0px #805b2f48);
+}
+
+.mode-select-gallery-action:hover,
+.mode-select-gallery-action:focus {
+    color: #fff2ba;
+    font-effect: glow(2px 5px 0px 0px #c77d3598);
+}
+
+#mode-select-gallery-enlarge-hint {
+    left: 386dp;
+    top: 54dp;
+}
+
+#mode-select-gallery-back {
+    left: 488dp;
+    top: 54dp;
+}
+
+#mode-select-gallery-grid-view,
+#mode-select-gallery-picture-view {
+    position: absolute;
+    left: 0dp;
+    top: 0dp;
+    width: 100%;
+    height: 100%;
+}
+
+#mode-select-gallery-picture-view {
+    background-color: #050403;
+}
+
+#mode-select-gallery-picture {
+    position: absolute;
+    left: 0dp;
+    top: 0dp;
+    display: block;
+    width: 640dp;
+    height: 480dp;
+    pointer-events: none;
+}
+
+#mode-select-gallery-close-picture {
+    left: 451dp;
+    bottom: 30dp;
+    background-color: #070503b0;
+}
+
 #mode-select-message-box {
     position: absolute;
     left: 50%;
@@ -596,7 +796,11 @@ body {
     visibility: visible;
 }
 
+.mode-select-main-button.hidden,
 .mode-select-story-value-option.hidden,
-.mode-select-message-copy.hidden {
+.mode-select-message-copy.hidden,
+#mode-select-gallery-scroll.hidden,
+#mode-select-gallery-grid-view.hidden,
+#mode-select-gallery-picture-view.hidden {
     display: none;
 }

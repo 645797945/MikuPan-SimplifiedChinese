@@ -73,9 +73,9 @@ u_int fly_display[3] = {0, 0, 0};
 #include "data/fog_param_finder.h" // sceVu0FVECTOR fog_param_finder[64];
 #include "data/fog_rgb_finder.h"   // sceVu0IVECTOR fog_rgb_finder[64];
 u_char mimchodo_num[] = {6, 7, 8, 13, 14, 36};
-u_int *pmanmodel[70] = {NULL};
-u_int *pmanmpk[70] = {NULL};
-u_int *pmanpk2[70] = {NULL};
+u_int *pmanmodel[MANMDL_ACTOR_COUNT] = {NULL};
+u_int *pmanmpk[MANMDL_ACTOR_COUNT] = {NULL};
+u_int *pmanpk2[MANMDL_ACTOR_COUNT] = {NULL};
 
 static u_int *ptexture = 0;
 static u_int *ctexture = 0;
@@ -892,6 +892,21 @@ void gra3dInitFirst()
 
     sceDmaSync(d1, 0, 0);
     sceDmaSend(d1, &dma);
+}
+
+// Clears only the ordinary model roster entry. Players (0) and fly/projectile
+// actors (67..69) have additional aliases and must use their existing
+// lifecycle paths instead.
+void ManmdlClearActorModel(u_int mdl_no)
+{
+    if (mdl_no >= MANMDL_ACTOR_COUNT)
+    {
+        return;
+    }
+
+    pmanmodel[mdl_no] = NULL;
+    pmanmpk[mdl_no] = NULL;
+    pmanpk2[mdl_no] = NULL;
 }
 
 int64_t PlayerModelInit()

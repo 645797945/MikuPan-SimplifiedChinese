@@ -22,7 +22,7 @@ MC_START_CHECK mc_start_check[] = {
 #define ICON_SYS_FILE_SIZE 0x3c4
 #define ICON_OBJ_FILE_SIZE 0xf850
 #define ICON2_OBJ_FILE_SIZE 0x104b0
-#define GAME_SAVE_FILE_SIZE 586400
+#define GAME_SAVE_FILE_SIZE 586656
 #define MIMUM_MEM_BLOCK_SAVE_GAME_DATA_REQUIRED                                \
     ((GAME_SAVE_FILE_SIZE * 3 + ICON_SYS_FILE_SIZE + ICON2_OBJ_FILE_SIZE)      \
      + 1023) / (512 * 2)                                                       \

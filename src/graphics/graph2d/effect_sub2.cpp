@@ -2926,11 +2926,27 @@ int CallMissionAllClear()
     return ret_num;
 }
 
+// Japanese Xbox 0x4eb60 rank 0: clear-info mask 0x02 set, timer strictly
+// below 504000 (0x7b0c0), and points strictly above 300000. The XBE reads
+// its live timer [0x1e3e88]; PC samples time_wrk.one_game in CallStoryClear
+// while EndingInit holds stts 0x80, so the timer is frozen. one_game
+// increments once per InGameMain tick while that bit is clear
+// (src/ingame/plyr/time_ctl.cpp:36). Result-screen formatting treats the
+// value as 60 Hz frames, so 504000 is 140 timer-minutes at a sustained
+// 60 ticks/s, not a wall-clock duration.
+static u_long story_clear_time = 0;
+static u_int story_clear_point = 0;
+
+bool StoryClearBestFatal()
+{
+    return (cribo.clear_info & 2) != 0
+        && story_clear_time < 504000
+        && story_clear_point > 300000;
+}
+
 int CallStoryClear()
 {
 	/* s4 20 */ short int ret_num;
-	/* sdata 356420 */ static u_long clear_time = 0;
-	/* sdata 356428 */ static u_int t_point = 0;
 	/* 0x10(sp) */ SPRT_DAT ssd;
 	/* 0x30(sp) */ DISP_SPRT ds;
 	/* 0xc0(sp) */ DISP_STR dsr;
@@ -2958,8 +2974,8 @@ int CallStoryClear()
         EAdpcmCmdPlay(0, 1, AB027_STR, 0, GetAdpcmVol(AB027_STR), 640, 0xfff, 0);
         
         anm_init = 1;
-        clear_time = time_wrk.one_game;
-        t_point = ingame_wrk.total_point;
+        story_clear_time = time_wrk.one_game;
+        story_clear_point = ingame_wrk.total_point;
     }
     
     if (!first_clear_flg && (cribo.clear_info & 2) == 0)
@@ -3076,14 +3092,14 @@ int CallStoryClear()
             PutStringYW(IGMSG_BTL_MSON, 13, 118, 123, 0x808080, 0x80, 0x18000, 0);
             PutStringYW(IGMSG_BTL_MSON, 14, 218, 123, 0x808080, 0x80, 0x18000, 0);
             
-            PutNumberYW(0x3, clear_time / (3600 * 60), 413, 123, 1.0f, 1.0f, 0x808080, 0x80, 0x18000, 2, 1);
+            PutNumberYW(0x3, story_clear_time / (3600 * 60), 413, 123, 1.0f, 1.0f, 0x808080, 0x80, 0x18000, 2, 1);
             PutStringYW(IGMSG_BTL_MSON, 11, 442, 123, 0x808080, 0x80, 0x18000, 0);
-            PutNumberYW(0x3, (clear_time / 3600) % 60, 456, 123, 1.0f, 1.0f, 0x808080, 0x80, 0x18000, 2, 1);
+            PutNumberYW(0x3, (story_clear_time / 3600) % 60, 456, 123, 1.0f, 1.0f, 0x808080, 0x80, 0x18000, 2, 1);
             PutStringYW(IGMSG_BTL_MSON, 11, 487, 123, 0x808080, 0x80, 0x18000, 0);
-            PutNumberYW(0x3, (clear_time / 60) % 60, 499, 123, 1.0f, 1.0f, 0x808080, 0x80, 0x18000, 2, 1);
+            PutNumberYW(0x3, (story_clear_time / 60) % 60, 499, 123, 1.0f, 1.0f, 0x808080, 0x80, 0x18000, 2, 1);
             PutStringYW(IGMSG_BTL_MSON, 17, 118, 163, 0x808080, 0x80, 0x18000, 0);
             PutStringYW(IGMSG_BTL_MSON, 18, 218, 163, 0x808080, 0x80, 0x18000, 0);
-            PutNumberYW(0x3, t_point, 364, 163, 1.0f, 1.0f, 0x808080, 0x80, 0x18000, 8, 0);
+            PutNumberYW(0x3, story_clear_point, 364, 163, 1.0f, 1.0f, 0x808080, 0x80, 0x18000, 8, 0);
             PutStringYW(IGMSG_BTL_MSON, 12, 493, 163, 0x808080, 0x80, 0x18000, 0);
         }
     }

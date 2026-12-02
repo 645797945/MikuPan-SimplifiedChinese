@@ -7,9 +7,19 @@
 #include "mikupan/mikupan_config.h"
 #include "mikupan/mikupan_textoverride.h"
 #include "mikupan/mikupan_memory.h"
+#include "mikupan/xbox/mikupan_xbox_event_display.h"
+#include "mikupan/xbox/mikupan_xbox_items.h"
+#include "mikupan/xbox/mikupan_xbox_ghost.h"
+#include "mikupan/xbox/mikupan_xbox_save.h"
+#ifdef _WIN32
+#include "mikupan/xbox/mikupan_xbox_ending.h"
+#endif
 
+#include <cstdint>
 #include <cstdio>
 #include <string.h>
+
+namespace EventDisplay = MikuPanXbox::EventDisplay;
 
 #include "main/glob.h"
 #include "mikupan/rendering/mikupan_renderer.h"
@@ -60,10 +70,461 @@ EVENT_WRK ev_wrk = {0};
 
 #define PI 3.1415927f
 
+namespace
+{
+// The Japanese Xbox event files add records to existing chapter records:
+// chapter 1 events 78/141/145 add FURN_ACT(109), chapter 1 event 92 inserts
+// FILE_GET(0,49) before FILE_GET(2,31), chapter 2 event 52 adds
+// FURN_ACT(180) between FURN_ACT(219,on) and DOOR_LOCK, and chapter 2 event 19
+// begins with MSG_DISP(28).  The PS2 event files remain the authored source:
+// this code never writes the guest action table or action records.  In the
+// FATAL profile, EventMain executes a persistent local copy of the verified
+// PS2 record with the Xbox insertion added in the authored position.  Non-FATAL
+// play and every validation failure keep using the guest record.
+//
+// Chapter 2 event 52's inserted furniture operand is the PS2 furniture id 180
+// (attr 8, shared action 89), so the unchanged FurnActOnEve handler applies it
+// to the same furniture slot without a remap.  Event 19's inserted MSG_DISP(28)
+// uses the existing event message handler and the existing localized PS2
+// m2_event message entry 28; no Xbox message text is needed.
+//
+// The guest chapter event file is loaded at MSN_TITLE_DAT_ADDRESS
+// (0x007F0000) and runs up to MSN_TITLE_DAT_ADDRESS_2 (0x007F8000), where map
+// data begins.  The Japanese chapter event files are 15,514 bytes (chapter 1)
+// and 12,222 bytes (chapter 2), so the action records are bounded by the
+// actual IMG_HD entry rather than by an assumed overlay tail.
+constexpr int EventDataBufferSize = MSN_TITLE_DAT_ADDRESS_2 - MSN_TITLE_DAT_ADDRESS;
+// The six small display/furniture records fit in 64 bytes.  The
+// chapter-start event-0 records are the original PS2 records (46..974
+// bytes) plus up to 18 generated FURN_ACT bytes, so the shared scratch
+// bound must cover 992 bytes.
+constexpr int MaxFatalEventRecordSize = 1024;
+
+struct FatalEventActionPatch
+{
+    int chapter;
+    int event_no;
+    int insert_offset;
+    int ps2_size;
+    int insert_size;
+    const u_char* ps2_record;
+    const u_char* action;
+};
+
+constexpr u_char Ps2Event78[] = {
+    0x3d, 0x00, 0x92, 0x01, 0x08, 0x00, 0x01, 0x00,
+    0x3d, 0x00, 0x93, 0x01, 0x08, 0x00, 0x00, 0x00,
+    0x3d, 0x00, 0x6d, 0x00, 0x08, 0x00, 0x01, 0x00,
+    0xff, 0xff,
+};
+
+constexpr u_char Ps2Event141[] = {
+    0x0b, 0x00, 0x1d, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x14, 0x00, 0x01, 0x00,
+    0xf0, 0x00, 0x8e, 0x00,
+    0xf0, 0x00, 0x8f, 0x00,
+    0xf0, 0x00, 0xd3, 0x00,
+    0x3d, 0x00, 0x6d, 0x00, 0x08, 0x00, 0x01, 0x00,
+    0x1e, 0x00, 0x35, 0x89, 0xb4, 0xfb, 0xe5, 0xa6,
+    0x1f, 0x00, 0x6e, 0x00,
+    0x28, 0x00, 0x19, 0x01,
+    0x2f, 0x19, 0x60, 0x00, 0x61, 0x00, 0xff, 0xff,
+};
+
+constexpr u_char Ps2Event145[] = {
+    0x3d, 0x00, 0x92, 0x01, 0x00, 0x40, 0x01, 0x00,
+    0x3d, 0x00, 0x93, 0x01, 0x00, 0x40, 0x00, 0x00,
+    0x3d, 0x00, 0x6d, 0x00, 0x00, 0x40, 0x01, 0x00,
+    0x37, 0x00, 0x33, 0x00,
+    0x37, 0x00, 0x34, 0x00,
+    0x32, 0x00, 0x33, 0x00,
+    0x32, 0x00, 0x34, 0x00,
+    0xff, 0xff,
+};
+
+constexpr u_char XboxFurn109On[] = {0x3c, 0x00, 0x6d, 0x00, 0x01, 0x00};
+constexpr u_char XboxFurn109Off[] = {0x3c, 0x00, 0x6d, 0x00, 0x00, 0x00};
+
+// PS2 chapter 2 event 52, 44 bytes, verified against the Japanese IMG_HD
+// M2_EVENT_OBJ entry.  The Xbox record inserts FURN_ACT(180,on) at offset 28,
+// immediately after FURN_ACT(219,on) and before DOOR_LOCK(45).
+constexpr u_char Ps2Event52[] = {
+    0xf0, 0x00, 0x8b, 0x00,                         // OTHR_END(139)
+    0xd0, 0x11,                                     // ROOM_FG_RS(17)
+    0xd0, 0x1b,                                     // ROOM_FG_RS(27)
+    0xcf, 0x07,                                     // ROOM_FG_PS(7)
+    0x3c, 0x00, 0xd9, 0x00, 0x01, 0x00,             // FURN_ACT(217,on)
+    0x3c, 0x00, 0xda, 0x00, 0x01, 0x00,             // FURN_ACT(218,on)
+    0x3c, 0x00, 0xdb, 0x00, 0x01, 0x00,             // FURN_ACT(219,on)
+    0x32, 0x00, 0x2d, 0x00,                         // DOOR_LOCK(45)
+    0x28, 0x00, 0x22, 0x01,                         // ITEM_GET
+    0x2f, 0x22, 0x6a, 0x00, 0x6b, 0x00, 0xff, 0xff, // ITEM_FIND
+};
+
+constexpr u_char XboxFurn180On[] = {0x3c, 0x00, 0xb4, 0x00, 0x01, 0x00};
+
+// PS2 chapter 2 event 19, 30 bytes, verified against the Japanese IMG_HD
+// M2_EVENT_OBJ entry.  The Xbox record prepends MSG_DISP(28); the remaining
+// FURN_ACT(101,off), FURN_ACT(138,off) and two FATTR_CNG(138) records are
+// byte-identical.
+constexpr u_char Ps2Event19[] = {
+    0x3c, 0x00, 0x65, 0x00, 0x00, 0x00,             // FURN_ACT(101,off)
+    0x3c, 0x00, 0x8a, 0x00, 0x00, 0x00,             // FURN_ACT(138,off)
+    0x3d, 0x00, 0x8a, 0x00, 0x20, 0x00, 0x00, 0x00, // FATTR_CNG(138)
+    0x3d, 0x00, 0x8a, 0x00, 0x80, 0x00, 0x00, 0x00, // FATTR_CNG(138)
+    0xff, 0xff,                                     // EV_END
+};
+
+constexpr u_char XboxMsg28[] = {0x0a, 0x00, 0x1c, 0x00};
+
+// PS2 chapter 1 event 92, 30 bytes, verified against the Japanese IMG_HD
+// M1_EVENT_OBJ entry.  The Xbox record inserts FILE_GET(0,49) at offset 16,
+// after FILE_GET(0,47) and before FILE_GET(2,31) and FILE_FIND(0,7).  The added
+// row is byte-identical to the existing PS2 map_file_dat0[49] descriptor, so
+// the PC title/page fallback needs no new descriptor or text override.
+constexpr u_char Ps2Event92[] = {
+    0x2c, 0x00, 0x00, 0x07,                         // FILE_GET(0,7)
+    0x2c, 0x00, 0x00, 0x2d,                         // FILE_GET(0,45)
+    0x2c, 0x00, 0x00, 0x2e,                         // FILE_GET(0,46)
+    0x2c, 0x00, 0x00, 0x2f,                         // FILE_GET(0,47)
+    0x2c, 0x00, 0x02, 0x1f,                         // FILE_GET(2,31)
+    0x30, 0x00, 0x00, 0x07, 0x13, 0x00, 0x14, 0x00, // FILE_FIND(0,7)
+    0xff, 0xff,                                     // EV_END
+};
+
+constexpr u_char XboxFileGet0_49[] = {0x2c, 0x00, 0x00, 0x31};
+
+constexpr FatalEventActionPatch FatalEventActionPatches[] = {
+    {1, 78, 0, sizeof(Ps2Event78), 6, Ps2Event78, XboxFurn109On},
+    {1, 92, 16, sizeof(Ps2Event92), 4, Ps2Event92, XboxFileGet0_49},
+    {1, 141, 24, sizeof(Ps2Event141), 6, Ps2Event141, XboxFurn109Off},
+    {1, 145, 0, sizeof(Ps2Event145), 6, Ps2Event145, XboxFurn109Off},
+    {2, 52, 28, sizeof(Ps2Event52), 6, Ps2Event52, XboxFurn180On},
+    {2, 19, 0, sizeof(Ps2Event19), 4, Ps2Event19, XboxMsg28},
+};
+
+// Chapter-start event 0.  The Japanese Xbox records add FURN_ACT callbacks to
+// the unchanged PS2 chapter-start record.  FURN_ACT calls FurnActOnEve(), which
+// sets f_dat_save[furn].eventflg; the Xbox hidden-ghost actions 70/91 require
+// that flag through CHK_EVENT.  FurnSetXboxHiddenGhosts() places the same
+// furniture records at room load but never sets eventflg, so it does not
+// replace these callbacks.
+//
+// The records are 46..974 bytes in the verified Japanese IMG_HD entries.  The
+// patch stores only the PS2 size and a deterministic 64-bit FNV-1a fingerprint
+// of the whole guest record; EventMain rebuilds the inserted FURN_ACT commands
+// in scratch only after both match.  A mismatch, a different chapter/profile,
+// or missing Xbox ghost sources keeps the untouched guest record.  Clear-count
+// gating and save data are unchanged: the inserted commands only call
+// FurnActOnEve() for the authored ids.  Any validation failure falls back to
+// the guest record.
+constexpr std::uint64_t FatalEvent0FnvOffset = 14695981039346656037ULL;
+constexpr std::uint64_t FatalEvent0FnvPrime = 1099511628211ULL;
+
+std::uint64_t FatalEvent0Fingerprint(const u_char* record, int size)
+{
+    std::uint64_t hash = FatalEvent0FnvOffset;
+    for (int i = 0; i < size; ++i)
+    {
+        hash ^= static_cast<std::uint64_t>(record[i]);
+        hash *= FatalEvent0FnvPrime;
+    }
+    return hash;
+}
+
+struct FatalEvent0Patch
+{
+    int chapter;
+    int insert_offset;
+    int ps2_size;
+    std::uint64_t ps2_fingerprint;
+    int furniture_count;
+    u_short furniture[3];
+};
+
+constexpr FatalEvent0Patch FatalEvent0Patches[] = {
+    {0, 42, 46, 0xf8334dadd78f656fULL, 2, {401, 409}},
+    {1, 72, 80, 0xeb629804e0432affULL, 3, {411, 410, 412}},
+    {2, 928, 962, 0x13e636372d2a4f56ULL, 3, {414, 418, 413}},
+    {3, 880, 974, 0x6134fc81df978187ULL, 3, {416, 415, 409}},
+    {4, 110, 112, 0xeeb117207a87d7d3ULL, 1, {417}},
+};
+
+void WriteFatalEvent0FurnAct(u_char* out, u_short furniture)
+{
+    out[0] = 0x3c; // FURN_ACT
+    out[1] = 0x00; // run once
+    out[2] = static_cast<u_char>(furniture & 0xff);
+    out[3] = static_cast<u_char>(furniture >> 8);
+    out[4] = 0x01; // action on
+    out[5] = 0x00;
+}
+
+bool FatalEventBaseProfile()
+{
+    return ingame_wrk.game == 0
+        && ingame_wrk.difficult == 2 && MikuPanXbox::SavedFatalProfile()
+        && MikuPan_IsJapaneseGameData();
+}
+
+bool FatalEventPatchProfile()
+{
+    return FatalEventBaseProfile()
+        && (ingame_wrk.msn_no == 1 || ingame_wrk.msn_no == 2);
+}
+
+bool FatalEventDisplayProfile()
+{
+    // The verified display deltas span chapters 0-4.  They use the same FATAL
+    // story gate as the chapter 1/2 furniture records, but not the chapter
+    // restriction.
+    return FatalEventBaseProfile();
+}
+
+bool FatalEvent0Profile()
+{
+#ifdef _WIN32
+    // Chapter-start ids 409..418 exist only while the Xbox ghost list is
+    // installed.  Without verified Xbox ghost sources the guest PS2 record
+    // and the normal room furniture registration remain in effect.
+    return FatalEventBaseProfile() && ingame_wrk.msn_no <= 4
+        && MikuPanXbox::UsesXboxGhostList();
+#else
+    return false;
+#endif
+}
+
+u_int ReadEventU32(const u_char* p)
+{
+    return static_cast<u_int>(p[0])
+        | (static_cast<u_int>(p[1]) << 8)
+        | (static_cast<u_int>(p[2]) << 16)
+        | (static_cast<u_int>(p[3]) << 24);
+}
+
+struct FatalEventScratch
+{
+    u_char record[MaxFatalEventRecordSize];
+    int event_no;
+    const u_char* source;
+    int size;
+};
+
+FatalEventScratch fatal_event_scratch = {{0}, -1, nullptr, 0};
+int last_fatal_event_no = -1;
+
+void ResetFatalEventScratch()
+{
+    fatal_event_scratch.event_no = -1;
+    fatal_event_scratch.source = nullptr;
+    fatal_event_scratch.size = 0;
+    last_fatal_event_no = -1;
+}
+
+u_char* UseGuestFatalEventRecord(u_char* source)
+{
+    fatal_event_scratch.event_no = -1;
+    fatal_event_scratch.source = nullptr;
+    fatal_event_scratch.size = 0;
+    return source;
+}
+
+u_char* FatalEventAction(u_char* source, int event_no)
+{
+    if (event_no < 0 || event_no >= 256)
+        return UseGuestFatalEventRecord(source);
+
+    const FatalEventActionPatch* patch = nullptr;
+    if (FatalEventPatchProfile())
+    {
+        for (const FatalEventActionPatch& candidate : FatalEventActionPatches)
+        {
+            if (candidate.chapter == ingame_wrk.msn_no
+                && candidate.event_no == event_no)
+            {
+                patch = &candidate;
+                break;
+            }
+        }
+    }
+
+    const FatalEvent0Patch* event0_patch = nullptr;
+    if (event_no == 0 && FatalEvent0Profile())
+    {
+        for (const FatalEvent0Patch& candidate : FatalEvent0Patches)
+        {
+            if (candidate.chapter == ingame_wrk.msn_no)
+            {
+                event0_patch = &candidate;
+                break;
+            }
+        }
+    }
+
+    const EventDisplay::EventEdit* display = nullptr;
+    if (FatalEventDisplayProfile())
+    {
+        display = EventDisplay::FindFirst(
+            static_cast<std::uint8_t>(ingame_wrk.msn_no),
+            static_cast<std::uint8_t>(event_no));
+    }
+
+    const int edit_sources = (patch != nullptr) + (event0_patch != nullptr)
+        + (display != nullptr);
+    if (edit_sources == 0)
+        return UseGuestFatalEventRecord(source);
+    if (edit_sources > 1)
+        return UseGuestFatalEventRecord(source);
+
+    auto* base = static_cast<u_char*>(MikuPan_GetHostPointer(MSN_TITLE_DAT_ADDRESS));
+    if (base == nullptr || source < base)
+        return UseGuestFatalEventRecord(source);
+
+    const IMG_ARRANGEMENT* arrangement = GetImgArrangementP(M0_EVENT_OBJ + ingame_wrk.msn_no);
+    if (arrangement == nullptr
+        || arrangement->size < 12 || arrangement->size > EventDataBufferSize)
+    {
+        return UseGuestFatalEventRecord(source);
+    }
+
+    const u_int file_size = arrangement->size;
+    const u_int event_table_offset = ReadEventU32(base);
+    const u_int action_table_offset = ReadEventU32(base + 4);
+    const u_int message_table_offset = ReadEventU32(base + 8);
+    if (event_table_offset < 12 || event_table_offset >= file_size
+        || action_table_offset < 12 || action_table_offset >= file_size
+        || message_table_offset < 12 || message_table_offset >= file_size
+        || static_cast<u_int>(event_no + 1) * sizeof(u_int)
+            > file_size - action_table_offset)
+    {
+        return UseGuestFatalEventRecord(source);
+    }
+
+    int record_size;
+    int inserted_bytes;
+    if (event0_patch != nullptr)
+    {
+        record_size = event0_patch->ps2_size;
+        inserted_bytes = event0_patch->furniture_count * 6;
+    }
+    else if (patch != nullptr)
+    {
+        record_size = patch->ps2_size;
+        inserted_bytes = patch->insert_size;
+    }
+    else
+    {
+        record_size = static_cast<int>(EventDisplay::RecordSizeForEvent(
+            static_cast<std::uint8_t>(ingame_wrk.msn_no),
+            static_cast<std::uint8_t>(event_no)));
+        inserted_bytes = static_cast<int>(EventDisplay::InsertedBytesForEvent(
+            static_cast<std::uint8_t>(ingame_wrk.msn_no),
+            static_cast<std::uint8_t>(event_no)));
+    }
+
+    const u_int source_offset = static_cast<u_int>(source - base);
+    const u_int table_source_offset = ReadEventU32(
+        base + action_table_offset + event_no * sizeof(u_int));
+    if (record_size <= 0
+        || record_size > MaxFatalEventRecordSize
+        || inserted_bytes < 0
+        || inserted_bytes > MaxFatalEventRecordSize - record_size
+        || source_offset < 12 || source_offset != table_source_offset
+        || source_offset > file_size
+        || static_cast<u_int>(record_size) > file_size - source_offset)
+    {
+        return UseGuestFatalEventRecord(source);
+    }
+
+    if (event0_patch != nullptr
+        && (event0_patch->insert_offset < 0
+            || event0_patch->insert_offset > record_size
+            || event0_patch->furniture_count < 0
+            || event0_patch->furniture_count > 3))
+    {
+        return UseGuestFatalEventRecord(source);
+    }
+
+    if (patch != nullptr
+        && (patch->insert_offset < 0 || patch->insert_offset > record_size
+            || patch->insert_size < 0
+            || patch->insert_size > MaxFatalEventRecordSize - record_size))
+    {
+        return UseGuestFatalEventRecord(source);
+    }
+
+    if (event0_patch != nullptr
+        && FatalEvent0Fingerprint(source, record_size)
+            != event0_patch->ps2_fingerprint)
+    {
+        return UseGuestFatalEventRecord(source);
+    }
+
+    if (patch != nullptr
+        && memcmp(source, patch->ps2_record, record_size) != 0)
+    {
+        return UseGuestFatalEventRecord(source);
+    }
+
+    const int scratch_size = record_size + inserted_bytes;
+    if (fatal_event_scratch.event_no == event_no
+        && fatal_event_scratch.source == source
+        && fatal_event_scratch.size == scratch_size)
+    {
+        return fatal_event_scratch.record;
+    }
+
+    if (event0_patch != nullptr)
+    {
+        memcpy(fatal_event_scratch.record, source, event0_patch->insert_offset);
+        u_char* commands =
+            fatal_event_scratch.record + event0_patch->insert_offset;
+        for (int i = 0; i < event0_patch->furniture_count; ++i)
+        {
+            WriteFatalEvent0FurnAct(commands + i * 6,
+                                    event0_patch->furniture[i]);
+        }
+        memcpy(fatal_event_scratch.record + event0_patch->insert_offset
+                   + inserted_bytes,
+               source + event0_patch->insert_offset,
+               record_size - event0_patch->insert_offset);
+    }
+    else if (patch != nullptr)
+    {
+        memcpy(fatal_event_scratch.record, source, patch->insert_offset);
+        memcpy(fatal_event_scratch.record + patch->insert_offset, patch->action,
+               patch->insert_size);
+        memcpy(fatal_event_scratch.record + patch->insert_offset + patch->insert_size,
+               source + patch->insert_offset,
+               record_size - patch->insert_offset);
+    }
+    else
+    {
+        std::size_t patched_size = 0;
+        if (!EventDisplay::PatchEventRecord(
+                static_cast<std::uint8_t>(ingame_wrk.msn_no),
+                static_cast<std::uint8_t>(event_no), source,
+                static_cast<std::size_t>(record_size),
+                fatal_event_scratch.record,
+                sizeof(fatal_event_scratch.record), &patched_size)
+            || patched_size != static_cast<std::size_t>(scratch_size))
+        {
+            return UseGuestFatalEventRecord(source);
+        }
+    }
+
+    fatal_event_scratch.event_no = event_no;
+    fatal_event_scratch.source = source;
+    fatal_event_scratch.size = scratch_size;
+    return fatal_event_scratch.record;
+}
+} // namespace
+
 #define DEG2RAD(x) ((float)(x)*PI/180.0f)
 
 void EventWrkInit()
 {
+    ResetFatalEventScratch();
     memset(&ev_wrk, 0, sizeof(ev_wrk));
     memset(event_stts, 0, sizeof(event_stts));
     black_time = 0;
@@ -106,11 +567,19 @@ void EventMain()
     int *addr;
     u_char *dat_adr;
     short int scene_no;
+    const int event_no = ev_wrk.evt_no;
+
+    if (event_no != last_fatal_event_no)
+    {
+        ResetFatalEventScratch();
+        last_fatal_event_no = event_no;
+    }
 
     addr = (int *)MikuPan_GetHostPointer(MSN_TITLE_DAT_ADDRESS);
     addr++;
-    addr = (int *)MikuPan_GetHostPointer(*addr + MSN_TITLE_DAT_ADDRESS + ev_wrk.evt_no * 4);
+    addr = (int *)MikuPan_GetHostPointer(*addr + MSN_TITLE_DAT_ADDRESS + event_no * 4);
     dat_adr = (u_char *)MikuPan_GetHostPointer(*addr + MSN_TITLE_DAT_ADDRESS);
+    dat_adr = FatalEventAction(dat_adr, event_no);
 
     loop = 1;
 
@@ -394,9 +863,12 @@ void EventMain()
         case ITEM_SET:
             if (dat_adr[1] == 0)
             {
-                item_ap[dat_adr[2]][0] = 0;
-                item_ap[dat_adr[2]][1] = 0;
-                ItemDispDataRenew();
+                // MSN_TITLE_DAT_ADDRESS currently holds the PS2 chapter event file.
+                const bool classic = MikuPanXbox::ApplyMapItemEvent(dat_adr[2], true, false);
+                const bool mirror = MikuPanXbox::ApplyFatalMirrorPiecePlacements(
+                    ingame_wrk.msn_no, ev_wrk.evt_no, dat_adr[2], true);
+                if (classic || mirror)
+                    ItemDispDataRenew();
                 dat_adr[1] = 1;
             }
             dat_adr += 4;
@@ -413,9 +885,8 @@ void EventMain()
         case ITEM_DEL:
             if (dat_adr[1] == 0)
             {
-                item_ap[dat_adr[2]][0] = 0xFFFF;
-                item_ap[dat_adr[2]][1] = 0xFFFF;
-                ItemDispDataRenew();
+                if (MikuPanXbox::ApplyMapItemEvent(dat_adr[2], false, false))
+                    ItemDispDataRenew();
                 dat_adr[1] = 1;
             }
             dat_adr += 4;
@@ -774,7 +1245,14 @@ void EventMain()
         case OTHR_END:
             if (dat_adr[1] == 0)
             {
-                 event_stts[*(short*)&dat_adr[2]] = 1;
+                const unsigned target = dat_adr[2] | (dat_adr[3] << 8);
+                event_stts[target] = 1;
+                if (MikuPanXbox::ApplyFatalMirrorPiecePlacements(
+                        ingame_wrk.msn_no, ev_wrk.evt_no, target, false))
+                {
+                    dat_adr[1] = 1;
+                    ItemDispDataRenew();
+                }
             }
             dat_adr += 4;
         break;
@@ -1361,6 +1839,10 @@ int SceneFadeOut()
 int black_time = 0;
 int load_file_id = 0;
 int ending_mode = 0;
+#ifdef _WIN32
+static bool use_xbox_ending = false;
+static bool xbox_credits_started = false;
+#endif
 int clear_disp = 0;
 int clear_disp_mode = 0;
 int first_clear_flg = 0;
@@ -1457,8 +1939,29 @@ int LockBattleAfterJudge()
   return ev_wrk.btl_lock == 4;
 }
 
+bool ArmoredWarriorSealMessageActive()
+{
+    return ingame_wrk.game == 0 && ingame_wrk.msn_no == 4 && ingame_wrk.difficult == 2
+        && MikuPanXbox::SavedFatalProfile()
+        && MikuPanXbox::save_extension[MikuPanXbox::SaveFields::ArmoredPhase] == 3;
+}
+
 void LockBattleDoorOpenMSGDisp()
 {
+    if (ArmoredWarriorSealMessageActive())
+    {
+        SetMessageV3((u_char *)GetIngameMSGAddr(IGMSG_MENU_MSG, 28), 0x64000);
+        if (CROSS_PRESSED() == 1)
+            MessageWaitOff();
+        if (MesStatusCheck() == 0)
+        {
+            plyr_wrk.mode = PMODE_NORMAL;
+            ReqEneStop(0, 0);
+            MikuPanXbox::save_extension[MikuPanXbox::SaveFields::ArmoredPhase] = 2;
+        }
+        return;
+    }
+
     switch(ev_wrk.btl_lock)
     {
         case BTL_LOCK_SET0:
@@ -1540,6 +2043,11 @@ void EndingInit()
     clear_disp = 0;
     clear_disp_mode = 0;
     first_clear_flg = 0;
+#ifdef _WIN32
+    use_xbox_ending = ingame_wrk.game == 0 && ingame_wrk.difficult == 2 &&
+        MikuPanXbox::SavedFatalProfile() && MikuPan::Xbox::ThirdEndingMoviePath();
+    xbox_credits_started = false;
+#endif
 
     if (cam_custom_wrk.func_spe[2] == 0)
     {
@@ -1591,6 +2099,21 @@ void EndingMain()
     switch(ending_mode)
     {
         case ENDING_MODE_MOVIE:
+#ifdef _WIN32
+            if (use_xbox_ending)
+            {
+                const int playback = MoviePlay(MikuPan::Xbox::ThirdEndingScene);
+                if (playback > 0)
+                    break;
+                if (playback == 0)
+                {
+                    ingame_wrk.stts |= 0x20;
+                    ending_mode = ENDING_MODE_STAFF;
+                    break;
+                }
+                use_xbox_ending = false;
+            }
+#endif
             if (ingame_wrk.difficult && cribo.clear_info & 2)
             {
                 if (MoviePlay(SCENE_NO_5_02_0))
@@ -1611,6 +2134,26 @@ void EndingMain()
             break;
 
         case ENDING_MODE_STAFF:
+#ifdef _WIN32
+            if (use_xbox_ending)
+            {
+                if (!xbox_credits_started)
+                {
+                    xbox_credits_started = MikuPan::Xbox::BeginThirdEndingCredits();
+                    use_xbox_ending = xbox_credits_started;
+                }
+                if (use_xbox_ending)
+                {
+                    if (MikuPan::Xbox::StepThirdEndingCredits(
+                            CROSS_PRESSED() == 1 || START_PRESSED() == 1))
+                        break;
+                    ingame_wrk.stts |= 0x20;
+                    ending_mode = ENDING_MODE_CLEAR;
+                    SeBackupInit();
+                    break;
+                }
+            }
+#endif
             if (MoviePlay(SCENE_NO_9_00_1))
             {
                 break;
@@ -1623,6 +2166,15 @@ void EndingMain()
         case ENDING_MODE_CLEAR:
             if (CallStoryClear() != 0)
             {
+                if (ingame_wrk.game == 0)
+                {
+                    if (ingame_wrk.difficult == 1)
+                        MikuPanXbox::RecordNightmareClear();
+#ifdef _WIN32
+                    else if (ingame_wrk.difficult == 2 && use_xbox_ending)
+                        MikuPanXbox::RecordFatalClear(StoryClearBestFatal());
+#endif
+                }
                 ending_mode = ENDING_MODE_SAVE;
             }
             break;

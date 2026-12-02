@@ -1,6 +1,7 @@
 #include "furn_dat.h"
 #include "common.h"
 #include "typedefs.h"
+#include "mikupan/xbox/mikupan_xbox_ghost.h"
 
 #include "data/furn_attr_dat.h"       // u_int furn_attr_dat[][5];
 #include "data/furn_dat.h"            // FURN_DAT furn_dat[];
@@ -217,4 +218,13 @@ sceVu0FVECTOR* fpc_dat[] = {
 FURN_DAT* GetFurnDatP(u_short furn_id)
 {
     return &furn_dat[furn_id];
+}
+
+void InstallXboxHiddenFurniture()
+{
+    for (auto& ghost : MikuPanXbox::HiddenGhostPlacements())
+    {
+        furn_dat[ghost.placement.id] = ghost.descriptor;
+        fpc_dat[ghost.descriptor.fp_no] = &ghost.photo_center;
+    }
 }

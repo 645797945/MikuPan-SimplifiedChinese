@@ -1,4 +1,7 @@
 #include "mdlwork.h"
+#ifdef _WIN32
+#include "mikupan/xbox/mikupan_xbox_player.h"
+#endif
 #include "common.h"
 #include "data/plyr_file_id.h"// static PLYR_FILE_ID plyr_file_id[];
 #include "enums.h"
@@ -328,6 +331,8 @@ void SetEneTexture(u_int work_id)
     }
 
     mdl_no = ene_wrk[work_id].dat->mdl_no;
+    if (mdl_no == MANMDL_XBOX_ARMORED_ACTOR)
+        return; // Its mesh slots use the Xbox texture registry.
     ani = motGetAniMdl(work_id);
 
     if (!MikuPan_MotValidateEnemyAniCtrl("SetEneTexture", work_id, ani))
@@ -462,6 +467,8 @@ void ReleaseEneTexture(u_int work_id)
     u_int i;
 
     mdl_no = ene_wrk[work_id].dat->mdl_no;
+    if (mdl_no == MANMDL_XBOX_ARMORED_ACTOR)
+        return;
 
     mdl_p = motGetAniMdl(work_id)->mdl_p;
 
@@ -717,6 +724,22 @@ char MsnInitPlyr()
 
         plyr_init_ctrl.step = 2;
     case 2:
+#ifdef _WIN32
+        {
+            std::string error;
+            const auto result = MikuPan::Xbox::TryLoadPreparedMiku(plyr_init_ctrl.msn_no, error);
+            if (result == MikuPan::Xbox::PreparedMikuLoadResult::WaitForUsers)
+                break;
+            if (result == MikuPan::Xbox::PreparedMikuLoadResult::Loaded)
+            {
+                init_load_adr = MikuPan::Xbox::LoadedMikuPackageTail();
+                plyr_init_ctrl.step = 14;
+                return 1;
+            }
+            if (!error.empty())
+                info_log("Prepared Miku load uses Classic resources: %s", error.c_str());
+        }
+#endif
         init_load_id = LoadReq(plyr_file_id[pk2_id].pk2, PLYR_FILE_ADDRESS);
         plyr_init_ctrl.step = 3;
         break;
@@ -804,6 +827,10 @@ char MsnInitPlyr()
         motInitPlayerAnm(plyr_mdl_no);
         motInitMsn();
         return 1;
+#ifdef _WIN32
+    case 14:
+        return 1;
+#endif
     }
 
     return 0;
@@ -901,6 +928,80 @@ void motReleaseOneAniMdlBuf(u_int anm_no, u_int *anm_p)
 void motReleaseAniMdlBuf(u_int anm_no, u_int *anm_p)
 {
     motReleaseOneAniMdlBuf(anm_no, anm_p);
+}
+
+u_char ManmdlRegisterOrdinaryActor(u_int mdl_no, u_int *mdl_p,
+                                   u_int anm_no, u_int *anm_p)
+{
+    u_char slot;
+    u_int *pkt_p;
+    ANI_CTRL *ani_ctrl;
+
+    if (mdl_no >= MANMDL_ACTOR_COUNT || mdl_p == NULL || anm_p == NULL)
+    {
+        return 0xff;
+    }
+
+    // These identities have separate owners: model 37 shares the Toushu
+    // control, model 62 is the Classic variant ghost, and 67..69 are the
+    // fly/projectile roster. Never let the ordinary helper replace them.
+    if (mdl_no == M037_TOUSHU || mdl_no == M800_BOUREI1
+        || (mdl_no >= MANMDL_FIRST_PROJECTILE_ACTOR
+            && mdl_no <= MANMDL_LAST_PROJECTILE_ACTOR))
+    {
+        return 0xff;
+    }
+
+    slot = motSetAniMdlBuf(anm_no, anm_p);
+
+    if (slot == 0xff)
+    {
+        return 0xff;
+    }
+
+    // The shared Toushu ANM arena budgets four 0x10000-byte registration
+    // spans. motSetAniMdlBuf counts all matching registrations, not just the
+    // four live enemy works, so reject a fifth span before indexing ani_mdl.
+    if (ani_mdl_ctrl[slot].pkt_no > 3)
+    {
+        motInitAniMdlBufSub(&ani_mdl_ctrl[slot]);
+        return 0xff;
+    }
+
+    motInitEnemyMdl(mdl_p, mdl_no);
+
+    if (pmanmpk[mdl_no] == NULL || pmanpk2[mdl_no] == NULL)
+    {
+        // The slot has no packet users yet, so releasing only this new
+        // registration cannot disturb an existing shared-ANM caller.
+        motInitAniMdlBufSub(&ani_mdl_ctrl[slot]);
+        ManmdlClearActorModel(mdl_no);
+        return 0xff;
+    }
+
+    pkt_p = GetPakTaleAddr(anm_p);
+    pkt_p = &pkt_p[ani_mdl_ctrl[slot].pkt_no * 0x4000];
+    ani_ctrl = &ani_mdl[slot];
+
+    if (motInitAniCtrl(ani_ctrl, anm_p, (u_int *)pmanmodel[mdl_no], pkt_p,
+                       mdl_no, anm_no) == NULL)
+    {
+        motInitAniMdlBufSub(&ani_mdl_ctrl[slot]);
+        ManmdlClearActorModel(mdl_no);
+        return 0xff;
+    }
+
+    return slot;
+}
+
+void ManmdlRetireOrdinaryActor(u_int mdl_no, u_int anm_no, u_int *anm_p)
+{
+    if (anm_p != NULL)
+    {
+        motReleaseAniMdlBuf(anm_no, anm_p);
+    }
+
+    ManmdlClearActorModel(mdl_no);
 }
 
 ANI_CTRL* motGetAniMdl(u_int work_no)

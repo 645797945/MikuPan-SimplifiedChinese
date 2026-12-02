@@ -58,6 +58,7 @@ void DoorLockBattleAfter();
 void LockBattleDoorOpen();
 int LockBattleAfterJudge();
 void LockBattleDoorOpenMSGDisp();
+bool ArmoredWarriorSealMessageActive();
 int ScenePlay(short int scene_no);
 void EndingInit();
 void EndingMain();

@@ -169,6 +169,28 @@ void MikuPan_GPUUploadBuffer(unsigned int id, unsigned int size,
 void MikuPan_GPUUpdateUniformCPUBuffer(unsigned int id, unsigned int size,
                                        const void *data);
 
+// Immutable mip-chain uploads for prepared character textures. Existing
+// CreateTextureRGBA8/UploadTextureRGBA8 callers retain their single-level path.
+typedef enum MikuPan_GPUTextureDataFormat
+{
+    MIKUPAN_GPU_TEXTURE_DATA_RGBA8 = 1,
+    MIKUPAN_GPU_TEXTURE_DATA_BC2 = 2,
+    MIKUPAN_GPU_TEXTURE_DATA_BC3 = 3
+} MikuPan_GPUTextureDataFormat;
+
+typedef struct MikuPan_GPUTextureMipData
+{
+    const void* pixels;       // Tightly packed rows (block rows for BC2/BC3).
+    unsigned int size;        // Exact size of this level, excluding padding.
+} MikuPan_GPUTextureMipData;
+
+// Render thread, during a frame. Copies every supplied level before return.
+// Returns 0 on invalid data, unsupported format, or allocation/upload failure.
+unsigned int MikuPan_GPUCreateTextureMipChain(
+    unsigned int width, unsigned int height, MikuPan_GPUTextureDataFormat format,
+    const MikuPan_GPUTextureMipData* levels, unsigned int level_count, int repeat);
+
+
 unsigned int MikuPan_GPUCreateTextureFromSurface(SDL_Surface* surface);
 
 unsigned int MikuPan_GPUCreateTextureRGBA8(int width, int height,

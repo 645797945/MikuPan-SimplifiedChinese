@@ -12,7 +12,7 @@
 
 static inline int MikuPan_MotEnemyModelResident(u_int mdl_no)
 {
-    if (mdl_no >= 70)
+    if (mdl_no >= MANMDL_ACTOR_COUNT)
     {
         return 0;
     }

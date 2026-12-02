@@ -25,6 +25,7 @@
 #include "mikupan/debug/mikupan_logging_c.h"
 #include "mikupan/rendering/mikupan_renderer.h"
 #include "mikupan/ui/mikupan_ui_debug.h"
+#include "mikupan/xbox/mikupan_xbox_ghost.h"
 #include "os/eeiop/cdvd/eecdvd.h"
 #include "os/eeiop/eese.h"
 #include "os/eeiop/sd_room.h"
@@ -1231,6 +1232,15 @@ static void GetRoomDispPos(u_char room)
     room_wrk.room_height = ((short *)MikuPan_GetHostPointer(*addr + MAP_DATA_ADDRESS))[3];
 }
 
+static bool InXboxSandoRoomExtension(u_char room, u_char floor, u_short pos_x, u_short pos_y)
+{
+    if (ingame_wrk.msn_no != 3 || floor != 1)
+        return false;
+    const auto area = MikuPanXbox::SandoRoomExtension();
+    return !area.empty() && PosInAreaJudgeSub(area.data(), pos_x, pos_y, 2) != 0
+        && GetRoomIdFromRoomNoFloor(MAP_ROOM_DAT, room, floor) == R025_SANDO;
+}
+
 u_char PosInAreaJudge0(u_char room, u_short pos_x, u_short pos_y)
 {
     int i;
@@ -1268,7 +1278,7 @@ u_char PosInAreaJudge0(u_char room, u_short pos_x, u_short pos_y)
         addr = addr_bak;
     }
 
-    return 0;
+    return InXboxSandoRoomExtension(room, map_wrk.floor, pos_x, pos_y);
 }
 
 static u_char PosInAreaJudge0Floor(u_char room, u_short pos_x, u_short pos_y, u_char floor)
@@ -1313,7 +1323,7 @@ static u_char PosInAreaJudge0Floor(u_char room, u_short pos_x, u_short pos_y, u_
         addr = addr_bak;
     }
 
-    return 0;
+    return InXboxSandoRoomExtension(room, floor, pos_x, pos_y);
 }
 
 u_char PosInAreaJudge1(u_char map, u_char room, u_char data, u_short pos_x, u_short pos_y)

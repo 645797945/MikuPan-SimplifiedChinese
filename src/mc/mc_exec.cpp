@@ -10,10 +10,13 @@
 #include "mc/mc_icon.h"
 #include "mc/mc_main.h"
 #include "mikupan/mikupan_memory.h"
+#include "mikupan/xbox/mikupan_xbox_import.h"
+#include "mikupan/xbox/mikupan_xbox_save.h"
 #include "outgame/btl_mode/btl_mode.h"
 
 #include <stdint.h>
 #include <stdio.h>
+#include <string>
 #include <string.h>
 
 #define FRAMES_PER_SECOND  (60)
@@ -31,7 +34,7 @@
 #define ICON_SYS_FILE_SIZE 0x3c4
 #define ICON_OBJ_FILE_SIZE 0xf850
 #define ICON2_OBJ_FILE_SIZE 0x104b0
-#define GAME_SAVE_FILE_SIZE 586400
+#define GAME_SAVE_FILE_SIZE 586656
 #define MIMUM_MEM_BLOCK_SAVE_GAME_DATA_REQUIRED                                          \
     ((GAME_SAVE_FILE_SIZE * 3 + ICON_SYS_FILE_SIZE + ICON2_OBJ_FILE_SIZE)      \
      + 1023) / (512 * 2)                                                       \
@@ -55,21 +58,24 @@ typedef char mc_legacy_stage_wrk_must_be_8_bytes[
 
 static u_int mcGetLegacyGameFileSize(void)
 {
+    const u_int classic_size = mc_game_size - MikuPanXbox::SaveExtensionSize;
     u_int legacy_stage_size =
         (u_int)(sizeof(MC_LEGACY_STAGE_WRK)
                 * (sizeof(stage_wrk) / sizeof(stage_wrk[0])));
 
     if (sizeof(stage_wrk) <= legacy_stage_size)
     {
-        return mc_game_size;
+        return classic_size;
     }
 
-    return mc_game_size - ((u_int)sizeof(stage_wrk) - legacy_stage_size);
+    return classic_size - ((u_int)sizeof(stage_wrk) - legacy_stage_size);
 }
 
 static int mcIsValidGameFileSize(u_int size)
 {
-    return size == mc_game_size || size == mcGetLegacyGameFileSize();
+    return size == mc_game_size
+        || size == mc_game_size - MikuPanXbox::SaveExtensionSize
+        || size == mcGetLegacyGameFileSize();
 }
 
 static u_int mcFindListedFileSize(const char *name)
@@ -691,6 +697,9 @@ void mcMakeSaveFile(u_int *work_addr, u_char file_id)
     break;
     }
 
+    if (data_str == mc_gamedata_str)
+        MikuPanXbox::PrepareSaveExtension();
+
     memset(work_addr, 0, size);
 
     addr0 = (u_char *)&work_addr[4];
@@ -710,7 +719,7 @@ void mcMakeSaveFile(u_int *work_addr, u_char file_id)
     *work_addr = sum;
 }
 
-char mcSetLoadFile(u_int *work_addr, u_char file_id)
+McLoadFileResult mcSetLoadFile(u_int *work_addr, u_char file_id)
 {
     u_char *addr0;
     u_char *addr1;
@@ -740,7 +749,7 @@ char mcSetLoadFile(u_int *work_addr, u_char file_id)
         data_str = mc_albumdata_str;
     break;
     default:
-        return 0;
+        return MC_LOAD_FILE_OK;
     break;
     }
 
@@ -749,9 +758,11 @@ char mcSetLoadFile(u_int *work_addr, u_char file_id)
         size = 0x200;
         str_num = 1;
     }
-    else if ((file_id == 5 || file_id == 6 || file_id == 7)
-             && mcIsValidGameFileSize(mc_ctrl.rw.size))
+    else if ((file_id == 5 || file_id == 6 || file_id == 7))
     {
+        // Reject unknown layouts before checksumming or copying live state.
+        if (!mcIsValidGameFileSize(mc_ctrl.rw.size))
+            return MC_LOAD_FILE_INVALID;
         size = mc_ctrl.rw.size;
     }
 
@@ -761,14 +772,43 @@ char mcSetLoadFile(u_int *work_addr, u_char file_id)
     {
         if (mcCompareCheckSum(addr0, size) != 0)
         {
-            return 1;
+            return MC_LOAD_FILE_INVALID;
         }
     }
 
     addr0 = (u_char *)&work_addr[4];
 
+    if (data_str == mc_gamedata_str && mc_ctrl.rw.header_flg == 0
+        && size == mc_game_size)
+    {
+        const u_int extension_offset =
+            mcGetFileSize(5) - MikuPanXbox::SaveExtensionSize;
+        const auto* extension = reinterpret_cast<const u_char*>(work_addr) + extension_offset;
+        std::string error;
+        if (!MikuPanXbox::ValidateSaveExtension(extension, MikuPanXbox::SaveExtensionSize, error))
+        {
+            return MC_LOAD_FILE_INVALID;
+        }
+
+        MC_GAME_HEADER header{};
+        memcpy(&header, addr0, sizeof(header));
+        const bool ending_save = header.msn_no == 5 && header.clear_flg == 1;
+        if (!ending_save && header.difficult == 2
+            && extension[MikuPanXbox::SaveFields::Profile] == 1
+            && !MikuPan::Xbox::FatalStoryAssetsReady())
+        {
+            return MC_LOAD_FILE_XBOX_MEDIA_REQUIRED;
+        }
+    }
+
     for (i = 0; i < str_num; i++)
     {
+        if (data_str == mc_gamedata_str && i == 30 && size != mc_game_size)
+        {
+            MikuPanXbox::ResetSaveExtension();
+            continue; // Previous native save layouts contain thirty blocks.
+        }
+
         if (size == mcGetLegacyGameFileSize()
             && data_str[i].addr_kind == MC_DATA_ADDR_HOST
             && data_str[i].addr == (uintptr_t)stage_wrk)
@@ -793,7 +833,7 @@ char mcSetLoadFile(u_int *work_addr, u_char file_id)
         memset(event_stts + EVENT_STATUS_SAVE_SIZE, 0, sizeof(event_stts) - EVENT_STATUS_SAVE_SIZE);
     }
 
-    return 0;
+    return MC_LOAD_FILE_OK;
 }
 
 char mcCompareCheckSum(u_char *data_ptr, int data_size)

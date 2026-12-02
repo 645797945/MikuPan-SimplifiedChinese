@@ -8,6 +8,9 @@
 #include "os/eeiop/eese.h"
 #include "ingame/event/ev_load.h"
 #include "ingame/enemy/ene_ctl.h"
+#include "ingame/map/door_ctl.h"
+#include "mikupan/xbox/mikupan_xbox_documents.h"
+#include "mikupan/xbox/mikupan_xbox_save.h"
 #include "graphics/motion/mdlwork.h"
 #include "graphics/graph2d/effect_ene.h" // LoadEneDmgTex should be undeclared
 #include "graphics/motion/motion.h" // motInitEnemyAnm, motInitEnemyMdl should be undeclared
@@ -42,6 +45,20 @@ int BindGhostBattleEnd(int wrk_no)
 {
     if (ingame_wrk.msn_no == 4)
     {
+        if (ene_wrk[wrk_no].dat_no == 9 && ArmoredWarriorResourcesResident())
+        {
+            bgst_wrk.load_mode = BGLOAD_MODE_REQ;
+            bgst_wrk.rel_mot = MANMDL_ANM_CONTROL_TOUSHU;
+            bgst_wrk.bg_no = 4;
+            bgst_wrk.mdl_adr = MikuPan_GetHostAddress(MODEL_ADDRESS);
+            bgst_wrk.mot_adr = MikuPan_GetHostAddress(ANIM_ADDRESS);
+            bgst_wrk.se_adr = SE_ADDRNO_GHOST2;
+            DoorKeyUnlockOnly(41);
+            DoorKeyUnlockOnly(101);
+            MikuPanXbox::save_extension[MikuPanXbox::SaveFields::ArmoredPhase] = 0;
+            MikuPan::Xbox::ActivatePostWarriorDocument();
+            return 1;
+        }
         if (ene_wrk[wrk_no].dat_no == 4)
         {
             Mission04BindGhostLoad01Req();
@@ -61,13 +78,21 @@ int BindGhostBattleEnd(int wrk_no)
 
 int BindGhostLoad(void)
 {
+    const bool after_armored = bgst_wrk.rel_mot == MANMDL_ANM_CONTROL_TOUSHU && bgst_wrk.bg_no == 4;
     switch(bgst_wrk.load_mode)
     {
     case BGLOAD_MODE_REQ:
         bgst_wrk.load_mode = BGLOAD_MODE_START;
     break;
     case BGLOAD_MODE_START:
-        if (bgst_wrk.rel_mot != 0xff)
+        if (after_armored)
+        {
+            ClearArmoredWarriorResources();
+            DelDataLoadWrk(M900_ONNRYOU_MPK);
+            DelDataLoadWrk(M037_TOUSHU_ANM);
+            DelDataLoadWrk(SG037_TOUSHU_BD);
+        }
+        else if (bgst_wrk.rel_mot != 0xff)
         {
             motReleaseAniMdlBuf(bgst_wrk.rel_mot, (u_int *)bgst_wrk.mot_adr);
         }
@@ -101,6 +126,18 @@ int BindGhostLoad(void)
     case BGLOAD_MODE_SE:
         if (IsLoadEndAll() != 0)
         {
+            if (after_armored)
+            {
+                const auto& enemy = jene_dat[ingame_wrk.msn_no][bgst_wrk.bg_no];
+                MSN_LOAD_DAT resources[] = {
+                    {static_cast<u_short>(enemy.mdl_no + M000_MIKU_MDL), FILE_TYPE_ENE_MDL, 0, MODEL_ADDRESS},
+                    {static_cast<u_short>(enemy.anm_no + M000_MIKU_ANM), FILE_TYPE_BENE_MOT,
+                     static_cast<u_char>(enemy.mdl_no), ANIM_ADDRESS},
+                    {static_cast<u_short>(enemy.se_no), FILE_TYPE_SE, 0, SE_ADDRNO_GHOST2},
+                };
+                for (auto& resource : resources)
+                    SetDataLoadWrk(&resource);
+            }
             bgst_wrk.load_mode = BGLOAD_MODE_END;
         }
     break;

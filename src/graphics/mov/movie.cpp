@@ -40,6 +40,9 @@
 #include "mikupan/debug/mikupan_logging_c.h"
 #include "mikupan/mikupan_memory.h"
 #include "mikupan/ui/mikupan_ui.h"
+#ifdef _WIN32
+#include "mikupan/xbox/mikupan_xbox_ending.h"
+#endif
 
 #include <ctype.h>
 #include <stdbool.h>
@@ -258,7 +261,8 @@ typedef struct AudioState
 
 //static int readMpeg(VideoDec *vd, ReadBuf *rb, StrFile *file);
 static int readMpeg(VideoDecoder *vd, ReadBuffer *rb);
-static int beginMovPlayback(char *name);
+static int beginMovPlayback(char *name, const char *local_path = nullptr);
+static void initMovResolved(char *bsfilename, const char *local_path);
 static int stepMovPlayback(void);
 static void beginMovFadeIn(void);
 static void endMovPlayback(void);
@@ -288,6 +292,7 @@ typedef struct {
     int draining_audio;
     int drain_safety;
     int have_any_frame;
+    bool read_failed;
     double frame_duration;
     double start_time;
     unsigned long long tick;
@@ -446,7 +451,7 @@ u_int movie(char *name)
     return controller_val;
 }
 
-static int beginMovPlayback(char *name)
+static int beginMovPlayback(char *name, const char *local_path)
 {
     if (MOVIE_EARLY_RETURN_MOVIE)
     {
@@ -504,7 +509,7 @@ static int beginMovPlayback(char *name)
     thread_id = GetThreadId();
     ChangeThreadPriority(thread_id, 1);
 
-    initMov(name);
+    initMovResolved(name, local_path);
     if (!g_vd.mov)
     {
         ChangeThreadPriority(GetThreadId(), thread_id);
@@ -691,6 +696,10 @@ void renderMovFrame(const MikuPan_TextureInfo *ti)
     MikuPan_RenderSprite(src, dst, level, level, level, 255,
                          (MikuPan_TextureInfo *) ti);
     MikuPan_FlushTexturedSpriteBatch();
+#ifdef _WIN32
+    if (movie_wrk.play_event_no == MikuPan::Xbox::ThirdEndingScene)
+        MikuPan::Xbox::DrawThirdEndingCaption(g_vd.current_frame);
+#endif
 }
 
 static int stepMovPlayback(void)
@@ -710,21 +719,26 @@ static int stepMovPlayback(void)
         return 0;
     }
 
-#ifdef BUILD_EU_VERSION
-    SetSubtitles(0, movie_wrk.play_event_no, g_vd.current_frame);
-    MakeMovMes();
-
-    if (sys_wrk.pal_disp_mode == 0)
-    {
-        SceneSetVibrate(movie_wrk.play_event_no, (g_vd.current_frame * 6) / 5);
-    }
-    else
-    {
-        SceneSetVibrate(movie_wrk.play_event_no, g_vd.current_frame);
-    }
-#else
-    SceneSetVibrate(movie_wrk.play_event_no, g_vd.current_frame);
+#ifdef _WIN32
+    if (movie_wrk.play_event_no != MikuPan::Xbox::ThirdEndingScene)
 #endif
+    {
+#ifdef BUILD_EU_VERSION
+        SetSubtitles(0, movie_wrk.play_event_no, g_vd.current_frame);
+        MakeMovMes();
+
+        if (sys_wrk.pal_disp_mode == 0)
+        {
+            SceneSetVibrate(movie_wrk.play_event_no, (g_vd.current_frame * 6) / 5);
+        }
+        else
+        {
+            SceneSetVibrate(movie_wrk.play_event_no, g_vd.current_frame);
+        }
+#else
+        SceneSetVibrate(movie_wrk.play_event_no, g_vd.current_frame);
+#endif
+    }
 
     /*
      * End-of-video path:
@@ -794,6 +808,7 @@ static int stepMovPlayback(void)
 
         if (r < 0)
         {
+            g_movie_playback.read_failed = true;
             return 0;
         }
 
@@ -1019,6 +1034,11 @@ static int isAudioOK()
 
 void initMov(char *bsfilename)
 {
+    initMovResolved(bsfilename, nullptr);
+}
+
+static void initMovResolved(char *bsfilename, const char *local_path)
+{
     termMov();
     g_vd.current_frame = 0;
 #ifdef BUILD_EU_VERSION
@@ -1026,14 +1046,15 @@ void initMov(char *bsfilename)
 #endif
 
     char resolvedPath[256];
-    if (!MikuPan_ResolveCdPath(bsfilename, resolvedPath, sizeof(resolvedPath)))
+    if (!local_path && !MikuPan_ResolveCdPath(bsfilename, resolvedPath, sizeof(resolvedPath)))
     {
         info_log("Failed to resolve path for file.bin");
         return;
     }
 
     const char *err = NULL;
-    g_vd.mov = movvid_open(resolvedPath, &err);
+    const char *path = local_path ? local_path : resolvedPath;
+    g_vd.mov = movvid_open(path, &err);
 
     if (!g_vd.mov)
     {
@@ -1059,14 +1080,31 @@ void initMov(char *bsfilename)
     }
 
     memset(&g_audio_state, 0, sizeof(g_audio_state));
-    g_audio_state.decoder = mikupan_decoder_open(resolvedPath);
-
-    if (!g_audio_state.decoder)
+#ifdef _WIN32
+    if (local_path)
     {
-        info_log("audio decoder open failed");
+        g_audio_state.stream = MikuPan::Xbox::OpenEndingAudio(path);
+        if (!g_audio_state.stream || !SDL_ResumeAudioStreamDevice(g_audio_state.stream))
+        {
+            info_log("Japanese Xbox movie audio could not be started");
+            termMov();
+            return;
+        }
+        g_audio_state.rate = MikuPan::Xbox::EndingAudioRate;
+        g_audio_state.channels = MikuPan::Xbox::EndingAudioChannels;
+        applyMovieAudioGain();
     }
     else
+#endif
     {
+        g_audio_state.decoder = mikupan_decoder_open(path);
+
+        if (!g_audio_state.decoder)
+        {
+            info_log("audio decoder open failed");
+        }
+        else
+        {
         if (!mikupan_decoder_pump(g_audio_state.decoder, 4096))
         {
             info_log("initial audio pump failed");
@@ -1132,6 +1170,7 @@ void initMov(char *bsfilename)
                     }
                 }
             }
+        }
         }
     }
 
@@ -1213,6 +1252,8 @@ void proceedAudio()
 int MoviePlay(int scene_no)
 {
     char *path;
+    const char *local_path = nullptr;
+    bool local_playback_failed = false;
     static int movie_play_active = 0;
     static int movie_play_scene_no = 0;
 
@@ -1223,16 +1264,28 @@ int MoviePlay(int scene_no)
             return 1;
         }
 
+#ifdef _WIN32
+        if (movie_play_scene_no == MikuPan::Xbox::ThirdEndingScene)
+            local_playback_failed = g_movie_playback.read_failed || !g_movie_playback.have_any_frame;
+#endif
         endMovPlayback();
         movie_play_active = 0;
         scene_no = movie_play_scene_no;
         goto movie_play_restore;
     }
 
-    path = FindMoviePath(scene_no, play_mov_no);
-    if (path == nullptr)
+#ifdef _WIN32
+    if (scene_no == MikuPan::Xbox::ThirdEndingScene)
+        local_path = MikuPan::Xbox::ThirdEndingMoviePath();
+#endif
+    path = local_path ? nullptr : FindMoviePath(scene_no, play_mov_no);
+    if (!path && !local_path)
     {
         info_log("No movie for scene %d", scene_no);
+#ifdef _WIN32
+        if (scene_no == MikuPan::Xbox::ThirdEndingScene)
+            return -1;
+#endif
         return 0;
     }
 
@@ -1252,12 +1305,13 @@ int MoviePlay(int scene_no)
     movie_wrk.play_event_no = scene_no;
     movie_wrk.play_event_sta = 0x2 | 0x4;
 
-    if (beginMovPlayback(path))
+    if (beginMovPlayback(path, local_path))
     {
         movie_play_active = 1;
         movie_play_scene_no = scene_no;
         return 1;
     }
+    local_playback_failed = local_path != nullptr;
 
 movie_play_restore:
     SetIopCmdSm(1, 1, 0, 0);
@@ -1315,7 +1369,7 @@ movie_play_restore:
 
     MovieInitWrk();
 
-    return 0;
+    return local_playback_failed ? -1 : 0;
 }
 
 void MovieTest(int scene_no)

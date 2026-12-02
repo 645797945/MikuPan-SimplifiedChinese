@@ -21,6 +21,7 @@
 #include "outgame/memory_album.h"
 #include "outgame/mode_slct.h"
 #include "mc/mc_main.h"
+#include "mikupan/xbox/mikupan_xbox_save.h"
 
 MC_DATA_STR mc_gamedata_str[] = {
     MC_DATA_HOST(&mc_header,      sizeof(mc_header)),
@@ -53,6 +54,7 @@ MC_DATA_STR mc_gamedata_str[] = {
     MC_DATA_HOST(&save_rank,      sizeof(save_rank)),
     MC_DATA_PS2(0x01a9f000,       0x6400),
     MC_DATA_PS2(0x01be2380,       0x84120),
+    MC_DATA_HOST(MikuPanXbox::save_extension.data(), MikuPanXbox::SaveExtensionSize),
 };
 
 MC_DATA_STR mc_albumdata_str[] = {
@@ -73,5 +75,5 @@ MC_DATA_STR mc_albumdata2_str[] = {
     MC_DATA_PS2(0x01aa5400,      0x13CF80),
 };
 
-u_long mc_gamedata_str_num = 30;
+u_long mc_gamedata_str_num = 31;
 u_long mc_albumdata_str_num = 4;

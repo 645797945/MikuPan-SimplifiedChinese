@@ -31,6 +31,24 @@ msgstr "无法从游戏数据准备纹理。"
 msgid "MikuPan is preparing textures for the first launch."
 msgstr "首次启动正在准备游戏纹理。"
 
+msgid "Imported Japanese Xbox gallery assets."
+msgstr "已导入日版 Xbox 画廊资源。"
+
+msgid "Japanese Xbox data is invalid. The PlayStation 2 game can still run."
+msgstr "日版 Xbox 数据无效，仍可启动 PlayStation®2 版游戏。"
+
+msgid "Could not prepare Japanese Xbox gallery assets. The PlayStation 2 game can still run."
+msgstr "无法准备日版 Xbox 画廊资源，仍可启动 PlayStation®2 版游戏。"
+
+msgid "Imported Japanese Xbox character model source files."
+msgstr "已导入日版 Xbox 角色模型源文件。"
+
+msgid "Japanese Xbox character model files are incomplete or invalid. The PlayStation 2 game can still run."
+msgstr "日版 Xbox 角色模型文件不完整或无效，仍可启动 PlayStation®2 版游戏。"
+
+msgid "Could not prepare Japanese Xbox character model files. The PlayStation 2 game can still run."
+msgstr "无法准备日版 Xbox 角色模型文件，仍可启动 PlayStation®2 版游戏。"
+
 msgid "Checking"
 msgstr "正在检查"
 
@@ -88,6 +106,9 @@ msgstr "声音测试"
 msgid "Exit"
 msgstr "退出"
 
+msgid "Exit to Title"
+msgstr "退出标题画面"
+
 msgid "Chapter"
 msgstr "章节"
 
@@ -124,6 +145,15 @@ msgstr "普通"
 msgid "Nightmare"
 msgstr "噩梦"
 
+msgid "FATAL"
+msgstr "致命"
+
+msgid "Fatal difficulty"
+msgstr "致命难度"
+
+msgid "Gallery"
+msgstr "画册"
+
 msgid "Special 1"
 msgstr "特殊服装 1"
 
@@ -132,6 +162,9 @@ msgstr "特殊服装 2"
 
 msgid "Special 3"
 msgstr "特殊服装 3"
+
+msgid "Special Costume %d"
+msgstr "特殊服装 %d"
 
 msgid "Regular game mode. Start from the chapter of your choice."
 msgstr "普通游戏模式。可选择起始章节。"
@@ -152,7 +185,10 @@ msgid "Choose the chapter to start from."
 msgstr "选择要开始的章节。"
 
 msgid "Choose the game difficulty."
-msgstr "选择游戏难度。"
+msgstr "可以设置游戏难度。"
+
+msgid "FATAL requires the Japanese Xbox ISO or game files in the binary folder."
+msgstr "致命难度需要日版 Xbox ISO 或所需游戏文件，请放入 binary 文件夹。"
 
 msgid "Choose Miku's costume."
 msgstr "选择深红的服装。"
@@ -162,6 +198,39 @@ msgstr "以当前设置开始游戏。"
 
 msgid "Return to Mode Select."
 msgstr "返回模式选择。"
+
+msgid "Browse various images."
+msgstr "可以浏览各种图像。"
+
+msgid "Enlarge"
+msgstr "放大"
+
+msgid "Place the Japanese Xbox ISO or Gallery files in the binary folder."
+msgstr "请将日版 Xbox ISO 或画册文件放入 binary 文件夹。"
+
+msgid "Gallery assets are missing. Put the Japanese Xbox ISO or Gallery files in the binary folder."
+msgstr "缺少画册资源。请将日版 Xbox ISO 或画册文件放入 binary 文件夹。"
+
+msgid "Previous"
+msgstr "上一张"
+
+msgid "Next picture"
+msgstr "下一张"
+
+msgid "Close Picture"
+msgstr "关闭图片"
+
+msgid "Return to Story Mode"
+msgstr "返回剧情模式"
+
+msgid "View Picture"
+msgstr "查看图片"
+
+msgid "Gallery picture"
+msgstr "图片"
+
+msgid "of"
+msgstr "/"
 
 msgid "SAVE FILE"
 msgstr "保存存档"
@@ -243,6 +312,9 @@ msgstr "无法读取存档文件。"
 
 msgid "The save file is corrupt."
 msgstr "存档文件已损坏。"
+
+msgid "This FATAL save requires the Japanese Xbox ISO or game files in the binary folder."
+msgstr "此致命存档需要日版 Xbox ISO 或所需游戏文件，请放入 binary 文件夹。"
 
 msgid "Intro"
 msgstr "序章"

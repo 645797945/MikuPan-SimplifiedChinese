@@ -4,6 +4,7 @@
 #include "mikupan/io/mikupan_file.h"
 
 #include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_stdinc.h>
 #ifdef __ANDROID__
 #include <SDL3/SDL_system.h>
 #endif
@@ -58,6 +59,17 @@ bool CreateDirectoriesNoThrow(const std::filesystem::path& path,
 
 std::filesystem::path GetDefaultConfigurationPath()
 {
+    const char *user_directory = SDL_getenv("MIKUPAN_USER_DIRECTORY");
+    if (user_directory != nullptr && user_directory[0] != '\0')
+    {
+        const std::filesystem::path override_path =
+            std::filesystem::u8path(user_directory);
+        if (override_path.is_absolute())
+        {
+            return override_path / "mikupan.ini";
+        }
+    }
+
     char *base = SDL_GetPrefPath("Mikompilation", "MikuPan");
     if (base != nullptr && base[0] != '\0')
     {
@@ -228,6 +240,12 @@ bool TryLoadConfigurationFile(const std::filesystem::path& path)
     ApplyValue(ini, "ui", "font_scale", mikupan_configuration.font_scale);
     ApplyString(ini, "ui", "language", mikupan_configuration.ui_language,
                 sizeof(mikupan_configuration.ui_language));
+    if (mikupan_configuration.ui_language[0] == '\0')
+    {
+        std::memcpy(mikupan_configuration.ui_language,
+                    mikupan_default_configuration.ui_language,
+                    sizeof(mikupan_configuration.ui_language));
+    }
     ApplyValue(ini, "ui", "show_fps", mikupan_configuration.show_fps);
     ApplyValue(ini, "ui", "minimap_enabled",
                mikupan_configuration.minimap_enabled);

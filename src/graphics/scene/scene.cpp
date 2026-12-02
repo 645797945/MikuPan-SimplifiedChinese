@@ -1,4 +1,7 @@
 #include "scene.h"
+#ifdef _WIN32
+#include "mikupan/xbox/mikupan_xbox_scene.h"
+#endif
 #include "common.h"
 #include "enums.h"
 #include "typedefs.h"
@@ -146,6 +149,9 @@ u_int *SceneDataLoadReq(int scene_no, u_int *load_addr)
                                          &scn_load_id[scn_load_num]);
 
     sc->scn_data_addr = scn_addr;
+#ifdef _WIN32
+    MikuPan::Xbox::TrackPreparedMikuScene(sc, scn_addr, next_addr);
+#endif
     sc->light_rev_addr = scn_addr = (u_int *) next_addr;
 
     scn_load_num++;
@@ -182,6 +188,9 @@ int SceneDataLoadWait()
     }
 
     sc = &scene_ctrl[scn_load_buf_id];
+#ifdef _WIN32
+    MikuPan::Xbox::CapturePreparedMikuScene(sc);
+#endif
 
     for (i = 0; i < 4; i++)
     {
@@ -222,7 +231,12 @@ int SceneDataLoadWait()
     if (sys_wrk.game_mode == GAME_MODE_INGAME)
     {
         SceneCheckModelEntry(sc);
+#ifdef _WIN32
+        if (!MikuPan::Xbox::InitSceneModelsWithPreparedMiku(sc))
+            return 0;
+#else
         SceneAllMdlInit(sc);
+#endif
     }
 
     sc->count_flg = 1;
@@ -824,6 +838,9 @@ int SceneIsEnd()
         *sc->cam = sc->tmp_cam;
 
         sc->init_flg = 0;
+#ifdef _WIN32
+        MikuPan::Xbox::FinishPreparedMikuScene(sc);
+#endif
         realtime_scene_flg = 0;
 
         ret = 1;
@@ -1743,6 +1760,9 @@ void SceneCheckModelEntry(SCENE_CTRL *sc)
 void InitSceneWork()
 {
     int i;
+#ifdef _WIN32
+    MikuPan::Xbox::ResetPreparedMikuScenes();
+#endif
 
     for (i = 0; i < 2; i++)
     {

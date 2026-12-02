@@ -7,6 +7,7 @@
 
 #include "main/glob.h"
 #include "mikupan/mikupan_config.h"
+#include "mikupan/xbox/mikupan_xbox_save.h"
 #include "os/eeiop/eese.h"
 #include "os/eeiop/se_foot.h"
 #include "common/ul_math.h"
@@ -62,15 +63,9 @@ void (*BCommJmpTbl[])(ENE_WRK *ew) = {
     ( ((u_short)(*((u_char *)(int64_t)(addr) + 1)) << 8) | \
       ((u_short)(*((u_char *)(int64_t)(addr) + 0))) )
 
-// produce an address by combining base segment (e.g., 0x7E0000) + 16-bit offset
-#define SEGMENT_ADDR(base, offset) \
-    ((int64_t)((base) | (offset)))
-
 // add an index where each entry is 2 bytes (16-bit)
 #define INDEX16(base, no) \
     ((int64_t)(base) + ((no) * 2))
-
-#define COMM_ADD_TOP_ADDRESS 0x7e0000
 
 void InitMoveBox(MOVE_BOX *mb)
 {
@@ -964,7 +959,14 @@ void EJob00F(MOVE_BOX *mb)
 
         if (ingame_wrk.difficult != 0 && ingame_wrk.game == 0)
         {
-            plyr_wrk.dmg += ew->dat->atk_h + (ew->dat->atk_h / 2);
+            if (ingame_wrk.difficult == 2 && MikuPanXbox::SavedFatalProfile())
+            {
+                plyr_wrk.dmg *= 3;
+            }
+            else
+            {
+                plyr_wrk.dmg += ew->dat->atk_h + (ew->dat->atk_h / 2);
+            }
         }
 
         plyr_wrk.dmg_type = 2;
@@ -1033,7 +1035,14 @@ void EJob00F(MOVE_BOX *mb)
 
         if (ingame_wrk.difficult != 0 && ingame_wrk.game == 0)
         {
-            plyr_wrk.dmg += ew->dat->atk_p + (ew->dat->atk_p / 2);
+            if (ingame_wrk.difficult == 2 && MikuPanXbox::SavedFatalProfile())
+            {
+                plyr_wrk.dmg *= 3;
+            }
+            else
+            {
+                plyr_wrk.dmg += ew->dat->atk_p + (ew->dat->atk_p / 2);
+            }
         }
 
         plyr_wrk.dmg_type = 0;
@@ -1082,7 +1091,14 @@ void EJob00F(MOVE_BOX *mb)
 
         if (ingame_wrk.difficult != 0 && ingame_wrk.game == 0)
         {
-            plyr_wrk.dmg += ew->dat->atk_h + (ew->dat->atk_h / 2);
+            if (ingame_wrk.difficult == 2 && MikuPanXbox::SavedFatalProfile())
+            {
+                plyr_wrk.dmg *= 3;
+            }
+            else
+            {
+                plyr_wrk.dmg += ew->dat->atk_h + (ew->dat->atk_h / 2);
+            }
         }
 
         plyr_wrk.dmg_type = 2;
@@ -1786,15 +1802,15 @@ void EJob028(MOVE_BOX *mb)
         fmb->pos[2] = ene_wrk[mb->idx].bep[2];
         fmb->pos[3] = ene_wrk[mb->idx].bep[3];
 
-        fmb->comm_add_top = MikuPan_GetHostAddress(COMM_ADD_TOP_ADDRESS);
+        fmb->comm_add_top = mb->comm_add_top;
 
         addr = INDEX16(fmb->comm_add_top, 3);
         adj = READ_LE16(addr);
-        addr = MikuPan_GetHostAddress(COMM_ADD_TOP_ADDRESS | adj);
+        addr = fmb->comm_add_top + adj;
 
         addr = INDEX16(addr, no);
         adj = READ_LE16(addr);
-        fmb->comm_add.wrk = MikuPan_GetHostAddress(COMM_ADD_TOP_ADDRESS | adj);
+        fmb->comm_add.wrk = fmb->comm_add_top + adj;
 
         fmb->pos_no = 0;
         fmb->wait_time = 1;

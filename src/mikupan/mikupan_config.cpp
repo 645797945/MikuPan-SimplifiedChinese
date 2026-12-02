@@ -121,7 +121,7 @@ constexpr MikuPan_Config mikupan_default_configuration = {
     },
     "",
     1,
-    "",
+    "zh-Hans",
     0
 };
 

@@ -2,6 +2,8 @@
 #include "typedefs.h"
 #include "mdldat.h"
 
+#include <cstring>
+
 #include "data/m000anm000.h" // ANI_CODE m000anm000[];
 #include "data/m000anm001.h" // ANI_CODE m000anm001[];
 #include "data/m000anm002.h" // ANI_CODE m000anm002[];
@@ -491,5 +493,28 @@
 #include "data/m042anm_tbl.h" // ANI_CODE *m042anm_tbl[];
 #include "data/arei_anm_tbl.h" // ANI_CODE *arei_anm_tbl[];
 #include "data/arei_loopanm_tbl.h" // ANI_CODE *arei_loopanm_tbl[];
-#include "data/manmdl_dat.h" // MANMDL_DAT manmdl_dat[];
+#define manmdl_dat manmdl_ps2_dat
+#include "data/manmdl_dat.h" // MANMDL_DAT manmdl_ps2_dat[];
+#undef manmdl_dat
+
+// Keep the Classic table as the single source of truth, then extend the
+// roster without moving actors 0..69. Slots 67..69 are projectile actors and
+// do not use MANMDL_DAT metadata; they intentionally stay zero-initialized.
+MANMDL_DAT manmdl_dat[MANMDL_ACTOR_COUNT];
+
+namespace {
+
+struct ManmdlRosterInit
+{
+    ManmdlRosterInit()
+    {
+        std::memcpy(manmdl_dat, manmdl_ps2_dat, sizeof(manmdl_ps2_dat));
+        manmdl_dat[MANMDL_XBOX_ARMORED_ACTOR] = MANMDL_DAT{
+            1.9190000295639038f, 11, 22, 8, NULL, NULL, NULL
+        };
+    }
+} manmdl_roster_init;
+
+} // namespace
+
 #include "data/anm_tbl.h" // ANI_CODE **anm_tbl[];

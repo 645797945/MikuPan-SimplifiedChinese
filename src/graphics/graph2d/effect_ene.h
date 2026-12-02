@@ -203,6 +203,7 @@ void SetEneDmgEffect3_Sub2(NEW_PERTICLE *np, float *bpos1, float *bpos2, u_char 
 int SetEneDmgEffect3(int flag, u_char eneno, sceVu0FVECTOR *pos);
 void SetEneSeal(EFFECT_CONT *ec);
 void EneDmgTexInit();
+void EneDmgReleaseArmoredTexture();
 void LoadEneDmgTex(int no, u_int *addr);
 void SetEneDmgTex(int wrk_no);
 void EneDmgTexDel(int wrk_no);

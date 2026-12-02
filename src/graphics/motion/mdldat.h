@@ -6,6 +6,18 @@
 
 #include "graphics/motion/acs_dat.h"
 
+// Ordinary actor 70 is the XboxFatal armored-ghost host identity. Classic
+// model 62 (M800_BOUREI1) and projectile models 67..69 keep their existing
+// slots. Animation control 25 is the shared Toushu control (A037_TOUSHU,
+// m037anm_tbl); it is independent of the selected model slot.
+enum {
+	MANMDL_ACTOR_COUNT = 71,
+	MANMDL_XBOX_ARMORED_ACTOR = 70,
+	MANMDL_ANM_CONTROL_TOUSHU = 25,
+	MANMDL_FIRST_PROJECTILE_ACTOR = 67,
+	MANMDL_LAST_PROJECTILE_ACTOR = 69
+};
+
 typedef struct {
 	float scale;
 	u_char neck_id;
@@ -505,7 +517,7 @@ extern ANI_CODE *m040anm_tbl[];
 extern ANI_CODE *m042anm_tbl[];
 extern ANI_CODE *arei_anm_tbl[];
 extern ANI_CODE *arei_loopanm_tbl[];
-extern MANMDL_DAT manmdl_dat[];
+extern MANMDL_DAT manmdl_dat[MANMDL_ACTOR_COUNT];
 extern ANI_CODE **anm_tbl[];
 
 #endif // GRAPHICS_MOTION_MDLDAT_H

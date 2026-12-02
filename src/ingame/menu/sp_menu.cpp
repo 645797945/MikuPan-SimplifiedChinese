@@ -25,6 +25,7 @@
 #include "mikupan/ui/mikupan_rml_save_load.h"
 #include "mikupan/ui/mikupan_rml_save_point.h"
 #include "mikupan/rendering/mikupan_renderer.h"
+#include "mikupan/xbox/mikupan_xbox_save.h"
 #include "mc/mc_at.h"
 #include "mc/mc_disp.h"
 #include "mc/mc_exec.h"
@@ -3670,10 +3671,12 @@ char AlbumModeInGameOver()
 
 int SavePointLightJudge()
 {
-    if (EnemyUseJudge(0) != 0)
+    if (EnemyUseJudge(0) != 0 || ev_wrk.btl_lock != 0)
     {
         return 0;
     }
 
-    return ev_wrk.btl_lock < 1;
+    // The Japanese Xbox release disables ordinary save points on FATAL's fourth night.
+    return !(ingame_wrk.game == 0 && ingame_wrk.msn_no == 4
+             && ingame_wrk.difficult == 2 && MikuPanXbox::SavedFatalProfile());
 }

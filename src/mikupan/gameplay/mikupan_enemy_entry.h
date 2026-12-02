@@ -46,7 +46,7 @@ static inline ENE_DAT *MikuPan_EneEntryGetPendingDat(u_char no)
     switch (ene_wrk[no].type)
     {
     case 0:
-        return &jene_dat[ingame_wrk.msn_no][ene_wrk[no].dat_no];
+        return EneGetStandardDat(ingame_wrk.msn_no, ene_wrk[no].dat_no);
     case 1:
         return &fene_dat[ingame_wrk.msn_no][ene_wrk[no].dat_no];
     case 2:
@@ -349,6 +349,11 @@ static inline int MikuPan_EneEntryBeforeOriginal(u_char no)
 
     if (pending_dat != NULL && !MikuPan_EneEntryResourceResident(pending_dat))
     {
+        if (pending_dat->mdl_no == MANMDL_XBOX_ARMORED_ACTOR)
+        {
+            MikuPan_EneEntryCancel(no, "Xbox armored warrior was not preloaded");
+            return 0;
+        }
         if (MikuPan_EneEntrySharedLoadBusy(no))
             return 0;
         if (MikuPan_EneEntryBeginMissingEnemyLoad(no, pending_dat) != 0)

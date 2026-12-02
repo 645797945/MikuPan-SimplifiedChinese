@@ -274,7 +274,7 @@ static void BookGetDsp(u_char model_type, u_char model_no, u_char msg0_no, u_cha
     case 0:
         chng_tm = 0;
 
-        file_pct = map_file_dat[msg_type][model_no].dsp_pct;
+        file_pct = GetMapFileData(msg_type, model_no).dsp_pct;
 
         if (file_pct != 0xff)
         {
@@ -509,7 +509,7 @@ static void PhotGetDsp(u_char model_type, u_char model_no, u_char msg0_no, u_cha
     case 0:
         chng_tm = 0;
 
-        file_pct = map_file_dat[msg_type][model_no].dsp_pct;
+        file_pct = GetMapFileData(msg_type, model_no).dsp_pct;
 
         if (file_pct != 0xff)
         {

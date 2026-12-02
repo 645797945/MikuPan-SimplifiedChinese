@@ -12,6 +12,7 @@
 #include "graphics/mov/movie.h"
 #include "graphics/graph2d/tim2_new.h"
 #include "graphics/graph2d/g2d_main.h"
+#include "graphics/graph2d/effect_ene.h"
 #include "graphics/graph3d/sgdma.h"
 #include "graphics/graph3d/gra3d.h"
 #include "ingame/info/inf_disp.h"
@@ -27,6 +28,23 @@
 #include "mikupan/io/mikupan_finder_gyro.h"
 #include "mikupan/io/mikupan_file_c.h"
 #include "mikupan/ui/mikupan_ui.h"
+#ifdef _WIN32
+#include "mikupan/mikupan_i18n.h"
+#include "mikupan/xbox/mikupan_xbox_armored_action.h"
+#include "mikupan/xbox/mikupan_xbox_armored_assets.h"
+#include "mikupan/xbox/mikupan_xbox_character_texture_build.h"
+#include "mikupan/xbox/mikupan_xbox_character_runtime_models.h"
+#include "mikupan/xbox/mikupan_xbox_character_scene_source.h"
+#include "mikupan/xbox/mikupan_xbox_component_import.h"
+#include "mikupan/xbox/mikupan_xbox_ending.h"
+#include "mikupan/xbox/mikupan_xbox_gallery_assets.h"
+#include "mikupan/xbox/mikupan_xbox_ghost.h"
+#include "mikupan/xbox/mikupan_xbox_import.h"
+#include "mikupan/xbox/mikupan_xbox_items.h"
+#include "mikupan/xbox/mikupan_xbox_player.h"
+#include "mikupan/xbox/mikupan_xbox_scene.h"
+#include "mikupan/xbox/mikupan_xbox_texture.h"
+#endif
 #include "os/eeiop/se_cmd.h"
 #ifdef _WIN32
 #include "mikupan/io/mikupan_disc_import.h"
@@ -34,6 +52,8 @@
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#include <filesystem>
+#include <string>
 #include <mikupan/mikupan_memory.h>
 #include <sce/libpad.h>
 #include <mikupan/mikupan_framelimiter.h>
@@ -98,6 +118,115 @@ static int MikuPan_TryInitializeGame(void)
     {
         MikuPan_ApplyJapaneseMenuSpriteLayout();
     }
+
+#ifdef _WIN32
+    // Xbox data is optional. Discover it only for the verified Japanese PS2 build.
+    if (MikuPan_IsJapaneseGameData())
+    {
+        MikuPan::Xbox::GalleryImportResult gallery_import =
+            MikuPan::Xbox::GalleryImportResult::WriteFailed;
+        MikuPan::Xbox::ClearJustKillSprites();
+        const char* base = SDL_GetBasePath();
+        if (base != nullptr)
+        {
+            const std::filesystem::path base_path = std::u8string(
+                reinterpret_cast<const char8_t*>(base));
+            const std::filesystem::path binary = base_path / "binary";
+            MikuPan::Xbox::PrepareEndingAssets(binary);
+            MikuPan::Xbox::PrepareArmoredDamageSource(binary);
+            std::string armored_action_error;
+            const auto armored_action =
+                MikuPan::Xbox::PrepareArmoredActionSource(binary, &armored_action_error);
+            if (armored_action == MikuPan::Xbox::ComponentImportResult::InvalidSource ||
+                armored_action == MikuPan::Xbox::ComponentImportResult::WriteFailed)
+                SDL_Log("Japanese Xbox armored action data is unavailable: %s",
+                        armored_action_error.c_str());
+            MikuPanXbox::PrepareGhostSources(binary);
+            MikuPanXbox::PrepareXboxMapItems(binary);
+            const auto character_sources = MikuPan::Xbox::PrepareCharacterModelSources(
+                binary, binary / ".mikupan-xbox" / "character-model-source-v1");
+            if (character_sources == MikuPan::Xbox::ComponentImportResult::Imported)
+            {
+                SDL_Log("%s", MikuPan_Translate(
+                                  "Imported Japanese Xbox character model source files."));
+            }
+            else if (character_sources == MikuPan::Xbox::ComponentImportResult::InvalidSource)
+            {
+                SDL_Log("%s", MikuPan_Translate(
+                                  "Japanese Xbox character model files are incomplete or invalid. The PlayStation 2 game can still run."));
+            }
+            else if (character_sources == MikuPan::Xbox::ComponentImportResult::WriteFailed)
+            {
+                SDL_Log("%s", MikuPan_Translate(
+                                  "Could not prepare Japanese Xbox character model files. The PlayStation 2 game can still run."));
+            }
+            std::string texture_error;
+            const auto texture_result = MikuPan::Xbox::PrepareCharacterTextureRuntimeCache(
+                binary, nullptr, &texture_error);
+            if (texture_result == MikuPan::Xbox::CharacterTextureBuildResult::InvalidSource ||
+                texture_result == MikuPan::Xbox::CharacterTextureBuildResult::WriteFailed)
+                SDL_Log("Japanese Xbox character textures are unavailable: %s", texture_error.c_str());
+            if ((character_sources == MikuPan::Xbox::ComponentImportResult::Imported ||
+                 character_sources == MikuPan::Xbox::ComponentImportResult::Cached) &&
+                (texture_result == MikuPan::Xbox::CharacterTextureBuildResult::Built ||
+                 texture_result == MikuPan::Xbox::CharacterTextureBuildResult::Cached))
+            {
+                std::string model_error;
+                if (MikuPan::Xbox::PrepareRuntimeCharacterModels(binary, model_error))
+                {
+                    SDL_Log("Prepared Japanese Xbox character and armored warrior models from local sources.");
+                    std::string scene_error;
+                    const auto scenes = MikuPan::Xbox::PrepareMikuSceneMimeSources(binary, &scene_error);
+                    if (MikuPan::Xbox::MikuSceneMimeSourcesPrepared())
+                        SDL_Log("Prepared %zu Japanese Xbox character scene groups from local sources.",
+                                MikuPan::Xbox::PreparedMikuSceneMimeGroupCount());
+                    else if (scenes == MikuPan::Xbox::ComponentImportResult::InvalidSource ||
+                             scenes == MikuPan::Xbox::ComponentImportResult::WriteFailed)
+                        SDL_Log("Japanese Xbox character scene data is unavailable: %s", scene_error.c_str());
+                }
+                else
+                    SDL_Log("Japanese Xbox model conversion failed: %s", model_error.c_str());
+            }
+            gallery_import = MikuPan::Xbox::PrepareGalleryAssets(
+                binary, binary / std::filesystem::path(MikuPan::Xbox::GalleryCacheRelativePath));
+
+            const std::filesystem::path just_kill_cache =
+                binary / std::filesystem::path(
+                             MikuPan::Xbox::JustKillSourceCacheRelativePath);
+            const auto just_kill_import =
+                MikuPan::Xbox::PrepareJustKillSpriteSource(binary, just_kill_cache);
+            if (just_kill_import == MikuPan::Xbox::ComponentImportResult::Imported ||
+                just_kill_import == MikuPan::Xbox::ComponentImportResult::Cached)
+            {
+                const auto just_kill_source =
+                    MikuPan::Xbox::ReadJustKillSpriteSource(binary, just_kill_cache);
+                if (!just_kill_source ||
+                    !MikuPan::Xbox::SetJustKillSpriteSource(*just_kill_source))
+                {
+                    SDL_Log("Japanese Xbox Just Kill sprite source is not decodable.");
+                }
+            }
+        }
+
+        switch (gallery_import)
+        {
+            case MikuPan::Xbox::GalleryImportResult::Imported:
+                SDL_Log("%s", MikuPan_Translate("Imported Japanese Xbox gallery assets."));
+                break;
+            case MikuPan::Xbox::GalleryImportResult::InvalidSource:
+                SDL_Log("%s", MikuPan_Translate(
+                                  "Japanese Xbox data is invalid. The PlayStation 2 game can still run."));
+                break;
+            case MikuPan::Xbox::GalleryImportResult::WriteFailed:
+                SDL_Log("%s", MikuPan_Translate(
+                                  "Could not prepare Japanese Xbox gallery assets. The PlayStation 2 game can still run."));
+                break;
+            case MikuPan::Xbox::GalleryImportResult::NoSource:
+            case MikuPan::Xbox::GalleryImportResult::Cached:
+                break;
+        }
+    }
+#endif
 
     /// GAME LOGIC ///
     InitSystem();
@@ -268,6 +397,13 @@ void SDL_AppQuit(void *appstate, SDL_AppResult result)
         MikuPan_ShutDownUi();
     }
 
+    MikuPan_ReleaseJustKillHudTextures();
+    EneDmgReleaseArmoredTexture();
+#ifdef _WIN32
+    MikuPan::Xbox::ResetPreparedMikuScenes();
+    MikuPan::Xbox::ReleasePreparedMiku();
+    MikuPan::Xbox::ReleaseCharacterTextures();
+#endif
     MikuPan_BakedTexture_Shutdown();
     MikuPan_Shutdown();
 }
