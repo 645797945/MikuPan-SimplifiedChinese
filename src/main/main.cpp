@@ -27,7 +27,6 @@
 #include "mikupan/io/mikupan_controller.h"
 #include "mikupan/io/mikupan_finder_gyro.h"
 #include "mikupan/io/mikupan_file_c.h"
-#include "mikupan/io/mikupan_file.h"
 #include "mikupan/ui/mikupan_ui.h"
 #ifdef _WIN32
 #include "mikupan/xbox/mikupan_xbox_armored_action.h"
@@ -49,6 +48,10 @@
 #include "os/eeiop/se_cmd.h"
 #ifdef _WIN32
 #include "mikupan/io/mikupan_disc_import.h"
+
+/* Private C export from the Xbox file backend. Declared here so this
+   translation unit does not need the C++ file wrapper header. */
+extern "C" const char *MikuPan_GetBaseDirectory(void);
 #endif
 
 #include <SDL3/SDL.h>
