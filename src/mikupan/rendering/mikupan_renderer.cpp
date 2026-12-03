@@ -323,7 +323,8 @@ SDL_AppResult MikuPan_Init()
 
     info_log("Initializing SDL");
 
-    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_JOYSTICK | SDL_INIT_HAPTIC))
+    // SDL_RumbleGamepad uses the gamepad subsystem directly.
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_JOYSTICK))
     {
         info_log("Couldn't initialize SDL: %s", SDL_GetError());
         return SDL_APP_FAILURE;
