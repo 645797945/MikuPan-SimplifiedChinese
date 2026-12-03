@@ -106,6 +106,7 @@ struct StartupMedia
     std::thread worker;
     std::atomic<StartupStage> stage{StartupStage::Checking};
     std::atomic<bool> finished{false};
+    std::atomic<bool> show_preparation{false};
 
     // The main thread only reads the worker's results after joining it.
     bool scanned = false;
@@ -214,6 +215,7 @@ void PrepareXboxStartupMedia(const fs::path& binary)
 {
     using namespace MikuPan::Xbox;
 
+    SetCachePreparationCallback([] { startup_media.show_preparation = true; });
     ClearJustKillSprites();
     PrepareEndingAssets(binary);
     PrepareArmoredDamageSource(binary);
@@ -330,6 +332,9 @@ void DrawStartupMediaUi()
 {
     if (startup_media.worker.joinable())
     {
+        if (!startup_media.show_preparation)
+            return;
+
         const auto stage = startup_media.stage.load();
         switch (stage)
         {
@@ -361,6 +366,9 @@ void DrawStartupMediaUi()
             / (std::size(stages) + 1));
         return;
     }
+
+    if (mikupan_missing_data_file[0] == '\0' && startup_media.ready_at == 0)
+        return;
 
     const bool xbox_ready = MikuPan::Xbox::FatalStoryAssetsReady()
         && MikuPan::Xbox::GalleryAssetsReady();
@@ -418,6 +426,8 @@ static int MikuPan_TryInitializeGame(void)
     if (!startup_media.scanned)
     {
         startup_media.scanned = true;
+        if (!ps2_ready)
+            startup_media.show_preparation = true;
         StartMediaWork(StartupStage::Checking, [binary = StartupBinaryPath(), ps2_ready] {
             ScanStartupMedia(binary, ps2_ready);
         });
@@ -467,7 +477,10 @@ static int MikuPan_TryInitializeGame(void)
 #if defined(_WIN32) && !defined(BUILD_EU_VERSION)
     if (StartXboxPreparation())
         return 0;
-    if (startup_media.ready_at == 0)
+    if (startup_media.ready_at == 0 &&
+        (startup_media.show_preparation ||
+         (startup_media.xbox_candidate && !MikuPan::Xbox::GalleryAssetsReady()
+          && !MikuPan::Xbox::FatalStoryAssetsReady())))
         startup_media.ready_at = SDL_GetTicks() + 1500;
     if (SDL_GetTicks() < startup_media.ready_at)
         return 0;
@@ -577,6 +590,7 @@ SDL_AppResult SDL_AppIterate(void *appstate)
                 || MikuPan_BakedTexture_GetState() == MIKUPAN_BAKE_FAILED)
             {
 #if defined(_WIN32) && !defined(BUILD_EU_VERSION)
+                startup_media.show_preparation = true;
                 LogStartupScreen("Preparing Textures");
 #endif
                 MikuPan_DrawTextureBakeUi();

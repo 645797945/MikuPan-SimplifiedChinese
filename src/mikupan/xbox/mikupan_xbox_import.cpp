@@ -2,6 +2,7 @@
 #include "mikupan_xbox_armored_action.h"
 #include "mikupan_xbox_armored_assets.h"
 #include "mikupan_xbox_character_runtime_models.h"
+#include "mikupan_xbox_component_import.h"
 #include "mikupan_xbox_documents.h"
 #include "mikupan_xbox_ending.h"
 #include "mikupan_xbox_gallery_assets.h"
@@ -221,6 +222,7 @@ bool PrepareGalleryScroll(ReadSource read, const fs::path& directory)
     const auto source = ReadVerifiedSource(read, GalleryScrollSource);
     if (!source)
         return false;
+    NotifyCachePreparationStarted();
     const auto scroll = ConvertGalleryScroll(*source);
     if (!scroll || !WriteCache(directory / ScrollImageName, *scroll))
         return false;
@@ -249,6 +251,7 @@ bool ConvertGallery(ReadSource read, const fs::path& cache_directory)
     const auto thumbnail_source = ReadVerifiedSource(read, GalleryFiles[1]);
     if (!menu_source || !thumbnail_source)
         return false;
+    NotifyCachePreparationStarted();
     const auto menu = ConvertGalleryMenu(*menu_source, *thumbnail_source);
     if (!menu || !write_image(menu->frame))
         return false;

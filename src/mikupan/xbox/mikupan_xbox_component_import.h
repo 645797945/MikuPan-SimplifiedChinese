@@ -27,6 +27,10 @@ enum class ComponentImportResult
     WriteFailed,
 };
 
+// The callback applies to the calling thread and is invoked on cache rebuilds.
+void SetCachePreparationCallback(void (*callback)());
+void NotifyCachePreparationStarted();
+
 bool WritePreparedComponentCacheFile(const std::filesystem::path& binary,
                                      const std::filesystem::path& destination,
                                      std::span<const std::uint8_t> bytes,

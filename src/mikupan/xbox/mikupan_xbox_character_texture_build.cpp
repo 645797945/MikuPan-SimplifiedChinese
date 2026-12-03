@@ -822,6 +822,7 @@ CharacterTextureBuildResult PrepareCharacterTextureRuntimeCache(
             break;
     }
 
+    NotifyCachePreparationStarted();
     std::map<std::string, BuiltTexture> textures;
     std::uint32_t banks = 0;
     std::uint32_t bindings = 0;

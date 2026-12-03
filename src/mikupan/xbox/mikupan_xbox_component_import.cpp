@@ -35,6 +35,8 @@ namespace
 namespace fs = std::filesystem;
 using Bytes = std::vector<std::uint8_t>;
 
+thread_local void (*cache_preparation_callback)() = nullptr;
+
 constexpr std::string_view XboxExecutableHash =
     "54cff7979d5b77a86c68ba09f9efd90335b465e38d39865a2a3a941b2c405def";
 constexpr std::size_t XboxExecutableSize = 1851392;
@@ -287,6 +289,7 @@ bool ImportFiles(const std::vector<Bytes>& source_files,
                  std::span<const ComponentSourceFile> expected_files,
                  std::string* error_message)
 {
+    NotifyCachePreparationStarted();
     std::error_code error;
     fs::create_directories(cache_directory, error);
     if (error)
@@ -363,6 +366,17 @@ bool HasAnyLooseFile(const fs::path& binary,
 }
 
 } // namespace
+
+void SetCachePreparationCallback(void (*callback)())
+{
+    cache_preparation_callback = callback;
+}
+
+void NotifyCachePreparationStarted()
+{
+    if (cache_preparation_callback != nullptr)
+        cache_preparation_callback();
+}
 
 bool WritePreparedComponentCacheFile(const std::filesystem::path& binary,
                                      const std::filesystem::path& destination,
