@@ -11,12 +11,14 @@
 #include "mikupan/rendering/mikupan_font_textures.h"
 #include "mikupan/rendering/mikupan_gpu.h"
 #include "mikupan/rendering/mikupan_renderer.h"
+#include "mikupan/xbox/mikupan_xbox_save.h"
 
 #include <SDL3/SDL.h>
 
 #include <cstdio>
 
 #include "graphics/graph2d/effect_scr.h" // SetBlackIn, SetBlackOut
+#include "graphics/graph2d/effect_sub.h" // IsScreenFadeActive
 #include "graphics/graph2d/message.h"
 #include "graphics/graph2d/sprt.h"
 #include "graphics/graph2d/tim2.h" // SetSprFile
@@ -1013,6 +1015,11 @@ static int spev_alp_cnt = 0;
 
 int ButtonMarkNext(int x_off, int y_off, int se_flg)
 {
+    if (IsScreenFadeActive())
+    {
+        return 0;
+    }
+
     const int x = x_off + 550;
     const int y = y_off + 386;
     const float pulse = SgCosf(DEG2RAD(spev_alp_cnt * 6.0f)) + 1.0f;
@@ -2673,6 +2680,11 @@ int StarPuzzleMSGMain(int pzl_no)
 
 void StarPuzzleMSGDisp()
 {
+    if (IsScreenFadeActive())
+    {
+        return;
+    }
+
     int i;
     u_char alp_rate;
     SPRT_SDAT ssd;
@@ -3215,6 +3227,11 @@ int DialKeyDoorMain()
 
 void DialKeyDoorDisp()
 {
+    if (IsScreenFadeActive())
+    {
+        return;
+    }
+
     int i;
     u_char alp_rate;
     SPRT_SDAT ssd;
@@ -4512,6 +4529,11 @@ int CursorManagerEvent003()
 
 void SpecialEventDisp003(int no)
 {
+    if (IsScreenFadeActive())
+    {
+        return;
+    }
+
     int i;
     static int next_count = 0;
     u_char ssd_tmp_col;
@@ -5441,6 +5463,11 @@ u_char BldAlpRetern(short int time_cnt, short int bld_appear, short int bld_end,
 
 void SpecialEventDisp004()
 {
+    if (IsScreenFadeActive())
+    {
+        return;
+    }
+
     int i;
     int msg_no;
     static u_char blink_flg = 0;
@@ -5989,6 +6016,11 @@ void ButsuzoMSGMain()
 
 void ButsuzoMSGDisp()
 {
+    if (IsScreenFadeActive())
+    {
+        return;
+    }
+
     int i;
     static int next_count = 0;
     SPRT_SDAT ssd;
@@ -6088,6 +6120,17 @@ void LightsOutInit()
         evcdl_dat.stflame_alpha[i] = 0;
         evcdl_dat.stflame_time[i] = 0;
         evcdl_dat.stflame_shape[i] = 0;
+    }
+
+    // The Japanese Xbox FATAL candle puzzle uses the three-step 4,3,5
+    // solution, which reaches the all-lit target. Keep the PS2 table for
+    // every other region or difficulty.
+    if (MikuPan_IsJapaneseGameData() && ingame_wrk.difficult == 2
+        && MikuPanXbox::SavedFatalProfile())
+    {
+        static const short xbox_fatal_target[6] = {1, 1, 1, 1, 1, 1};
+        memcpy(evcdl_dat.cdl_flg[2], xbox_fatal_target,
+               sizeof(xbox_fatal_target));
     }
 
     SetBlackOut();
@@ -6450,6 +6493,11 @@ void LightsOutMain()
 
 void SpecialEventDisp014(int no)
 {
+    if (IsScreenFadeActive())
+    {
+        return;
+    }
+
     int i;
     static int next_count = 0;
     SPRT_SDAT ssd;
@@ -10760,6 +10808,11 @@ void ZushiBonjiMSGMain()
 
 void ZushiBonjiMSGDisp()
 {
+    if (IsScreenFadeActive())
+    {
+        return;
+    }
+
     int i;
     static int next_count = 0;
     SPRT_SDAT ssd;

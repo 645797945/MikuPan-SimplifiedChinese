@@ -585,6 +585,11 @@ void SetParam(int alp, int time, u_char r, u_char g, u_char b, int flag)
     sc_col.cnt = 0;
 }
 
+int IsScreenFadeActive()
+{
+    return sc_col.screen_flag != 0 || sc_col.now_alpha != 0;
+}
+
 int ScreenCtrl(void)
 {
 

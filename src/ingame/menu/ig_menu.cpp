@@ -651,6 +651,30 @@ static void PatchJapaneseTutorialPrompts(u_char category, int message_no,
     }
 }
 
+static void PatchJapaneseCameraAbilityPrompt(u_char category, int message_no,
+                                             u_char* text, uint32_t size)
+{
+    if (!MikuPanFonts::UsesChineseGlyphGrid() || category != IGMSG_CAME_MSG
+        || !((message_no >= 37 && message_no <= 51)
+             || (message_no >= 65 && message_no <= 69)))
+    {
+        return;
+    }
+
+    // The original camera ability descriptions use the same two-byte button
+    // token as the upgrade tutorial. Keep the message length unchanged while
+    // routing it through the configured Special Ability prompt renderer.
+    for (uint32_t i = 0; i + 1 < size && text[i] != 0xff; ++i)
+    {
+        if (text[i] == 0x0c && text[i + 1] == 0x36)
+        {
+            text[i] = 0xf4;
+            text[i + 1] = static_cast<u_char>(InlinePromptGlyph::SpecialAbility);
+            ++i;
+        }
+    }
+}
+
 static int64_t GetJapaneseIngameMessage(u_char type, int msg_no, int group = -1)
 {
     static u_char empty_message[] = {0xff};
@@ -692,11 +716,16 @@ static int64_t GetJapaneseIngameMessage(u_char type, int msg_no, int group = -1)
         return empty;
 
     auto* text = data + message;
-    if (group < 0 && MikuPanFonts::UsesChineseGlyphGrid() && (type == 2 || type == 20))
+    if (group < 0 && MikuPanFonts::UsesChineseGlyphGrid())
     {
         const uint32_t next = GetJapaneseMessageOffset(data, size, category, msg_no + 1);
         if (next > message)
-            PatchJapaneseTutorialPrompts(type, msg_no, text, next - message);
+        {
+            const uint32_t message_size = next - message;
+            if (type == 2 || type == 20)
+                PatchJapaneseTutorialPrompts(type, msg_no, text, message_size);
+            PatchJapaneseCameraAbilityPrompt(type, msg_no, text, message_size);
+        }
     }
     return reinterpret_cast<int64_t>(text);
 }

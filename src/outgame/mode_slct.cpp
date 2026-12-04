@@ -2396,7 +2396,8 @@ void SetCsrInfoStoryMode()
         dsp_ms.csr[1] = 0;
         sm_csr_info[0] = 0;
         
-        if (ingame_wrk.clear_count >= 3)
+        if (ModeSlctFatalChoiceUnlocked()
+            && MikuPan::Xbox::FatalStoryAssetsReady())
         {
             sm_csr_info[1] = 3;
         }
