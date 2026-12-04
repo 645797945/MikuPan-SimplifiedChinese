@@ -178,7 +178,7 @@ static void MikuPan_CheatSetCostumeUnlock(bool enabled)
     mikupan_configuration.cheat_unlock_all_costumes = enabled;
     if (!enabled)
         MikuPan_CheatSetXboxAppearance(0);
-    costume_unlock_save_failed = MikuPan_SaveConfiguration(nullptr) == 0;
+    costume_unlock_save_failed = false;
 }
 
 void MikuPan_CheatUnlockAllCostumes(void)

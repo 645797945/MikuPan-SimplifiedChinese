@@ -71,7 +71,7 @@ static bool battle_costume_initialized;
 
 static bool ModeSlctFatalUnlocked(void)
 {
-    if (MikuPanXbox::SavedNightmareClear() || MikuPanXbox::GalleryUnlocked())
+    if (MikuPanXbox::SavedNightmareClear())
         return true;
 
     if (!mode_slct_has_continue || ingame_wrk.game != 0

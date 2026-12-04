@@ -21,9 +21,11 @@
 #include "mikupan/debug/mikupan_logging_c.h"
 #include "mikupan/gameplay/mikupan_photo_capture.h"
 #include "mikupan/gameplay/mikupan_photo_hint.h"
+#include "mikupan/io/mikupan_file_c.h"
 #include "mikupan/rendering/mikupan_gpu.h"
 #include "mikupan/rendering/mikupan_renderer.h"
 #include "mikupan/xbox/mikupan_xbox_ghost.h"
+#include "mikupan/xbox/mikupan_xbox_hint.h"
 #include "ingame/map/furn_spe/furn_spe.h"
 #include "ingame/menu/ig_album.h"
 #include "ingame/menu/ig_glst.h"
@@ -652,8 +654,23 @@ void DrawPhotoHinttex2(u_int sw, u_int pri, int num)
     SQAR_DAT sq;
     DISP_SQAR dq;
     MikuPan_TextureInfo* xbox_texture = nullptr;
+    SPRT_DAT xbox_hint_sprite{};
 
-    if (hint_rea != 0)
+    if (hint_rea == 0 && num == 19 && MikuPan_IsJapaneseGameData()
+        && ingame_wrk.difficult == 2 && MikuPanXbox::SavedFatalProfile())
+    {
+        xbox_texture = MikuPanXbox::FatalCandleHintTexture();
+        if (!xbox_texture)
+            return;
+        xbox_hint_sprite.u = 0;
+        xbox_hint_sprite.v = 0;
+        xbox_hint_sprite.w = 384;
+        xbox_hint_sprite.h = 256;
+        xbox_hint_sprite.alpha = 128;
+        sd = &xbox_hint_sprite;
+        max = 128;
+    }
+    else if (hint_rea != 0)
     {
         if (num >= FirstXboxGhostPhoto && num <= LastXboxGhostPhoto)
         {
@@ -675,7 +692,7 @@ void DrawPhotoHinttex2(u_int sw, u_int pri, int num)
 
         max = 48;
     }
-    else
+    else if (xbox_texture == nullptr)
     {
         if (num < 0 || num >= 48)
             return;

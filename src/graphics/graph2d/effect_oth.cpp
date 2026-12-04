@@ -6349,7 +6349,7 @@ void SetSky()
             clip = 1;
         }
 
-        //if (!clip)
+        if (!clip)
         {
             GetTrgtRot(camera.p, camera.i, rot, 2);
 

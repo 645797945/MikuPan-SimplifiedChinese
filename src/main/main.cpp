@@ -38,6 +38,7 @@
 #include "mikupan/xbox/mikupan_xbox_ending.h"
 #include "mikupan/xbox/mikupan_xbox_gallery_assets.h"
 #include "mikupan/xbox/mikupan_xbox_ghost.h"
+#include "mikupan/xbox/mikupan_xbox_hint.h"
 #include "mikupan/xbox/mikupan_xbox_import.h"
 #include "mikupan/xbox/mikupan_xbox_items.h"
 #include "mikupan/xbox/mikupan_xbox_player.h"
@@ -226,6 +227,7 @@ void PrepareXboxStartupMedia(const fs::path& binary)
         SDL_Log("Japanese Xbox armored action data is unavailable: %s",
                 armored_action_error.c_str());
     MikuPanXbox::PrepareGhostSources(binary);
+    MikuPanXbox::PrepareFatalCandleHintSource(binary);
     MikuPanXbox::PrepareXboxMapItems(binary);
     const auto character_sources = PrepareCharacterModelSources(
         binary, binary / ".mikupan-xbox" / "character-model-source-v1");
@@ -680,6 +682,7 @@ void SDL_AppQuit(void *appstate, SDL_AppResult result)
     MikuPan_ReleaseJustKillHudTextures();
     EneDmgReleaseArmoredTexture();
 #ifdef _WIN32
+    MikuPanXbox::ReleaseFatalCandleHintTexture();
     MikuPan::Xbox::ResetPreparedMikuScenes();
     MikuPan::Xbox::ReleasePreparedMiku();
     MikuPan::Xbox::ReleaseCharacterTextures();

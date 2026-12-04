@@ -2954,6 +2954,14 @@ int CallStoryClear()
 	/* s2 18 */ int i;
 
     ret_num = 0;
+
+    // Every completed story run must stop at the clear message before the
+    // save menu. Older saves can have no reward mode bit, which otherwise
+    // lets BtlAnmMain return directly and leaves the player with no text.
+    if (clear_disp_mode == 0)
+    {
+        clear_disp_mode = 1;
+    }
     
     for (i = 0; i < 11; i++)
     {

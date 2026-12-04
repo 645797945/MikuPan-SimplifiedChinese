@@ -472,6 +472,7 @@ else()
                 src/mikupan/xbox/mikupan_xbox_armored_assets.cpp
                 src/mikupan/xbox/mikupan_xbox_component_import.cpp
                 src/mikupan/xbox/mikupan_xbox_gallery_assets.cpp
+                src/mikupan/xbox/mikupan_xbox_hint.cpp
                 src/mikupan/xbox/mikupan_xbox_import.cpp
                 src/mikupan/xbox/mikupan_xbox_ending.cpp
                 src/mikupan/xbox/mikupan_xbox_ghost.cpp

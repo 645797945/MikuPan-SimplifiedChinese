@@ -118,6 +118,21 @@ static inline int MikuPan_MotValidateEnemyAniCtrl(const char *context, u_int wor
         return 0;
     }
 
+    const auto *base = (const HeaderSection *)ani->base_p;
+    MIKUPAN_ASSERT_MSG(base != NULL && base->coordp != 0,
+        "%s missing mapped coordinate root work=%u type=%u dat_no=%u mdl_no=%u anm_no=%u",
+        where,
+        work_id,
+        ene_wrk[work_id].type,
+        ene_wrk[work_id].dat_no,
+        ene_wrk[work_id].dat->mdl_no,
+        ene_wrk[work_id].dat->anm_no);
+    if (base == NULL || base->coordp == 0)
+    {
+        MikuPan_MotDumpAniMdlCtrl(where);
+        return 0;
+    }
+
     return 1;
 }
 

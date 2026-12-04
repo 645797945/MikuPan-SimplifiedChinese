@@ -47,10 +47,24 @@ sceVu0FVECTOR special_furn_pos[] = {
     { 27573.0f,     0.0f, 14999.0f, 1.0f },
     { 33347.0f, -1005.0f, 24130.0f, 1.0f },
 };
+
 FURN_DAT_SAVE f_dat_save[430] = {0};
 FURN_ACT_WRK f_act_wrk[20] = {0};
 TREMBLE_H_WRK tremble_h_wrk[5] = {0};
 sceVu0FVECTOR thunder_direction = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+static bool MikuPan_NakaniwaBloodEnabled(const FURN_ACT_WRK* fawp)
+{
+    // The room-16 blood action is authored for a later event. The room can
+    // load before that event during the first night, so the action must wait
+    // for the furniture event flag instead of spawning on the first entry.
+    if (fawp->room_no != R016_NAKANIWA || ingame_wrk.msn_no != 0)
+    {
+        return true;
+    }
+
+    return f_dat_save[fawp->furn_id].eventflg != 0;
+}
 
 #define DEG2RAD(x) ((float)(x)*PI/180.0f)
 #define PI 3.1415927f
@@ -1106,8 +1120,11 @@ void FActExecOccur(FURN_ACT_WRK *fawp, void *point)
         break;
         case ACT_BLOOD:
         {
-            SetRDBloodDrop(special_furn_pos[fawp->furn_id - M1_FRN_318],
-                           pointer[1], fawp->furn_id);
+            if (MikuPan_NakaniwaBloodEnabled(fawp))
+            {
+                SetRDBloodDrop(special_furn_pos[fawp->furn_id - M1_FRN_318],
+                               pointer[1], fawp->furn_id);
+            }
 
             pointer += 2;
             break;

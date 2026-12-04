@@ -163,6 +163,38 @@ void motInitOneEnemyMdl(u_int *mdl_p, u_int mdl_no)
     }
 
     MpkMapUnit(pmanmpk[mdl_no]);
+
+    if (mdl_no == MANMDL_XBOX_ARMORED_ACTOR)
+    {
+        HeaderSection *root = NULL;
+        for (i = 0; i < pack_num; ++i)
+        {
+            top = (u_int *)GetFileInPak(mdl_p, i);
+            if (top[-3] != 5)
+                continue;
+
+            auto *part = (HeaderSection *)top;
+            if (part->coordp != 0)
+            {
+                root = part;
+                break;
+            }
+        }
+
+        if (root != NULL)
+        {
+            for (i = 0; i < pack_num; ++i)
+            {
+                top = (u_int *)GetFileInPak(mdl_p, i);
+                if (top[-3] != 5)
+                    continue;
+
+                auto *part = (HeaderSection *)top;
+                if (part->coordp == 0)
+                    part->coordp = root->coordp;
+            }
+        }
+    }
 }
 
 void motInitMultiEnemyMdl(u_int *mdl_addr, u_int mdl_no)
@@ -332,7 +364,8 @@ u_int* motInitAniCtrl(ANI_CTRL *ani_ctrl, u_int *anm_p, u_int *mdl_p, u_int *pkt
 
     hs = (HeaderSection *)ani_ctrl->base_p;
 
-    motSetHierarchy(GetCoordP(hs), ani_ctrl->mot.dat);
+    if (hs->coordp != 0)
+        motSetHierarchy(GetCoordP(hs), ani_ctrl->mot.dat);
 
 
     return pkt_p;
@@ -1030,6 +1063,9 @@ static void motInterpAnm(ANI_CTRL *ani_ctrl, sceVu0FMATRIX *start, sceVu0FMATRIX
     m_ctrl = &ani_ctrl->mot;
 
     hs = (HeaderSection *)ani_ctrl->base_p;
+
+    if (hs->coordp == 0)
+        return;
 
     coord = GetCoordP(hs);
 

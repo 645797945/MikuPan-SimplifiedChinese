@@ -7,6 +7,7 @@
 #include "mikupan_xbox_ending.h"
 #include "mikupan_xbox_gallery_assets.h"
 #include "mikupan_xbox_ghost.h"
+#include "mikupan_xbox_hint.h"
 #include "mikupan_xbox_items.h"
 #include "mikupan_xdvdfs.h"
 
@@ -379,6 +380,7 @@ bool FatalStoryAssetsReady()
         && !ArmoredActionSourceBytes().empty()
         && !ArmoredDamageRgba().empty()
         && MikuPanXbox::GhostSourcesReady()
+        && MikuPanXbox::FatalCandleHintReady()
         && MikuPanXbox::XboxMapItemsReady()
         && !JustKillSpriteRgba(false).empty()
         && XboxDocumentTextAvailable();

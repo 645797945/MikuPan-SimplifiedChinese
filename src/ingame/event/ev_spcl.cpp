@@ -633,7 +633,7 @@ void SpecialEventMain()
 {
     next_button_prompt.alpha = 0;
     SpecialEventMainTbl[spev_wrk.no]();
-    if (next_button_prompt.alpha != 0)
+    if (next_button_prompt.alpha != 0 && !IsScreenFadeActive())
     {
         // The message box itself is queued during the event's draw call.
         MikuPan_BeginLate2DOverlayQueue();
@@ -1072,6 +1072,120 @@ void ButtonMarkTimeClear()
     if (button_time > 0)
     {
         button_time = 0;
+    }
+}
+
+static void MikuPan_FaceDoorMouseInput()
+{
+    if (IsScreenFadeActive())
+    {
+        return;
+    }
+
+    MikuPan_LegacyMouseState mouse{};
+    if (!MikuPan_LegacyMouseGetState(&mouse))
+    {
+        return;
+    }
+
+    int selected_mode = -1;
+    if (spev_wrk.mode == OMN_PZL_MODE_EXISTGO
+        || spev_wrk.mode == OMN_PZL_MODE_EXISTGET
+        || spev_wrk.mode == OMN_PZL_MODE_EXISTOUT)
+    {
+        if (MikuPan_LegacyMouseHit(100.0f, 325.0f, 400.0f, 32.0f))
+        {
+            selected_mode = OMN_PZL_MODE_EXISTGO;
+        }
+        else if (MikuPan_LegacyMouseHit(80.0f, 353.0f, 400.0f, 32.0f))
+        {
+            selected_mode = OMN_PZL_MODE_EXISTGET;
+        }
+        else if (MikuPan_LegacyMouseHit(180.0f, 380.0f, 300.0f, 32.0f))
+        {
+            selected_mode = OMN_PZL_MODE_EXISTOUT;
+        }
+    }
+    else if (spev_wrk.mode == OMN_PZL_MODE_NISUSE
+             || spev_wrk.mode == OMN_PZL_MODE_NISUNUSE
+             || spev_wrk.mode == OMN_PZL_MODE_HAVEUSE
+             || spev_wrk.mode == OMN_PZL_MODE_HAVEUNUSE)
+    {
+        const bool nis_choice = spev_wrk.mode == OMN_PZL_MODE_NISUSE
+            || spev_wrk.mode == OMN_PZL_MODE_NISUNUSE;
+        if (MikuPan_LegacyMouseHit(40.0f, 355.0f, 110.0f, 42.0f))
+        {
+            selected_mode = nis_choice ? OMN_PZL_MODE_NISUSE : OMN_PZL_MODE_HAVEUSE;
+        }
+        else if (MikuPan_LegacyMouseHit(145.0f, 355.0f, 110.0f, 42.0f))
+        {
+            selected_mode = nis_choice ? OMN_PZL_MODE_NISUNUSE : OMN_PZL_MODE_HAVEUNUSE;
+        }
+    }
+
+    if (selected_mode >= 0)
+    {
+        if (mouse.moved && spev_wrk.mode != selected_mode)
+        {
+            spev_wrk.mode = selected_mode;
+            SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 0);
+        }
+
+        if (mouse.left_pressed)
+        {
+            spev_wrk.mode = selected_mode;
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
+        }
+    }
+
+    if (mouse.right_pressed)
+    {
+        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
+    }
+}
+
+static void MikuPan_ItemChoiceMouseInput()
+{
+    if (IsScreenFadeActive()
+        || (spev_wrk.mode != ITM_PZL_MODE_YES && spev_wrk.mode != ITM_PZL_MODE_NO))
+    {
+        return;
+    }
+
+    MikuPan_LegacyMouseState mouse{};
+    if (!MikuPan_LegacyMouseGetState(&mouse))
+    {
+        return;
+    }
+
+    int selected_mode = -1;
+    if (MikuPan_LegacyMouseHit(40.0f, 355.0f, 110.0f, 42.0f))
+    {
+        selected_mode = ITM_PZL_MODE_YES;
+    }
+    else if (MikuPan_LegacyMouseHit(145.0f, 355.0f, 110.0f, 42.0f))
+    {
+        selected_mode = ITM_PZL_MODE_NO;
+    }
+
+    if (selected_mode >= 0)
+    {
+        if (mouse.moved && spev_wrk.mode != selected_mode)
+        {
+            spev_wrk.mode = selected_mode;
+            SeStartFix(SE_CSR0, 0, 0x1000, 0x1000, 0);
+        }
+
+        if (mouse.left_pressed)
+        {
+            spev_wrk.mode = selected_mode;
+            MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_CROSS);
+        }
+    }
+
+    if (mouse.right_pressed)
+    {
+        MikuPan_QueueLegacyControllerButton(MIKUPAN_CONTROLLER_TRIANGLE);
     }
 }
 
@@ -1952,6 +2066,11 @@ int StarPuzzleClearJudge()
 
 void StarPuzzleDisp()
 {
+    if (IsScreenFadeActive())
+    {
+        return;
+    }
+
     int i;
     u_char alp_rate;
     SPRT_SDAT ssd;
@@ -6807,6 +6926,8 @@ void FaceDoorMain(int face_no)
 
     have_omen = poss_item[omen_no] != 0;
 
+    MikuPan_FaceDoorMouseInput();
+
     switch(spev_wrk.mode)
     {
     case OMN_PZL_MODE_NONE:
@@ -7776,7 +7897,10 @@ void FaceDoorDisp(int face_no)
         spev_str.str = (u_char *)GetEventUiMessage(omen_no);
         lng1 = GetStrWidth(spev_str.str);
 
-        mx = (lng1 + lng2 + 12) / 2;
+        // Keep the Japanese/Chinese mask label as one compact centered run.
+        // The original fixed gap leaves a visible hole between the name and
+        // the suffix after the translated glyph widths are applied.
+        mx = (lng1 + lng2) / 2;
 
         spev_str.pos_x = 320 - mx;
         spev_str.pos_y = 350;
@@ -7787,7 +7911,7 @@ void FaceDoorDisp(int face_no)
         if (omen_no == SPEV21_MSG18)
         {
             spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG00);
-            spev_str.pos_x = 320 + (lng1 + 12 - mx);
+            spev_str.pos_x = 320 + (lng1 - mx);
             spev_str.pos_y = 350;
 
             CopyStrDToStr(&ds, &spev_str);
@@ -7796,7 +7920,7 @@ void FaceDoorDisp(int face_no)
         else if (face_no == 0)
         {
             spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG00);
-            spev_str.pos_x = 320 + (lng1 + 12 - mx);
+            spev_str.pos_x = 320 + (lng1 - mx);
             spev_str.pos_y = 350;
 
             CopyStrDToStr(&ds, &spev_str);
@@ -7805,7 +7929,7 @@ void FaceDoorDisp(int face_no)
         else if (face_no == 1)
         {
             spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG00);
-            spev_str.pos_x = 320 + (lng1 + 12 - mx);
+            spev_str.pos_x = 320 + (lng1 - mx);
             spev_str.pos_y = 350;
 
             CopyStrDToStr(&ds, &spev_str);
@@ -7814,7 +7938,7 @@ void FaceDoorDisp(int face_no)
         else if (face_no == 2)
         {
             spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG00);
-            spev_str.pos_x = 320 + (lng1 + 12 - mx);
+            spev_str.pos_x = 320 + (lng1 - mx);
             spev_str.pos_y = 350;
 
             CopyStrDToStr(&ds, &spev_str);
@@ -7822,7 +7946,7 @@ void FaceDoorDisp(int face_no)
         }
         else if (face_no == 3) {
             spev_str.str = (u_char *)GetEventUiMessage(SPEV34_MSG00);
-            spev_str.pos_x = 320 + (lng1 + 12 - mx);
+            spev_str.pos_x = 320 + (lng1 - mx);
             spev_str.pos_y = 350;
 
             CopyStrDToStr(&ds, &spev_str);
@@ -11777,6 +11901,7 @@ void ItemEventInit(int event_no)
 void ItemEventMain(int event_no)
 {
     ItemEventDisp();
+    MikuPan_ItemChoiceMouseInput();
 
     switch(spev_wrk.mode)
     {
@@ -12113,6 +12238,7 @@ void ItemEventDisp()
 void NawakakeFalseMain(int event_no)
 {
     NawakakeFalseDisp();
+    MikuPan_ItemChoiceMouseInput();
 
     switch(spev_wrk.mode)
     {
