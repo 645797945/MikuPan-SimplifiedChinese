@@ -102,6 +102,16 @@ static bool ModeSlctSavedFatalProfile(void)
         && ingame_wrk.difficult == 2;
 }
 
+static bool ModeSlctCompletedStoryClear(void)
+{
+    return mode_slct_has_continue
+        && ingame_wrk.game == 0
+        && ingame_wrk.clear_count != 0
+        && mc_header.game.map_flg == 1
+        && mc_header.game.msn_no == 5
+        && mc_header.game.clear_flg == 1;
+}
+
 static bool ModeSlctFatalChoiceUnlocked(void)
 {
     return ModeSlctFatalUnlocked() || ModeSlctSavedFatalProfile()
@@ -2391,7 +2401,8 @@ void SetCsrInfoStoryMode()
     sm_csr_info[1] = 1;
     dsp_ms.csr[1] = 2;
     
-    if ((cribo.clear_info & 1) || mode_slct_cheat_new_game_plus)
+    if ((cribo.clear_info & 1) || mode_slct_cheat_new_game_plus
+        || ModeSlctCompletedStoryClear())
     {
         dsp_ms.csr[1] = 0;
         sm_csr_info[0] = 0;
