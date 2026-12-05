@@ -28,7 +28,7 @@ constexpr std::string_view XboxExecutableSha256 =
     "54cff7979d5b77a86c68ba09f9efd90335b465e38d39865a2a3a941b2c405def";
 constexpr std::array<ComponentSourceFile, 1> Sources{{
     {"Media/tim/hint/hint_fndr_19.xp2", 135168,
-     "fa0a31445d232b64056c33a51b29ea3e0429252bb990a7f464ddf52567d068f"},
+     "fa0a31445d232b64056c33a51b29ea3e0429252bb990a7f464ddf52567d068f5"},
 }};
 
 Bytes hint_rgba;
