@@ -3266,15 +3266,24 @@ int DrawFlyMove(int work_no)
     no = fly_wrk[work_no].dat->mdl_no;
     tmpModelp = (u_int *)pmanmodel[no];
 
-    if (tmpModelp == NULL)
+    if (!MikuPan_IsPs2MemorySpan(tmpModelp, sizeof(HeaderSection)))
+    {
+        return 0;
+    }
+
+    hs = (HeaderSection *)tmpModelp;
+    if (hs->VersionID != 0x1050 || hs->blocks < 2)
+    {
+        return 0;
+    }
+
+    cp = GetCoordP(hs);
+    if (!MikuPan_IsPs2MemorySpan(cp, (hs->blocks - 1) * sizeof(*cp)))
     {
         return 0;
     }
 
     draw_source_token = MikuPan_DrawSourcePush(MIKUPAN_DRAW_SOURCE_FLY_MOVE, work_no, no);
-
-    hs = (HeaderSection *)tmpModelp;
-    cp = GetCoordP(hs);
 
     sceVu0UnitMatrix(cp->matrix);
     sceVu0RotMatrixX(cp->matrix, runit_mtx, PI);

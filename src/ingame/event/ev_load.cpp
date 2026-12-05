@@ -240,7 +240,6 @@ void LoadUncoverCtrl(void)
 #ifdef _WIN32
 namespace
 {
-constexpr int ArmoredProjectileAddress = 0xd00000;
 bool armored_model_registered;
 bool armored_projectiles_registered;
 std::vector<std::uint8_t> armored_model_source;
@@ -260,7 +259,7 @@ MSN_LOAD_DAT* ArmoredMissionLoadTable()
             auto& entry = data[i];
             entry = msn4_title_load_dat[i];
             if (entry.file_no == M027_KONNA_MDL && entry.addr == MODEL_ADDRESS)
-                entry = {M900_ONNRYOU_MPK, FILE_TYPE_ENE_MDL, 0, ArmoredProjectileAddress};
+                entry = {M900_ONNRYOU_MPK, FILE_TYPE_ENE_MDL, 0, XboxArmoredProjectileAddress};
             else if (entry.file_no == M027_KONNA_ANM && entry.addr == ANIM_ADDRESS)
                 entry = {M037_TOUSHU_ANM, FILE_TYPE_BENE_MOT, MANMDL_XBOX_ARMORED_ACTOR,
                          ANIM_ADDRESS};
@@ -611,6 +610,16 @@ int MissionDataLoadReq(MSN_LOAD_DAT* dat)
 {
     int ret;
 
+#ifdef _WIN32
+    // Older FATAL saves kept this pack in the staging area reused by scene 4070.
+    if (dat->file_type == FILE_TYPE_ENE_MDL && dat->file_no == M900_ONNRYOU_MPK
+        && dat->addr == ANIM_MODEL_TYPE_8_ADDRESS_1
+        && ingame_wrk.msn_no == 4 && MikuPanXbox::SavedFatalProfile())
+    {
+        dat->addr = XboxArmoredProjectileAddress;
+    }
+#endif
+
     if (dat->file_type == FILE_TYPE_SE)
     {
         if (dat->addr == SE_ADDRNO_GHOST0)
@@ -688,7 +697,7 @@ void MissionDataLoadAfterInit(MSN_LOAD_DAT* dat)
         case FILE_TYPE_ENE_MDL:
             motInitEnemyMdl((u_int *)MikuPan_GetHostPointer(dat->addr), dat->file_no - M000_MIKU_MDL);
 #ifdef _WIN32
-            if (dat->file_no == M900_ONNRYOU_MPK && dat->addr == ArmoredProjectileAddress
+            if (dat->file_no == M900_ONNRYOU_MPK && dat->addr == XboxArmoredProjectileAddress
                 && ingame_wrk.msn_no == 4 && MikuPanXbox::SavedFatalProfile())
                 armored_projectiles_registered = true;
 #endif

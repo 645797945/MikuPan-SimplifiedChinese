@@ -18,6 +18,11 @@ int MikuPan_IsPs2AddressMainMemoryRange64(uint64_t address);
 int MikuPan_TryGetHostAddressFromPs2Address(uint64_t address, int64_t *host_address);
 int MikuPan_GetPs2OffsetFromHostPointer(void* ptr);
 
+#ifdef _WIN32
+inline constexpr int XboxArmoredProjectileAddress = 0x02000000;
+inline constexpr int XboxArmoredProjectileCapacity = 0x50000;
+#endif
+
 #define BASE_ADDRESS                    0x007f0000
 #define EVENT_ADDRESS                   0x01e90000
 #define EVENT_ADDRESS_2                 0x01ed8f10

@@ -4,11 +4,17 @@
 #include <stdint.h>
 #include <string.h>
 
-#define PS2_VIRTUAL_RAM_SIZE (1024 * 1024 * 32)
+static constexpr int Ps2MainRamSize = 32 * 1024 * 1024;
+#ifdef _WIN32
+// Keep the Xbox projectile pack outside the game's original staging buffers.
+static_assert(XboxArmoredProjectileAddress == Ps2MainRamSize);
+static constexpr int Ps2VirtualRamSize = XboxArmoredProjectileAddress + XboxArmoredProjectileCapacity;
+#else
+static constexpr int Ps2VirtualRamSize = Ps2MainRamSize;
+#endif
 #define PS2_SCRATCHPAD_MEM_SIZE (1024 * 16)
 
-/// Allocate double the amount of PS2 RAM to avoid overflow issues.
-ATTRIBUTE_ALIGNED(64, unsigned char ps2_virtual_ram[PS2_VIRTUAL_RAM_SIZE]);
+ATTRIBUTE_ALIGNED(64, unsigned char ps2_virtual_ram[Ps2VirtualRamSize]);
 
 /// 16kb of scratchpad memory
 ATTRIBUTE_ALIGNED(64, unsigned char ps2_virtual_scratchpad[PS2_SCRATCHPAD_MEM_SIZE]);
@@ -70,7 +76,7 @@ int MikuPan_SanitizePs2Address(int address)
 int MikuPan_IsPs2AddressMainMemoryRange(int address)
 {
     address = MikuPan_SanitizePs2Address(address);
-    return (address >= 0x00000000 && address < PS2_VIRTUAL_RAM_SIZE);
+    return (address >= 0x00000000 && address < Ps2VirtualRamSize);
 }
 
 int MikuPan_IsPs2AddressMainMemoryRange64(uint64_t address)
