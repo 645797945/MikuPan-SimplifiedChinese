@@ -895,7 +895,7 @@ char SavePointMenuMain(u_char msn)
         dsp_svp.slct_mode = -1;
     }
 
-    if (msn == 1 || msn == 2)
+    if (msn == 1)
     {
         dsp_svp.msg_alp = 0;
     }

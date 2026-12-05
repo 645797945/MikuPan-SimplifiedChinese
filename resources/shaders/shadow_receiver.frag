@@ -4,6 +4,7 @@ in vec4 vShadowClip;
 
 uniform sampler2D uShadowTex;
 uniform float uShadowStrength;
+uniform vec2 uShadowSize;
 uniform int uShadowDebugView;
 
 out vec4 FragColor;
@@ -37,7 +38,23 @@ void main()
         discard;
     }
 
-    float occluded = texture(uShadowTex, suv).r;
+    vec2 texel = 1.0 / max(uShadowSize, vec2(1.0));
+    float occluded = 0.0;
+    float sample_count = 0.0;
+    for (int y = -1; y <= 1; ++y)
+    {
+        for (int x = -1; x <= 1; ++x)
+        {
+            vec2 sample_uv = suv + vec2(float(x), float(y)) * texel;
+            if (sample_uv.x >= 0.0 && sample_uv.x <= 1.0 &&
+                sample_uv.y >= 0.0 && sample_uv.y <= 1.0)
+            {
+                occluded += texture(uShadowTex, sample_uv).r;
+                sample_count += 1.0;
+            }
+        }
+    }
+    occluded /= max(sample_count, 1.0);
     if (uShadowDebugView != 0)
     {
         FragColor = vec4(occluded, 0.35 + 0.65 * (1.0 - occluded), 0.0, 1.0);

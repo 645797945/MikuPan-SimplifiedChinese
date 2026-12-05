@@ -2147,6 +2147,7 @@ void EndingMain()
                     if (MikuPan::Xbox::StepThirdEndingCredits(
                             CROSS_PRESSED() == 1 || START_PRESSED() == 1))
                         break;
+                    SavePointMenuOpenInit(2);
                     ingame_wrk.stts |= 0x20;
                     ending_mode = ENDING_MODE_CLEAR;
                     SeBackupInit();
@@ -2164,6 +2165,10 @@ void EndingMain()
             break;
 
         case ENDING_MODE_CLEAR:
+#ifdef _WIN32
+            if (use_xbox_ending)
+                MikuPan::Xbox::DrawThirdEndingBackground();
+#endif
             if (CallStoryClear() != 0)
             {
                 if (ingame_wrk.game == 0)
@@ -2183,8 +2188,19 @@ void EndingMain()
             break;
 
         case ENDING_MODE_SAVE:
+#ifdef _WIN32
+            if (use_xbox_ending)
+                MikuPan::Xbox::DrawThirdEndingBackground();
+#endif
             if (SavePointMenuMain(2) != 0)
             {
+#ifdef _WIN32
+                if (use_xbox_ending)
+                {
+                    MikuPan::Xbox::ReleaseThirdEndingCredits();
+                    use_xbox_ending = false;
+                }
+#endif
                 EAdpcmFadeOut(60);
                 sys_wrk.game_mode = GAME_MODE_OUTGAME;
                 outgame_wrk.mode = OUTGAME_MODE_INIT;

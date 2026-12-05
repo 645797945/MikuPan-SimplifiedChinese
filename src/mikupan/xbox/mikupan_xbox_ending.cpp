@@ -404,7 +404,6 @@ bool StepThirdEndingCredits(bool skip_requested)
         return false;
     if (credits.finishing)
     {
-        ReleaseCredits();
         return false;
     }
 
@@ -413,8 +412,7 @@ bool StepThirdEndingCredits(bool skip_requested)
     if (skip_requested || tick >= kCreditsEnd)
     {
         SDL_ClearAudioStream(credits.audio);
-        DrawStaffBackground(255, 48 * 255 / 128);
-        MikuPan_FlushTexturedSpriteBatch();
+        DrawThirdEndingBackground();
         credits.finishing = true;
         return true;
     }
@@ -422,5 +420,19 @@ bool StepThirdEndingCredits(bool skip_requested)
     SDL_SetAudioStreamGain(credits.audio, MikuPan_AudioGetMasterScale());
     DrawCredits(tick);
     return true;
+}
+
+void DrawThirdEndingBackground()
+{
+    if (credits.backgrounds[0].id == 0)
+        return;
+
+    DrawStaffBackground(255, 48 * 255 / 128);
+    MikuPan_FlushTexturedSpriteBatch();
+}
+
+void ReleaseThirdEndingCredits()
+{
+    ReleaseCredits();
 }
 } // namespace MikuPan::Xbox

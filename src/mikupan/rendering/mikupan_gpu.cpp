@@ -3389,8 +3389,8 @@ static SDL_GPUGraphicsPipeline* GetPipeline(unsigned int primitive)
     info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
     info.rasterizer_state.enable_depth_clip = true;
     info.rasterizer_state.enable_depth_bias = g_state.depth_bias ? true : false;
-    info.rasterizer_state.depth_bias_constant_factor = -1.0f;
-    info.rasterizer_state.depth_bias_slope_factor = -1.0f;
+    info.rasterizer_state.depth_bias_constant_factor = -2.0f;
+    info.rasterizer_state.depth_bias_slope_factor = -2.0f;
     info.multisample_state.sample_count =
         SampleCountFromMSAA(g_target_sample_count);
     info.depth_stencil_state.enable_depth_test =

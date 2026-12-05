@@ -373,6 +373,8 @@ void MikuPan_EndShadowPass(void)
     MikuPan_SetUniform1iToAllShaders(0,                                                "uShadowEnabled");
     MikuPan_SetUniform1iToAllShaders(1,                                                "uShadowTex");
     MikuPan_SetUniform1fToAllShaders(g_shadow_strength,                                "uShadowStrength");
+    MikuPan_SetUniform2fToAllShaders((float)g_shadow_fbo_size,
+                                     (float)g_shadow_fbo_size,                         "uShadowSize");
     MikuPan_SetUniformMatrix4fvToAllShaders((float *)g_shadow_world_clip_view,         "uShadowMatrix");
 
     MikuPan_ActiveTextureCached(GL_TEXTURE1);

@@ -18,4 +18,6 @@ inline constexpr int EndingAudioChannels = 2;
 // Start after the ending movie has released the GPU and the movie audio device.
 bool BeginThirdEndingCredits();
 bool StepThirdEndingCredits(bool skip_requested);
+void DrawThirdEndingBackground();
+void ReleaseThirdEndingCredits();
 } // namespace MikuPan::Xbox
