@@ -11,6 +11,7 @@
 #include "mikupan/mikupan_config.h"
 #include "mikupan/mikupan_screenshot.h"
 #include "mikupan/mikupan_utils.h"
+#include "mikupan/xbox/mikupan_xbox_save.h"
 #include "outgame/mode_slct.h"
 #include "outgame/title.h"
 
@@ -190,9 +191,9 @@ int MikuPan_CheatCostumeLimit(void)
 {
     if (mikupan_configuration.cheat_unlock_all_costumes)
         return 3;
-    if (cribo.clear_info & 1)
-        return ingame_wrk.clear_count >= 3 ? 3 : 2;
-    return 1;
+    if (MikuPanXbox::StoryCostumesUnlocked())
+        return 3;
+    return 0;
 }
 
 static bool MikuPan_CheatHasActiveRun(void)

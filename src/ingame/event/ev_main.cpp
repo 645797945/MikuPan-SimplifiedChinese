@@ -2168,10 +2168,13 @@ void EndingMain()
             {
                 if (ingame_wrk.game == 0)
                 {
-                    if (ingame_wrk.difficult == 1)
+                    if (ingame_wrk.difficult == 0)
+                        MikuPanXbox::RecordNormalClear();
+                    else if (ingame_wrk.difficult == 1)
                         MikuPanXbox::RecordNightmareClear();
 #ifdef _WIN32
-                    else if (ingame_wrk.difficult == 2 && use_xbox_ending)
+                    else if (ingame_wrk.difficult == 2
+                             && MikuPanXbox::SavedFatalProfile())
                         MikuPanXbox::RecordFatalClear(StoryClearBestFatal());
 #endif
                 }

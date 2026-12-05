@@ -766,6 +766,10 @@ McLoadFileResult mcSetLoadFile(u_int *work_addr, u_char file_id)
         size = mc_ctrl.rw.size;
     }
 
+    const bool full_xbox_game_save =
+        data_str == mc_gamedata_str && mc_ctrl.rw.header_flg == 0
+        && size == mc_game_size;
+
     addr0 = (u_char *)&work_addr[0];
 
     if (mc_ctrl.rw.header_flg == 0)
@@ -778,8 +782,7 @@ McLoadFileResult mcSetLoadFile(u_int *work_addr, u_char file_id)
 
     addr0 = (u_char *)&work_addr[4];
 
-    if (data_str == mc_gamedata_str && mc_ctrl.rw.header_flg == 0
-        && size == mc_game_size)
+    if (full_xbox_game_save)
     {
         const u_int extension_offset =
             mcGetFileSize(5) - MikuPanXbox::SaveExtensionSize;
@@ -831,6 +834,15 @@ McLoadFileResult mcSetLoadFile(u_int *work_addr, u_char file_id)
     if (data_str == mc_gamedata_str && mc_ctrl.rw.header_flg == 0)
     {
         memset(event_stts + EVENT_STATUS_SAVE_SIZE, 0, sizeof(event_stts) - EVENT_STATUS_SAVE_SIZE);
+
+        // This branch also covers supported classic native layouts without an
+        // extension block, so migrate after every successful full game copy.
+        const bool native_story_clear =
+            ingame_wrk.game == 0
+            && mc_header.game.map_flg == 1
+            && mc_header.game.clear_flg == 1
+            && ingame_wrk.clear_count != 0;
+        MikuPanXbox::MigrateLoadedSave(native_story_clear);
     }
 
     return MC_LOAD_FILE_OK;

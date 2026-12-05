@@ -162,17 +162,37 @@ static bool ModeSlctGalleryUnlocked(void)
 
 static bool ModeSlctXboxCostumesAvailable(void)
 {
-    return (MikuPanXbox::XboxCostumesUnlocked() || MikuPan_CheatAllowsXboxCostumes())
+    // Query only. Old PS2 completion records are migrated by mcSetLoadFile;
+    // opening this menu (including from the cheat NG+ entry) must not create
+    // a real clear bit.
+    return (MikuPanXbox::StoryCostumesUnlocked()
+            || MikuPan_CheatAllowsXboxCostumes())
         && MikuPan::Xbox::PreparedMikuModelsAvailable();
 }
 
-constexpr int FirstXboxCostumeNumber = 4;
-// Indexed by the existing Xbox save value. Shared outfits use their original
-// PS2 menu numbers. The five unique outfits keep their relative Xbox order.
-static constexpr u_char xbox_costume_numbers[] = {0, 4, 5, 1, 2, 3, 6, 7, 8, 0};
+// Indexed by the Xbox save value. The first four menu entries are rotated as
+// requested: old 1 -> 2, old 2 -> 3, old 3 -> 4, and old 4 -> 1. Special 5
+// remains the blue-JK row, while FATAL adds 6/7 and FATAL-S adds 8. Existing
+// alias values 3/4/5/9 reuse classic menu slots 2/3/4/0; 9 is retained only
+// for an already saved value.
+static constexpr u_char xbox_costume_numbers[] = {0, 1, 5, 2, 3, 4, 6, 7, 8, 0};
 static_assert(std::size(xbox_costume_numbers) == MikuPanXbox::SaveFields::MaximumXboxAppearance + 1);
+static_assert(xbox_costume_numbers[1] == 1 && xbox_costume_numbers[2] == 5
+              && xbox_costume_numbers[3] == 2 && xbox_costume_numbers[4] == 3
+              && xbox_costume_numbers[5] == 4 && xbox_costume_numbers[6] == 6
+              && xbox_costume_numbers[7] == 7 && xbox_costume_numbers[8] == 8);
 static_assert(*std::max_element(std::begin(xbox_costume_numbers), std::end(xbox_costume_numbers))
               == ModeSlctLastCostumeNumber);
+
+static bool ModeSlctCostumeUsesXbox(int number)
+{
+    return number == 1 || number >= 5;
+}
+
+static int ModeSlctClassicSlotForCostumeNumber(int number)
+{
+    return number >= 2 && number <= 4 ? number - 1 : 0;
+}
 
 static u_char ModeSlctInitialXboxAppearance(void)
 {
@@ -187,16 +207,16 @@ static u_char ModeSlctInitialXboxAppearance(void)
 
 static int ModeSlctCostumeNumber(u_char classic, u_char xbox)
 {
-    return xbox == 0 ? classic : xbox_costume_numbers[xbox];
+    if (xbox != 0 && xbox <= MikuPanXbox::SaveFields::MaximumXboxAppearance)
+        return xbox_costume_numbers[xbox];
+    return classic == 0 ? 0 : static_cast<int>(classic) + 1;
 }
 
-// The menu numbers above FirstXboxCostumeNumber are unique Xbox rows. Values
-// 3/4/5/9 deliberately alias the PS2 menu numbers and keep their original
-// resource numbers, so only the mapped save value is checked here.
 static u_char ModeSlctXboxValueForCostumeNumber(int number)
 {
+    // Only IDs 1-8 are offered; never reverse-map menu 0 to the ID 9 alias.
     for (u_char value = 1;
-         value <= MikuPanXbox::SaveFields::MaximumXboxAppearance; ++value)
+         value < MikuPanXbox::SaveFields::MaximumXboxAppearance; ++value)
     {
         if (xbox_costume_numbers[value] == number)
             return value;
@@ -206,31 +226,27 @@ static u_char ModeSlctXboxValueForCostumeNumber(int number)
 
 static bool ModeSlctCostumeNumberAvailable(int number, int classic_limit)
 {
-    if (number < FirstXboxCostumeNumber)
-        return number <= classic_limit;
+    if (ModeSlctCostumeUsesXbox(number))
+    {
+        const u_char value = ModeSlctXboxValueForCostumeNumber(number);
+        return value != 0
+            && ModeSlctXboxCostumesAvailable()
+            && (MikuPan_CheatAllowsXboxCostumes()
+                || MikuPan::Xbox::IsAppearanceUnlocked(value));
+    }
 
-    const u_char value = ModeSlctXboxValueForCostumeNumber(number);
-    return value != 0
-        && (MikuPan_CheatAllowsXboxCostumes() || MikuPan::Xbox::IsAppearanceUnlocked(value));
+    return ModeSlctClassicSlotForCostumeNumber(number) <= classic_limit;
 }
 
 bool ModeSlctIsCostumeSelectable(int number)
 {
     return number >= 0 && number <= ModeSlctLastCostumeNumber
-        && (number < FirstXboxCostumeNumber || ModeSlctXboxCostumesAvailable())
         && ModeSlctCostumeNumberAvailable(number, MikuPan_CheatCostumeLimit());
 }
 
 static void ModeSlctCycleCostume(u_char& classic, u_char& xbox, int direction)
 {
     const int classic_limit = sm_csr_info[1];
-    if (!ModeSlctXboxCostumesAvailable())
-    {
-        const int classic_count = classic_limit + 1;
-        classic = static_cast<u_char>((classic + direction + classic_count) % classic_count);
-        xbox = 0;
-        return;
-    }
 
     constexpr int count = ModeSlctLastCostumeNumber + 1;
     int next = ModeSlctCostumeNumber(classic, xbox);
@@ -239,9 +255,9 @@ static void ModeSlctCycleCostume(u_char& classic, u_char& xbox, int direction)
         next = (next + direction + count) % count;
     } while (!ModeSlctCostumeNumberAvailable(next, classic_limit));
 
-    if (next < FirstXboxCostumeNumber)
+    if (!ModeSlctCostumeUsesXbox(next))
     {
-        classic = static_cast<u_char>(next);
+        classic = static_cast<u_char>(ModeSlctClassicSlotForCostumeNumber(next));
         xbox = 0;
         return;
     }
@@ -261,12 +277,14 @@ static void ModeSlctCommitCostume(u_char classic, u_char xbox, bool preserve_una
         return;
     }
 
-    if (!ModeSlctXboxCostumesAvailable() || xbox == MikuPanXbox::SavedXboxAppearance())
+    if (!ModeSlctXboxCostumesAvailable()
+        || xbox == MikuPanXbox::SavedXboxAppearance())
         return;
 
-    if (MikuPanXbox::XboxCostumesUnlocked() && MikuPan::Xbox::IsAppearanceUnlocked(xbox))
-        MikuPanXbox::SetSavedXboxAppearance(xbox);
-    else if (MikuPan_CheatAllowsXboxCostumes())
+    // The persistent setter applies the central gate; if it declines an
+    // explicit cheat choice, keep that choice for this session only.
+    if (!MikuPanXbox::SetSavedXboxAppearance(xbox)
+        && MikuPan_CheatAllowsXboxCostumes())
         MikuPan_CheatSetXboxAppearance(xbox);
 }
 
@@ -287,8 +305,9 @@ void ModeSlctSetCostume(int number)
     if (!ModeSlctIsCostumeSelectable(number))
         return;
 
-    const bool is_xbox = number >= FirstXboxCostumeNumber;
-    const u_char costume = is_xbox ? 0 : static_cast<u_char>(number);
+    const bool is_xbox = ModeSlctCostumeUsesXbox(number);
+    const u_char costume = is_xbox
+        ? 0 : static_cast<u_char>(ModeSlctClassicSlotForCostumeNumber(number));
     const u_char xbox = is_xbox ? ModeSlctXboxValueForCostumeNumber(number) : 0;
     ModeSlctCommitCostume(costume, xbox, true);
     if (sys_wrk.game_mode == GAME_MODE_OUTGAME && outgame_wrk.mode == OUTGAME_MODE_MODESEL)
@@ -1887,7 +1906,7 @@ void DspBattleMode(u_char alp, float flsh)
         else
         {
             PutChrOne(TM_BM_SPECIAL, 0xfff2, 0xffd2, dsp_rgb[6], dsp_alp[6], 0x0);
-            if (costume_number < FirstXboxCostumeNumber)
+            if (costume_number <= 3)
             {
                 PutChrOne(TM_BM_1 + costume_number - 1, 0x20c, 0x5f, dsp_rgb[6], dsp_alp[6], 0x0);
             }
@@ -2398,7 +2417,7 @@ void ModeSlctDspMsg(u_char alp, u_char mode)
 void SetCsrInfoStoryMode()
 {
     sm_csr_info[0] = 2;
-    sm_csr_info[1] = 1;
+    sm_csr_info[1] = static_cast<u_char>(MikuPan_CheatCostumeLimit());
     dsp_ms.csr[1] = 2;
     
     if ((cribo.clear_info & 1) || mode_slct_cheat_new_game_plus
@@ -2406,16 +2425,6 @@ void SetCsrInfoStoryMode()
     {
         dsp_ms.csr[1] = 0;
         sm_csr_info[0] = 0;
-        
-        if (ModeSlctFatalChoiceUnlocked()
-            && MikuPan::Xbox::FatalStoryAssetsReady())
-        {
-            sm_csr_info[1] = 3;
-        }
-        else
-        {
-            sm_csr_info[1] = 2;
-        }
     }
     else
     {
@@ -2430,18 +2439,6 @@ void SetCsrInfoStoryMode()
 #ifdef BUILD_EU_VERSION
 void SetCsrInfoBattleMode()
 {
-    sm_csr_info[1] = 1;
-
-    if (cribo.clear_info & 1)
-    {
-        if (ingame_wrk.clear_count > 2)
-        {
-            sm_csr_info[1] = 3;
-        }
-        else
-        {
-            sm_csr_info[1] = 2;
-        }
-    }
+    sm_csr_info[1] = static_cast<u_char>(MikuPan_CheatCostumeLimit());
 }
 #endif

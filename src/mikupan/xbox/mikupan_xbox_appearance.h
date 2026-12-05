@@ -88,37 +88,18 @@ constexpr const AppearanceResources* FindXboxAppearance(std::uint8_t save_value)
     return &XboxAppearances[save_value - 1];
 }
 
-// The JP Xbox story menu (XBE 0x21ac0) and Battle menu (0x21b20) both store an
-// inclusive native row cap in [0x1c89a1]: 2 by default, 4 after the Nightmare
-// clear bit 0x01, 6 after the FATAL clear bit 0x08, and 8 only when the
-// qualifying FATAL bit 0x10 is present. The menu selection value is used
-// directly as the row index into the native loadout table at 0x1aa628.
-inline constexpr std::uint8_t BaseNativeCostumeCap = 2;
-inline constexpr std::uint8_t NightmareNativeCostumeCap = 4;
-inline constexpr std::uint8_t FatalNativeCostumeCap = 6;
-inline constexpr std::uint8_t FatalBestNativeCostumeCap = 8;
-
-inline std::uint8_t NativeCostumeCap()
-{
-    if (MikuPanXbox::GalleryUnlocked())
-    {
-        return MikuPanXbox::FatalBestRankUnlocked()
-            ? FatalBestNativeCostumeCap
-            : FatalNativeCostumeCap;
-    }
-    if (MikuPanXbox::SavedNightmareClear())
-        return NightmareNativeCostumeCap;
-    return BaseNativeCostumeCap;
-}
-
-// This is the JP row cap only. The port's separate entry rule (Xbox rows are
-// offered after the first FATAL clear) is applied by the caller. A saved value
-// maps to native row save_value - 1; values above the cap are not offered by
-// the menu, but an already saved value is preserved by the caller when the
-// player does not change the selection.
+// The port's entry rule is shared with persisted writes: 0 before the first
+// story clear, 1-5 after story, 6-7 after FATAL, and 8 with FATAL best/S.
+// Legacy ID 9 keeps its existing display alias and resource when already
+// selected, but is never offered as another costume. A v3/v4 ID 8 without the
+// best-rank bit falls back to 0 on load rather than being retained. A saved
+// value maps to native row save_value - 1; an already saved value above the
+// current cap is preserved by the caller when the player does not change the
+// selection.
 inline bool IsAppearanceUnlocked(std::uint8_t save_value)
 {
-    const AppearanceResources* appearance = FindXboxAppearance(save_value);
-    return appearance != nullptr && appearance->native_row <= NativeCostumeCap();
+    return save_value != 0
+        && save_value <= MikuPanXbox::MaximumUnlockedXboxAppearance()
+        && FindXboxAppearance(save_value) != nullptr;
 }
 } // namespace MikuPan::Xbox
