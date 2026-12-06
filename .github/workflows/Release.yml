@@ -138,16 +138,18 @@ jobs:
           cmake -B ${{github.workspace}}/build -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}} -DBUILD_STATIC=${{env.BUILD_STATIC}} -DMIKUPAN_COMPILE_SHADERS=OFF
           cmake --build ${{github.workspace}}/build --config ${{env.BUILD_TYPE}} -j 12 --target MikuPan
 
-      - name: Build Windows EXE installer
+      - name: Zip Windows App
         if: ${{ matrix.sys.os == 'windows-latest' }}
         shell: pwsh
         run: |
-          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
-          if (!(Test-Path -LiteralPath $nsis -PathType Leaf)) {
-            choco install nsis --yes --no-progress
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
-          ./installer/build-installer.ps1 -BuildDirectory ./build -OutputFile ./build/MikuPan-SimplifiedChinese-Setup.exe -MakeNSIS $nsis
+          $packageRoot = 'build/MikuPan'
+          Copy-Item -LiteralPath LICENSE -Destination "$packageRoot/LICENSE"
+          Copy-Item -LiteralPath extern/ffmpeg/LICENSE -Destination "$packageRoot/LICENSE-FFmpeg.txt"
+          New-Item -ItemType Directory -Path "$packageRoot/installer" -Force | Out-Null
+          Copy-Item -LiteralPath installer/beforeyoubuild.md -Destination "$packageRoot/installer/beforeyoubuild.md"
+          $entries = Get-ChildItem -LiteralPath $packageRoot -Name
+          tar.exe -a -cf "build/MikuPan_NTSC-J_windows_v$env:RELEASE_VERSION.zip" -C $packageRoot @entries
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Zip OSX App
         if: ${{ matrix.sys.os == 'macos-latest' }}
@@ -167,7 +169,7 @@ jobs:
         with:
           name: release-${{ matrix.sys.name }}
           if-no-files-found: error
-          path: ${{ matrix.sys.os == 'windows-latest' && 'build/MikuPan-SimplifiedChinese-Setup.exe' || format('build/MikuPan_NTSC-J_{0}_v{1}.zip', matrix.sys.name, inputs.version) }}
+          path: ${{ format('build/MikuPan_NTSC-J_{0}_v{1}.zip', matrix.sys.name, inputs.version) }}
 
   publish:
     if: inputs.publish

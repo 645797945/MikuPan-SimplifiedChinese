@@ -25,7 +25,30 @@ namespace
 namespace fs = std::filesystem;
 constexpr uint64_t SectorSize = 2048;
 constexpr size_t IndexSize = 1850 * 8;
+constexpr std::string_view JapaneseBootFile = "SLPS_250.74";
+constexpr std::string_view PatchedJapaneseBootFile = "SLPS_250.742";
 using Reader = std::unique_ptr<archive, decltype(&archive_read_free)>;
+
+char UpperAscii(char ch)
+{
+    return ch >= 'a' && ch <= 'z' ? char(ch - 'a' + 'A') : ch;
+}
+
+bool EqualAsciiCaseInsensitive(std::string_view left, std::string_view right)
+{
+    return std::ranges::equal(left, right, {}, UpperAscii, UpperAscii);
+}
+
+std::string_view WithoutIsoVersion(std::string_view name)
+{
+    const auto separator = name.rfind(';');
+    if (separator == name.npos)
+        return name;
+    const auto version = name.substr(separator + 1);
+    if (!version.empty() && version.find_first_not_of("0123456789") == version.npos)
+        return name.substr(0, separator);
+    return name;
+}
 
 void CheckArchive(archive* reader, int result)
 {
@@ -53,11 +76,11 @@ fs::path DiscPath(const char* name)
     if (!name)
         throw std::runtime_error("Missing ISO file name.");
 
-    std::string canonical(name);
+    // libarchive removes ;1, but a repacked ISO can use another version.
+    std::string canonical(WithoutIsoVersion(name));
     for (char& ch : canonical)
     {
-        if (ch >= 'a' && ch <= 'z')
-            ch = char(ch - 'a' + 'A');
+        ch = UpperAscii(ch);
         if (!((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')
               || ch == '/' || ch == '.' || ch == '_' || ch == '-'))
             throw std::runtime_error("Unsupported ISO file name.");
@@ -87,8 +110,13 @@ void CheckNoLink(const fs::path& path)
         throw std::runtime_error("The game data path contains a Windows junction or symbolic link.");
 }
 
-void CheckBootConfig(std::string_view config)
+fs::path ReadBootExecutable(std::string_view config)
 {
+    constexpr std::string_view utf8_bom = "\xef\xbb\xbf";
+    constexpr std::string_view device = "cdrom0:";
+    if (config.starts_with(utf8_bom))
+        config.remove_prefix(utf8_bom.size());
+
     const auto trim = [](std::string_view text) {
         const auto first = text.find_first_not_of(" \t\r");
         return first == text.npos ? std::string_view{}
@@ -99,9 +127,22 @@ void CheckBootConfig(std::string_view config)
         const auto end = config.find('\n');
         const auto line = config.substr(0, end);
         const auto assignment = line.find('=');
-        if (assignment != line.npos && trim(line.substr(0, assignment)) == "BOOT2"
-            && trim(line.substr(assignment + 1)) == "cdrom0:\\SLPS_250.74;1")
-            return;
+        if (assignment != line.npos
+            && EqualAsciiCaseInsensitive(trim(line.substr(0, assignment)), "BOOT2"))
+        {
+            auto target = trim(line.substr(assignment + 1));
+            if (!EqualAsciiCaseInsensitive(target.substr(0, device.size()), device))
+                break;
+            target.remove_prefix(device.size());
+            if (target.starts_with('\\') || target.starts_with('/'))
+                target.remove_prefix(1);
+            target = WithoutIsoVersion(target);
+            if (EqualAsciiCaseInsensitive(target, JapaneseBootFile))
+                return fs::path(JapaneseBootFile);
+            if (EqualAsciiCaseInsensitive(target, PatchedJapaneseBootFile))
+                return fs::path(PatchedJapaneseBootFile);
+            break;
+        }
         if (end == config.npos)
             break;
         config.remove_prefix(end + 1);
@@ -109,7 +150,7 @@ void CheckBootConfig(std::string_view config)
     throw std::runtime_error("The ISO does not boot Japanese SLPS_250.74.");
 }
 
-void CheckIsoRegion(const fs::path& iso)
+fs::path ReadIsoBootExecutable(const fs::path& iso)
 {
     auto reader = OpenIso(iso);
     archive_entry* entry;
@@ -117,7 +158,7 @@ void CheckIsoRegion(const fs::path& iso)
     while ((status = archive_read_next_header(reader.get(), &entry)) == ARCHIVE_OK)
     {
         const char* name = archive_entry_pathname(entry);
-        if (name && std::string_view(name) == "SYSTEM.CNF")
+        if (name && EqualAsciiCaseInsensitive(WithoutIsoVersion(name), "SYSTEM.CNF"))
         {
             std::array<char, 4096> config;
             const auto size = archive_entry_size(entry);
@@ -127,8 +168,7 @@ void CheckIsoRegion(const fs::path& iso)
             const auto read = archive_read_data(reader.get(), config.data(), size_t(size));
             if (read != size)
                 throw std::runtime_error("Truncated SYSTEM.CNF.");
-            CheckBootConfig({config.data(), size_t(read)});
-            return;
+            return ReadBootExecutable({config.data(), size_t(read)});
         }
         CheckArchive(reader.get(), archive_read_data_skip(reader.get()));
     }
@@ -166,9 +206,13 @@ uint32_t ReadLE32(const uint8_t* bytes)
         | (uint32_t(bytes[2]) << 16) | (uint32_t(bytes[3]) << 24);
 }
 
-void ValidateGameData(const fs::path& stage, const std::set<fs::path>& files)
+void ValidateGameData(const fs::path& stage, const std::set<fs::path>& files,
+                      const fs::path& boot_executable)
 {
-    for (const auto* required : {"SYSTEM.CNF", "SLPS_250.74", "IMG_HD.BIN", "IMG_BD.BIN",
+    if (!files.contains(boot_executable))
+        throw std::runtime_error("The ISO is missing the PS2 executable named by SYSTEM.CNF.");
+
+    for (const auto* required : {"SYSTEM.CNF", "IMG_HD.BIN", "IMG_BD.BIN",
                                  "MOVIE/SCN0010.PSS"})
     {
         if (!files.contains(fs::path(required)))
@@ -253,7 +297,7 @@ bool MikuPan_IsSupportedPs2Iso(const fs::path& iso)
 {
     try
     {
-        CheckIsoRegion(iso);
+        ReadIsoBootExecutable(iso);
         return true;
     }
     catch (const std::exception&)
@@ -266,7 +310,7 @@ bool MikuPan_ImportDiscIso(const fs::path& iso, const fs::path& binary, std::str
 {
     try
     {
-        CheckIsoRegion(iso);
+        const auto boot_executable = ReadIsoBootExecutable(iso);
         auto reader = OpenIso(iso);
 
         CheckNoLink(binary);
@@ -315,12 +359,14 @@ bool MikuPan_ImportDiscIso(const fs::path& iso, const fs::path& binary, std::str
                 if (size > 4096)
                     throw std::runtime_error("Invalid SYSTEM.CNF.");
                 std::ifstream in(stage / file, std::ios::binary);
-                CheckBootConfig(std::string((std::istreambuf_iterator<char>(in)), {}));
+                if (ReadBootExecutable(std::string((std::istreambuf_iterator<char>(in)), {}))
+                    != boot_executable)
+                    throw std::runtime_error("SYSTEM.CNF changed during ISO import.");
             }
         }
         if (status != ARCHIVE_EOF)
             CheckArchive(reader.get(), status);
-        ValidateGameData(stage, files);
+        ValidateGameData(stage, files, boot_executable);
         Publish(stage, binary, files);
         error.clear();
         return true;

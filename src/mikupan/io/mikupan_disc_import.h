@@ -3,7 +3,7 @@
 #include <filesystem>
 #include <string>
 
-// Returns true when the ISO boots the supported Japanese SLPS_250.74 disc.
+// Returns true when SYSTEM.CNF names a supported Japanese PS2 executable.
 bool MikuPan_IsSupportedPs2Iso(const std::filesystem::path& iso);
 
 // Copies the supported Japanese disc into the provided game data directory.
