@@ -31,26 +31,7 @@ float4 main(PSInput input) : SV_Target0
         discard;
     }
 
-    float2 texel = 1.0 / max(uShadowSize.xy, 1.0.xx);
-    float occluded = 0.0;
-    float sampleCount = 0.0;
-    [unroll]
-    for (int y = -1; y <= 1; ++y)
-    {
-        [unroll]
-        for (int x = -1; x <= 1; ++x)
-        {
-            float2 sampleUv = suv + float2((float)x, (float)y) * texel;
-            if (sampleUv.x >= 0.0 && sampleUv.x <= 1.0 &&
-                sampleUv.y >= 0.0 && sampleUv.y <= 1.0)
-            {
-                occluded += uAuxTexture.Sample(
-                    uAuxTextureSampler, float2(sampleUv.x, 1.0 - sampleUv.y)).r;
-                sampleCount += 1.0;
-            }
-        }
-    }
-    occluded /= max(sampleCount, 1.0);
+    float occluded = uAuxTexture.Sample(uAuxTextureSampler, float2(suv.x, 1.0 - suv.y)).r;
     if (uFlags1.z != 0)
     {
         return float4(occluded, 0.35 + 0.65 * (1.0 - occluded), 0.0, 1.0);

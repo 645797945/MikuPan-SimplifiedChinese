@@ -20,6 +20,13 @@
 #include "mikupan/mikupan_memory.h"
 #include "mikupan/gameplay/mikupan_effect_compat.h"
 #include "mikupan/io/mikupan_controller.h"
+#include "mikupan/io/mikupan_file_c.h"
+#include "mikupan/rendering/mikupan_font_textures.h"
+#include "mikupan/ui/mikupan_rmlui.h"
+#include "mikupan/xbox/mikupan_xbox_save.h"
+#ifdef _WIN32
+#include "mikupan/xbox/mikupan_xbox_ending.h"
+#endif
 
 #include <string.h>
 #include <vector>
@@ -2944,13 +2951,78 @@ bool StoryClearBestFatal()
         && story_clear_point > 300000;
 }
 
-int CallStoryClear()
+static void DrawStoryClearNotice(int mode, bool xbox_fatal)
+{
+    const int message_id = mode == 3 ? 45 : mode == 2 ? 44 : 41;
+    auto* message = reinterpret_cast<u_char*>(GetIngameMSGAddr(IGMSG_MENU_MSG, message_id));
+    const bool compact = mode == 3;
+    const int box_y = compact ? 172 : 152;
+    const int box_height = compact ? 88 : 128;
+    if (xbox_fatal || !message || *message == 0xff)
+    {
+        const bool chinese = MikuPanFonts::UsesChineseGlyphGrid();
+        const bool japanese = MikuPan_IsJapaneseGameData();
+        const auto text = [chinese, japanese](const char* chinese_text,
+                                              const char* japanese_text,
+                                              const char* english_text) {
+            return chinese ? chinese_text : japanese ? japanese_text : english_text;
+        };
+        const char* notice = text("剧情通关。", "ストーリークリア。", "Story cleared.");
+        const char* extra = nullptr;
+        if (xbox_fatal)
+        {
+            notice = text("致命难度通关。", "難易度 FATAL をクリアしました。", "FATAL difficulty cleared.");
+            if (!MikuPanXbox::GalleryUnlocked())
+                notice = text("画廊和特别服装 6、7 已解锁。",
+                              "ギャラリーと特別コスチューム 6・7 が追加されました。",
+                              "Gallery and Special Costumes 6 and 7 unlocked.");
+            if (StoryClearBestFatal() && !MikuPanXbox::FatalBestRankUnlocked())
+                extra = text("特别服装 8 已解锁。", "特別コスチューム 8 が追加されました。",
+                             "Special Costume 8 unlocked.");
+        }
+        else if (ingame_wrk.game == 0 && ingame_wrk.difficult == 0 &&
+                 !MikuPanXbox::StoryCostumesUnlocked())
+        {
+            notice = text("噩梦难度和特别服装 1–5 已解锁。",
+                          "難易度 NIGHTMARE と特別コスチューム 1〜5 が追加されました。",
+                          "NIGHTMARE and Special Costumes 1–5 unlocked.");
+        }
+        if (MikuPan_RmlUiShowStoryClearNotice(notice, extra))
+            message = nullptr;
+        else
+        {
+            static u_char cleared[] = {3, 12, 5, 1, 18, 5, 4, 0xff}; // CLEARED
+            static u_char fatal_cleared[] = {
+                6, 1, 20, 1, 12, 0, 3, 12, 5, 1, 18, 5, 4, 0xff}; // FATAL CLEARED
+            message = xbox_fatal ? fatal_cleared : cleared;
+        }
+    }
+
+    if (message)
+    {
+#ifdef BUILD_EU_VERSION
+        const int x = compact ? 94 : 72;
+#else
+        const int x = compact ? 110 : 88;
+#endif
+        const int y = compact ? 205 : mode == 2 ? 182 : 170;
+        STR_DAT style{message, x, y, 0, 0x80, 0x80, 0x80, 0x80, 0x1000};
+        DISP_STR draw{};
+        CopyStrDToStr(&draw, &style);
+        SetMessageV2(&draw);
+    }
+#ifdef BUILD_EU_VERSION
+    DrawMessageBox(0xa000, 32.0f, box_y, 576.0f, box_height, 0x80);
+#else
+    DrawMessageBox(0xa000, 64.0f, box_y, 512.0f, box_height, 0x80);
+#endif
+}
+
+int CallStoryClear(bool xbox_fatal, bool xbox_background, bool xbox_overlay)
 {
 	/* s4 20 */ short int ret_num;
 	/* 0x10(sp) */ SPRT_DAT ssd;
 	/* 0x30(sp) */ DISP_SPRT ds;
-	/* 0xc0(sp) */ DISP_STR dsr;
-	/* 0x100(sp) */ STR_DAT sd;
 	/* s2 18 */ int i;
 
     ret_num = 0;
@@ -2963,7 +3035,7 @@ int CallStoryClear()
         clear_disp_mode = 1;
     }
     
-    for (i = 0; i < 11; i++)
+    for (i = 0; !xbox_background && i < 11; i++)
     {
         ssd = story_end[i];
         CopyEffectSprDToSpr(&ds, &ssd);
@@ -2997,72 +3069,8 @@ int CallStoryClear()
     
     if (clear_disp)
     {
-        
-        sd.r = 0x80;
-        sd.g = 0x80;
-        sd.b = 0x80;
-        sd.alpha = 0x80;
-        sd.pri = 0x1000;
-        
-        if (clear_disp_mode == 1)
-        {
-            sd.str = (u_char *)GetIngameMSGAddr(IGMSG_MENU_MSG, 41);
-#if BUILD_EU_VERSION
-            sd.pos_x = 72;
-            sd.pos_y = 170;
-#else
-            sd.pos_x = 88;
-            sd.pos_y = 170;
-#endif
-            sd.type = 0;
-            CopyStrDToStr(&dsr, &sd);
-            SetMessageV2(&dsr);
-#if BUILD_EU_VERSION
-            DrawMessageBox(0xa000, 32.0f, 152.0f, 576.0f, 128.0f, 0x80);
-#else
-            DrawMessageBox(0xa000, 64.0f, 152.0f, 512.0f, 128.0f, 0x80);
-#endif
-        }
-        if (clear_disp_mode == 2)
-        {
-            sd.str = (u_char *)GetIngameMSGAddr(IGMSG_MENU_MSG, 44);
-#if BUILD_EU_VERSION
-            sd.pos_x = 72;
-            sd.pos_y = 182;
-#else
-            sd.pos_x = 88;
-            sd.pos_y = 182;
-#endif
-            sd.type = 0;
-            CopyStrDToStr(&dsr, &sd);
-            SetMessageV2(&dsr);
-#if BUILD_EU_VERSION
-            DrawMessageBox(0xa000, 32.0f, 152.0f, 576.0f, 128.0f, 0x80);
-#else
-            DrawMessageBox(0xa000, 64.0f, 152.0f, 512.0f, 128.0f, 0x80);
-#endif
-        }
-        
-        if (clear_disp_mode == 3)
-        {
-            sd.str = (u_char *)GetIngameMSGAddr(IGMSG_MENU_MSG, 45);
-#if BUILD_EU_VERSION
-            sd.pos_x = 94;
-            sd.pos_y = 205;
-#else
-            sd.pos_x = 110;
-            sd.pos_y = 205;
-#endif
-            sd.type = 0;
-            CopyStrDToStr((DISP_STR *)&dsr, (STR_DAT *)&sd);
-            SetMessageV2((DISP_STR *)&dsr);
-#if BUILD_EU_VERSION
-            DrawMessageBox(0xa000, 32.0f, 172.0f, 576.0f, 88.0f, 0x80);
-#else
-            DrawMessageBox(0xa000, 64.0f, 172.0f, 512.0f, 88.0f, 0x80);
-#endif
-        }
-        
+        DrawStoryClearNotice(clear_disp_mode, xbox_fatal);
+
         if (CROSS_PRESSED() == 1)
         {
             ret_num = 1;
@@ -3078,7 +3086,7 @@ int CallStoryClear()
     }
     else
     {
-        if (BtlAnmMain())
+        if (BtlAnmMain(!xbox_overlay))
         {
 
             if (clear_disp_mode != 0)
@@ -3097,18 +3105,40 @@ int CallStoryClear()
         }
         else
         {
-            PutStringYW(IGMSG_BTL_MSON, 13, 118, 123, 0x808080, 0x80, 0x18000, 0);
-            PutStringYW(IGMSG_BTL_MSON, 14, 218, 123, 0x808080, 0x80, 0x18000, 0);
-            
-            PutNumberYW(0x3, story_clear_time / (3600 * 60), 413, 123, 1.0f, 1.0f, 0x808080, 0x80, 0x18000, 2, 1);
-            PutStringYW(IGMSG_BTL_MSON, 11, 442, 123, 0x808080, 0x80, 0x18000, 0);
-            PutNumberYW(0x3, (story_clear_time / 3600) % 60, 456, 123, 1.0f, 1.0f, 0x808080, 0x80, 0x18000, 2, 1);
-            PutStringYW(IGMSG_BTL_MSON, 11, 487, 123, 0x808080, 0x80, 0x18000, 0);
-            PutNumberYW(0x3, (story_clear_time / 60) % 60, 499, 123, 1.0f, 1.0f, 0x808080, 0x80, 0x18000, 2, 1);
-            PutStringYW(IGMSG_BTL_MSON, 17, 118, 163, 0x808080, 0x80, 0x18000, 0);
-            PutStringYW(IGMSG_BTL_MSON, 18, 218, 163, 0x808080, 0x80, 0x18000, 0);
-            PutNumberYW(0x3, story_clear_point, 364, 163, 1.0f, 1.0f, 0x808080, 0x80, 0x18000, 8, 0);
-            PutStringYW(IGMSG_BTL_MSON, 12, 493, 163, 0x808080, 0x80, 0x18000, 0);
+            if (!xbox_overlay)
+            {
+                PutStringYW(IGMSG_BTL_MSON, 13, 118, 123, 0x808080, 0x80, 0x18000, 0);
+                PutStringYW(IGMSG_BTL_MSON, 14, 218, 123, 0x808080, 0x80, 0x18000, 0);
+                PutStringYW(IGMSG_BTL_MSON, 17, 118, 163, 0x808080, 0x80, 0x18000, 0);
+                PutStringYW(IGMSG_BTL_MSON, 18, 218, 163, 0x808080, 0x80, 0x18000, 0);
+            }
+#ifdef _WIN32
+            else
+            {
+                constexpr u_long rank_time[] = {504000, 756000, 1080000, 1512000, 2160000};
+                constexpr u_int rank_points[] = {300000, 150000, 50000, 30000, 10000};
+                int rank = 5;
+                for (int i = 0; i < 5; ++i)
+                {
+                    if (story_clear_time < rank_time[i] && story_clear_point > rank_points[i])
+                    {
+                        rank = i == 0 && !StoryClearBestFatal() ? 1 : i;
+                        break;
+                    }
+                }
+                MikuPan::Xbox::DrawFatalResultOverlay(rank);
+            }
+#endif
+
+            const short time_y = xbox_overlay ? 115 : 123;
+            const short points_y = xbox_overlay ? 143 : 163;
+            PutNumberYW(0x3, story_clear_time / (3600 * 60), 413, time_y, 1.0f, 1.0f, 0x808080, 0x80, 0x18000, 2, 1);
+            PutStringYW(IGMSG_BTL_MSON, 11, 442, time_y, 0x808080, 0x80, 0x18000, 0);
+            PutNumberYW(0x3, (story_clear_time / 3600) % 60, 456, time_y, 1.0f, 1.0f, 0x808080, 0x80, 0x18000, 2, 1);
+            PutStringYW(IGMSG_BTL_MSON, 11, 487, time_y, 0x808080, 0x80, 0x18000, 0);
+            PutNumberYW(0x3, (story_clear_time / 60) % 60, 499, time_y, 1.0f, 1.0f, 0x808080, 0x80, 0x18000, 2, 1);
+            PutNumberYW(0x3, story_clear_point, 364, points_y, 1.0f, 1.0f, 0x808080, 0x80, 0x18000, 8, 0);
+            PutStringYW(IGMSG_BTL_MSON, 12, 493, points_y, 0x808080, 0x80, 0x18000, 0);
         }
     }
     
@@ -3292,7 +3322,7 @@ int BtlAnmInit(/* s0 16 */ int anm_no)
     return 1;
 }
 
-int BtlAnmMain()
+int BtlAnmMain(bool draw)
 {
 	/* s7 23 */ int i;
     
@@ -3327,7 +3357,7 @@ int BtlAnmMain()
             
             wrk_table[i].table_p = BtlTblIncl(anm2d_dat[wrk_table[i].anm_index],wrk_table[i].table_p, &wrk_table[i].counter);
 
-            if ((ANM2D_DAT_TABLE_P(wrk_table[i].table_p)->attribute & 0x10000) == 0)
+            if (draw && (ANM2D_DAT_TABLE_P(wrk_table[i].table_p)->attribute & 0x10000) == 0)
             {
                 if ((ANM2D_DAT_TABLE_P(wrk_table[i].table_p)->attribute & 0x10) == 0)
                 {

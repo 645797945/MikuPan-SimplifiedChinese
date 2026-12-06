@@ -145,4 +145,8 @@ int mcFormatEnd();
 
 bool mcIsInUse();
 
+#ifdef _WIN32
+bool mcGameSlotHasFatalClear(unsigned int file_no);
+#endif
+
 #endif // MC_MC_MAIN_H

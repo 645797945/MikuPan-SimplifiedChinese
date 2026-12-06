@@ -3389,8 +3389,8 @@ static SDL_GPUGraphicsPipeline* GetPipeline(unsigned int primitive)
     info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
     info.rasterizer_state.enable_depth_clip = true;
     info.rasterizer_state.enable_depth_bias = g_state.depth_bias ? true : false;
-    info.rasterizer_state.depth_bias_constant_factor = -2.0f;
-    info.rasterizer_state.depth_bias_slope_factor = -2.0f;
+    info.rasterizer_state.depth_bias_constant_factor = -1.0f;
+    info.rasterizer_state.depth_bias_slope_factor = -1.0f;
     info.multisample_state.sample_count =
         SampleCountFromMSAA(g_target_sample_count);
     info.depth_stencil_state.enable_depth_test =
@@ -3734,6 +3734,11 @@ void MikuPan_GPUClearDepth(void)
 
 static void SetTarget(MikuPan_GPUTarget target, int clear, bool wait_for_swapchain)
 {
+    // An empty caster still needs to clear the mask before the receiver samples it.
+    if (g_target == MIKUPAN_GPU_TARGET_SHADOW && g_target_clear)
+    {
+        BeginTargetPassIfNeeded();
+    }
     MikuPan_GPUFlushRenderPass();
     g_target = target;
     g_target_clear = clear;
@@ -4037,6 +4042,12 @@ static void BindDrawState(unsigned int primitive)
     for (int i = 0; i < 2; i++)
     {
         GPUTextureEntry* tex = TextureEntry(g_bound_textures[i]);
+        // The previous receiver can leave the current shadow target in slot 1.
+        if (tex != NULL && g_target == MIKUPAN_GPU_TARGET_SHADOW &&
+            tex->texture == g_target_color)
+        {
+            tex = NULL;
+        }
         SDL_GPUSampler* sampler = NULL;
         if (tex != NULL)
         {

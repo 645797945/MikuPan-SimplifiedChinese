@@ -1841,6 +1841,7 @@ int load_file_id = 0;
 int ending_mode = 0;
 #ifdef _WIN32
 static bool use_xbox_ending = false;
+static bool xbox_fatal_result = false;
 static bool xbox_credits_started = false;
 #endif
 int clear_disp = 0;
@@ -2044,8 +2045,9 @@ void EndingInit()
     clear_disp_mode = 0;
     first_clear_flg = 0;
 #ifdef _WIN32
-    use_xbox_ending = ingame_wrk.game == 0 && ingame_wrk.difficult == 2 &&
-        MikuPanXbox::SavedFatalProfile() && MikuPan::Xbox::ThirdEndingMoviePath();
+    xbox_fatal_result = ingame_wrk.game == 0 && ingame_wrk.difficult == 2
+        && MikuPanXbox::SavedFatalProfile();
+    use_xbox_ending = xbox_fatal_result && MikuPan::Xbox::ThirdEndingMoviePath();
     xbox_credits_started = false;
 #endif
 
@@ -2165,11 +2167,17 @@ void EndingMain()
             break;
 
         case ENDING_MODE_CLEAR:
+        {
 #ifdef _WIN32
-            if (use_xbox_ending)
-                MikuPan::Xbox::DrawThirdEndingBackground();
+            const bool xbox_fatal = xbox_fatal_result;
+            const bool xbox_background = xbox_fatal && MikuPan::Xbox::DrawFatalResultBackground();
+            const bool xbox_overlay = xbox_background && MikuPan::Xbox::FatalResultOverlayReady();
+#else
+            constexpr bool xbox_fatal = false;
+            constexpr bool xbox_background = false;
+            constexpr bool xbox_overlay = false;
 #endif
-            if (CallStoryClear() != 0)
+            if (CallStoryClear(xbox_fatal, xbox_background, xbox_overlay) != 0)
             {
                 if (ingame_wrk.game == 0)
                 {
@@ -2186,20 +2194,20 @@ void EndingMain()
                 ending_mode = ENDING_MODE_SAVE;
             }
             break;
+        }
 
         case ENDING_MODE_SAVE:
 #ifdef _WIN32
-            if (use_xbox_ending)
-                MikuPan::Xbox::DrawThirdEndingBackground();
+            if (xbox_fatal_result)
+                MikuPan::Xbox::DrawFatalResultBackground();
 #endif
             if (SavePointMenuMain(2) != 0)
             {
 #ifdef _WIN32
-                if (use_xbox_ending)
-                {
-                    MikuPan::Xbox::ReleaseThirdEndingCredits();
-                    use_xbox_ending = false;
-                }
+                MikuPan::Xbox::ReleaseThirdEndingCredits();
+                MikuPan::Xbox::ReleaseFatalResultTextures();
+                use_xbox_ending = false;
+                xbox_fatal_result = false;
 #endif
                 EAdpcmFadeOut(60);
                 sys_wrk.game_mode = GAME_MODE_OUTGAME;

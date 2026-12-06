@@ -683,6 +683,8 @@ void SDL_AppQuit(void *appstate, SDL_AppResult result)
     EneDmgReleaseArmoredTexture();
 #ifdef _WIN32
     MikuPanXbox::ReleaseFatalCandleHintTexture();
+    MikuPan::Xbox::ReleaseThirdEndingCredits();
+    MikuPan::Xbox::ReleaseFatalResultTextures();
     MikuPan::Xbox::ResetPreparedMikuScenes();
     MikuPan::Xbox::ReleasePreparedMiku();
     MikuPan::Xbox::ReleaseCharacterTextures();

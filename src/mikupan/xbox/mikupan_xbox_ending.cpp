@@ -3,10 +3,13 @@
 #include "mikupan_xbox_component_import.h"
 #include "mikupan_xbox_gallery_assets.h"
 #include "graphics/graph2d/message.h"
+#include "mc/mc_exec.h"
+#include "mc/mc_main.h"
 #include "mikupan/mikupan_audio_bus.h"
 #include "mikupan/rendering/mikupan_font_textures.h"
 #include "mikupan/rendering/mikupan_gpu.h"
 #include "mikupan/rendering/mikupan_renderer.h"
+#include "mikupan/xbox/mikupan_xbox_save.h"
 
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_log.h>
@@ -21,6 +24,7 @@ extern "C"
 
 #include <algorithm>
 #include <array>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -39,7 +43,17 @@ constexpr std::array<ComponentSourceFile, 5> kEndingSource{{
     {"Media/bgm/ao001_staff.wav", 5243016, "1e18ab45f30c3199d4578d472d1ded864a5ed3c0038b9dcb30f7bffef351e148"},
 }};
 
+constexpr std::array<ComponentSourceFile, 2> kFatalResultSource{{
+    kEndingSource[2],
+    {"Media/tim/m_slct_sty_dmy_j.xp2", 616448, "b657a51c460f14ae855e1cf47f020ed619a19362da44c6d3c9e02c7ca92b263e"},
+}};
+constexpr std::size_t kXboxExecutableSize = 1851392;
+constexpr auto kXboxExecutableSha256 =
+    "54cff7979d5b77a86c68ba09f9efd90335b465e38d39865a2a3a941b2c405def";
+
 constexpr auto kEndingCache = ".mikupan-xbox/ending-source-v1";
+constexpr int kResultWidth = 640;
+constexpr int kResultHeight = 480;
 constexpr int kCreditsRate = 60;
 constexpr int kFadeTicks = 20;
 constexpr int kPhotoEnd = 5200;
@@ -61,6 +75,11 @@ struct CreditsState
 };
 
 CreditsState credits;
+XboxP8Texture fatal_background{};
+std::vector<XboxP8Texture> fatal_result_atlas;
+MikuPan_TextureInfo fatal_background_texture{};
+std::array<MikuPan_TextureInfo, 7> fatal_result_textures{};
+MikuPan_TextureInfo fatal_save_texture{};
 
 struct Sprite
 {
@@ -110,6 +129,15 @@ std::string Utf8Path(const fs::path& p)
     return {bytes.begin(), bytes.end()};
 }
 
+MikuPan_TextureInfo UploadTexture(const XboxP8Texture& source)
+{
+    const int width = static_cast<int>(source.width);
+    const int height = static_cast<int>(source.height);
+    const unsigned id = MikuPan_GPUCreateTextureRGBA8(
+        width, height, source.rgba.data(), width * 4, 0, 0);
+    return {width, height, id, 0, 0};
+}
+
 template<std::size_t N>
 bool LoadTextures(std::array<MikuPan_TextureInfo, N>& textures, std::size_t index)
 {
@@ -124,43 +152,95 @@ bool LoadTextures(std::array<MikuPan_TextureInfo, N>& textures, std::size_t inde
         return false;
     for (std::size_t i = 0; i < N; ++i)
     {
-        const auto& source = (*decoded)[i];
-        auto& texture = textures[i];
-        texture.width = static_cast<int>(source.width);
-        texture.height = static_cast<int>(source.height);
-        texture.id = MikuPan_GPUCreateTextureRGBA8(texture.width, texture.height,
-                                                    source.rgba.data(), texture.width * 4, 0, 0);
-        if (texture.id == 0)
+        textures[i] = UploadTexture((*decoded)[i]);
+        if (textures[i].id == 0)
             return false;
     }
     return true;
 }
 
-void ReleaseCredits()
+void PrepareFatalResult(const fs::path& binary, const fs::path& cache)
 {
-    using Textures = std::span<MikuPan_TextureInfo>;
-    for (auto textures : {Textures(credits.photos), Textures(credits.backgrounds),
-                          Textures(credits.text)})
+    fatal_background = {};
+    fatal_result_atlas.clear();
+    ComponentFileContents contents;
+    PrepareVerifiedComponentFiles(
+        binary, cache, kFatalResultSource, kXboxExecutableSize, kXboxExecutableSha256,
+        nullptr, &contents);
+
+    std::optional<std::vector<std::uint8_t>> cached_background;
+    std::span<const std::uint8_t> background;
+    if (!contents.empty())
     {
-        for (const auto& texture : textures)
+        background = contents.front();
+    }
+    else
+    {
+        // An existing credits cache may contain only the verified backdrop.
+        cached_background = ReadVerifiedComponentSource(
+            binary, cache, kFatalResultSource, kFatalResultSource.front().relative_path);
+        if (!cached_background)
+            return;
+        background = *cached_background;
+    }
+    const auto tiles = DecodeXboxP8Textures(background, kBackgroundPositions.size());
+    if (!tiles)
+        return;
+
+    fatal_background = {kResultWidth, kResultHeight,
+                        std::vector<std::uint8_t>(kResultWidth * kResultHeight * 4)};
+    for (std::size_t i = 0; i < tiles->size(); ++i)
+    {
+        const auto& tile = (*tiles)[i];
+        const auto& [x, y] = kBackgroundPositions[i];
+        const std::size_t width = std::min(tile.width, std::size_t(kResultWidth - x));
+        const std::size_t height = std::min(tile.height, std::size_t(kResultHeight - y));
+        for (std::size_t row = 0; row < height; ++row)
         {
-            if (texture.id)
-                MikuPan_GPUReleaseTexture(texture.id);
+            const auto* input = tile.rgba.data() + row * tile.width * 4;
+            auto* output = fatal_background.rgba.data() + ((y + row) * kResultWidth + x) * 4;
+            std::copy_n(input, width * 4, output);
+            for (std::size_t col = 0; col < width; ++col)
+                output[col * 4 + 3] = 255;
         }
     }
+
+    if (contents.size() == kFatalResultSource.size())
+    {
+        if (auto decoded = DecodeXboxP8Textures(contents[1], fatal_result_textures.size()))
+            fatal_result_atlas = std::move(*decoded);
+    }
+}
+
+void ReleaseTextures(std::span<MikuPan_TextureInfo> textures)
+{
+    for (auto& texture : textures)
+    {
+        if (texture.id)
+            MikuPan_GPUReleaseTexture(texture.id);
+        texture = {};
+    }
+}
+
+void ReleaseCredits()
+{
+    ReleaseTextures(credits.photos);
+    ReleaseTextures(credits.backgrounds);
+    ReleaseTextures(credits.text);
     if (credits.audio)
         SDL_DestroyAudioStream(credits.audio);
     credits = {};
 }
 
-void Draw(MikuPan_TextureInfo& texture, Sprite sprite, int x, int y, int alpha, int shade)
+void Draw(MikuPan_TextureInfo& texture, Sprite sprite, int x, int y, int alpha, int shade,
+          int target_height = 0)
 {
     constexpr float kPortHeightScale = 448.0f / 480.0f;
     MikuPan_RenderSprite(
         {static_cast<float>(sprite.u), static_cast<float>(sprite.v),
          static_cast<float>(sprite.w), static_cast<float>(sprite.h)},
         {static_cast<float>(x), y * kPortHeightScale,
-         static_cast<float>(sprite.w), sprite.h * kPortHeightScale},
+         static_cast<float>(sprite.w), (target_height ? target_height : sprite.h) * kPortHeightScale},
         shade, shade, shade, alpha, &texture);
 }
 
@@ -296,14 +376,14 @@ void PrepareEndingAssets(const fs::path& binary)
     ending_movie.clear();
     const auto cache = binary / kEndingCache;
     const auto imported = PrepareVerifiedComponentFiles(
-        binary, cache, kEndingSource, 1851392,
-        "54cff7979d5b77a86c68ba09f9efd90335b465e38d39865a2a3a941b2c405def");
+        binary, cache, kEndingSource, kXboxExecutableSize, kXboxExecutableSha256);
     if (imported == ComponentImportResult::Cached || imported == ComponentImportResult::Imported)
     {
         ending_directory = cache;
         ending_binary = binary;
         ending_movie = Utf8Path(cache / fs::path(kEndingSource[0].relative_path));
     }
+    PrepareFatalResult(binary, cache);
 }
 
 const char* ThirdEndingMoviePath()
@@ -412,7 +492,8 @@ bool StepThirdEndingCredits(bool skip_requested)
     if (skip_requested || tick >= kCreditsEnd)
     {
         SDL_ClearAudioStream(credits.audio);
-        DrawThirdEndingBackground();
+        DrawStaffBackground(255, 48 * 255 / 128);
+        MikuPan_FlushTexturedSpriteBatch();
         credits.finishing = true;
         return true;
     }
@@ -422,17 +503,135 @@ bool StepThirdEndingCredits(bool skip_requested)
     return true;
 }
 
-void DrawThirdEndingBackground()
-{
-    if (credits.backgrounds[0].id == 0)
-        return;
-
-    DrawStaffBackground(255, 48 * 255 / 128);
-    MikuPan_FlushTexturedSpriteBatch();
-}
-
 void ReleaseThirdEndingCredits()
 {
     ReleaseCredits();
+}
+
+bool DrawFatalResultBackground()
+{
+    if (fatal_background.rgba.empty())
+        return false;
+    if (!fatal_background_texture.id)
+        fatal_background_texture = UploadTexture(fatal_background);
+    if (!fatal_background_texture.id)
+        return false;
+    Draw(fatal_background_texture, {0, 0, 0, kResultWidth, kResultHeight}, 0, 0, 128, 128);
+    MikuPan_FlushTexturedSpriteBatch();
+    return true;
+}
+
+bool FatalResultOverlayReady()
+{
+    if (fatal_result_atlas.empty())
+        return false;
+    for (const std::size_t index : {1u, 2u, 4u, 5u, 6u})
+    {
+        auto& texture = fatal_result_textures[index];
+        if (!texture.id)
+            texture = UploadTexture(fatal_result_atlas[index]);
+        if (!texture.id)
+            return false;
+    }
+    return true;
+}
+
+void DrawFatalResultOverlay(int rank)
+{
+    const auto sprite = [](Sprite source, int x, int y, int height = 0) {
+        Draw(fatal_result_textures[source.texture], source, x, y, 128, 128, height);
+    };
+    // The left and right halves include the four corners of the Xbox frame.
+    sprite({5, 0, 0, 256, 27}, 106, 102);
+    sprite({5, 0, 27, 172, 27}, 362, 102);
+    sprite({5, 0, 54, 256, 27}, 106, 271);
+    sprite({5, 0, 81, 172, 27}, 362, 271);
+    sprite({6, 0, 0, 9, 64}, 106, 129, 142);
+    sprite({6, 13, 0, 10, 64}, 524, 129, 142);
+    sprite({1, 12, 90, 302, 53}, 169, 62);
+    sprite({4, 0, 0, 176, 27}, 137, 123);
+    sprite({4, 0, 30, 197, 27}, 137, 153);
+    sprite({4, 0, 59, 170, 28}, 137, 183);
+    sprite({2, 0, 0, 88, 28}, 403, 184);
+    sprite({1, 277, 216, 151, 70}, 200, 215);
+    sprite({1, 12 + std::clamp(rank, 0, 5) * 80, 0, 80, 89}, 390, 209);
+    MikuPan_FlushTexturedSpriteBatch();
+}
+
+void ReleaseFatalResultTextures()
+{
+    ReleaseTextures(std::span(&fatal_background_texture, 1));
+    ReleaseTextures(fatal_result_textures);
+    ReleaseTextures(std::span(&fatal_save_texture, 1));
+}
+
+std::vector<std::uint8_t> BuildFatalResultPreview(int width, int height)
+{
+    if (fatal_background.rgba.empty() || width <= 0 || height <= 0)
+        return {};
+    const int image_width = std::min(width, height * kResultWidth / kResultHeight);
+    const int image_height = std::min(height, width * kResultHeight / kResultWidth);
+    const int left = (width - image_width) / 2;
+    const int top = (height - image_height) / 2;
+    std::vector<std::uint8_t> preview(std::size_t(width) * height * 4);
+    for (std::size_t i = 3; i < preview.size(); i += 4)
+        preview[i] = 255;
+    for (int y = 0; y < image_height; ++y)
+    {
+        for (int x = 0; x < image_width; ++x)
+        {
+            const int source = (y * kResultHeight / image_height * kResultWidth +
+                                x * kResultWidth / image_width) * 4;
+            const auto destination = (std::size_t(y + top) * width + x + left) * 4;
+            std::copy_n(fatal_background.rgba.data() + source, 4, preview.data() + destination);
+        }
+    }
+    return preview;
+}
+
+const MikuPan_TextureInfo* FatalResultSaveTexture()
+{
+    if (!fatal_save_texture.id)
+    {
+        constexpr int preview_width = 88;
+        constexpr int preview_height = 60;
+        const auto preview = BuildFatalResultPreview(preview_width, preview_height);
+        if (preview.empty())
+            return nullptr;
+
+        // The legacy save menu draws an 88x60 sprite using power-of-two GS UVs.
+        XboxP8Texture padded{128, 64, std::vector<std::uint8_t>(128 * 64 * 4)};
+        for (int row = 0; row < preview_height; ++row)
+        {
+            std::copy_n(preview.data() + row * preview_width * 4, preview_width * 4,
+                        padded.rgba.data() + row * padded.width * 4);
+        }
+        fatal_save_texture = UploadTexture(padded);
+    }
+    return fatal_save_texture.id ? &fatal_save_texture : nullptr;
+}
+
+bool IsFatalClearSave(const fs::path& path)
+{
+    constexpr auto extension_size = MikuPanXbox::SaveExtensionSize;
+    const auto file_size = mcGetFileSize(5);
+    std::ifstream input(path, std::ios::binary | std::ios::ate);
+    if (file_size < 16 + sizeof(MC_GAME_HEADER) + extension_size ||
+        !input || input.tellg() != static_cast<std::streamoff>(mcGetFileSizeCeil(5, 4)))
+        return false;
+
+    MC_GAME_HEADER header{};
+    input.seekg(16);
+    if (!input.read(reinterpret_cast<char*>(&header), sizeof(header)) ||
+        header.map_flg != 1 || header.msn_no != 5 || header.clear_flg != 1 ||
+        header.difficult != 2)
+        return false;
+
+    MikuPanXbox::SaveExtension extension{};
+    input.seekg(static_cast<std::streamoff>(file_size - extension.size()));
+    std::string error;
+    return input.read(reinterpret_cast<char*>(extension.data()), extension.size()) &&
+        extension[MikuPanXbox::SaveFields::Profile] == 1 &&
+        MikuPanXbox::ValidateSaveExtension(extension.data(), extension.size(), error);
 }
 } // namespace MikuPan::Xbox

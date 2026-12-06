@@ -51,6 +51,9 @@ static int g_mirror_texture_valid = 0;
 static unsigned int g_scene_history_id[2] = {0, 0};
 static int g_scene_history_valid[2] = {0, 0};
 static int g_scene_history_suppress_next_capture = 0;
+static unsigned int g_previous_blur_frame_id = 0;
+static bool g_previous_blur_frame_valid = false;
+static bool g_capture_blur_frame = false;
 static int g_photo_capture_suppress_screen_copy_effects = 0;
 static unsigned int g_photo_framebuffer_id = 0;
 static int g_photo_framebuffer_valid = 0;
@@ -512,6 +515,13 @@ void MikuPan_DestroyInternalBuffer()
         }
         g_scene_history_valid[i] = 0;
     }
+    if (g_previous_blur_frame_id != 0)
+    {
+        MikuPan_GPUReleaseTexture(g_previous_blur_frame_id);
+        g_previous_blur_frame_id = 0;
+    }
+    g_previous_blur_frame_valid = false;
+    g_capture_blur_frame = false;
 
     if (g_photo_framebuffer_id != 0)
     {
@@ -1388,8 +1398,30 @@ int MikuPan_GetPhotoFramebufferHeight(void)
     return g_photo_framebuffer_valid ? g_photo_framebuffer_height : 0;
 }
 
-static void MikuPan_UpdateLastResolvedFrameCache(void)
+unsigned int MikuPan_RequestPreviousBlurFrame(void)
 {
+    g_capture_blur_frame = true;
+    return g_previous_blur_frame_valid ? g_previous_blur_frame_id : 0;
+}
+
+static void MikuPan_CaptureBlurFrame(void)
+{
+    g_previous_blur_frame_valid = false;
+    const bool capture = g_capture_blur_frame;
+    g_capture_blur_frame = false;
+    if (!capture || MikuPan_ArePhotoCaptureScreenCopyEffectsSuppressed())
+    {
+        return;
+    }
+    if (g_previous_blur_frame_id == 0)
+    {
+        g_previous_blur_frame_id = MikuPan_GPUCreateRenderTextureRGBA8(
+            render_back_msaa.texture.width, render_back_msaa.texture.height);
+    }
+
+    int valid = 0;
+    MikuPan_CopyCurrentSceneToTexture(g_previous_blur_frame_id, &valid);
+    g_previous_blur_frame_valid = valid != 0;
 }
 
 int MikuPan_ReadFramebufferRGBA8TopLeft(int width, int height, unsigned char *out_rgba)
@@ -1832,7 +1864,7 @@ void MikuPan_EndFrame(bool wait_for_swapchain)
         render_back_msaa.texture.width,
         render_back_msaa.texture.height);
 
-    MikuPan_UpdateLastResolvedFrameCache();
+    MikuPan_CaptureBlurFrame();
 
     SDL_GetWindowSize(mikupan_render.window, &mikupan_render.width, &mikupan_render.height);
     if (mikupan_render.width <= 0 || mikupan_render.height <= 0)

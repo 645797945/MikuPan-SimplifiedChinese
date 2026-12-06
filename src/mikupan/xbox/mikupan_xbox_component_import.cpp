@@ -420,10 +420,13 @@ ComponentImportResult PrepareVerifiedComponentFiles(
     std::span<const ComponentSourceFile> files,
     std::size_t executable_size,
     std::string_view executable_sha256,
-    std::string* error)
+    std::string* error,
+    ComponentFileContents* verified_contents)
 {
     if (error != nullptr)
         error->clear();
+    if (verified_contents != nullptr)
+        verified_contents->clear();
     if (!ValidFileList(files) || executable_size == 0 || executable_sha256.size() != 64)
     {
         if (error != nullptr)
@@ -436,20 +439,37 @@ ComponentImportResult PrepareVerifiedComponentFiles(
             *error = "The Xbox component cache path escapes the game binary folder or traverses a reparse point.";
         return ComponentImportResult::WriteFailed;
     }
-    if (CacheIsValid(cache_directory, files))
+    if (verified_contents != nullptr)
+    {
+        auto cached = ReadComponentFiles(
+            [&cache_directory](std::string_view path, std::size_t size) {
+                return ReadFile(cache_directory / fs::path(std::string(path)), size);
+            }, files, nullptr);
+        if (cached)
+        {
+            *verified_contents = std::move(*cached);
+            return ComponentImportResult::Cached;
+        }
+    }
+    else if (CacheIsValid(cache_directory, files))
         return ComponentImportResult::Cached;
+
+    const auto import = [&](ComponentFileContents& contents) {
+        const bool written = ImportFiles(contents, cache_directory, files, error);
+        if (verified_contents != nullptr)
+            *verified_contents = std::move(contents);
+        return written ? ComponentImportResult::Imported : ComponentImportResult::WriteFailed;
+    };
 
     bool found_source = HasAnyLooseFile(binary, files);
     if (found_source)
     {
-        const auto loose_files = ReadComponentFiles(
+        auto loose_files = ReadComponentFiles(
             [&binary](std::string_view path, std::size_t size) {
                 return ReadFile(binary / fs::path(std::string(path)), size);
             }, files, error);
         if (loose_files)
-            return ImportFiles(*loose_files, cache_directory, files, error)
-                       ? ComponentImportResult::Imported
-                       : ComponentImportResult::WriteFailed;
+            return import(*loose_files);
     }
 
     std::error_code directory_error;
@@ -474,15 +494,13 @@ ComponentImportResult PrepareVerifiedComponentFiles(
             continue;
         }
 
-        const auto disc_files = ReadComponentFiles(
+        auto disc_files = ReadComponentFiles(
             [&disc](std::string_view path, std::size_t size) {
                 return disc.read(path, size);
             }, files, error);
         if (!disc_files)
             continue;
-        return ImportFiles(*disc_files, cache_directory, files, error)
-                   ? ComponentImportResult::Imported
-                   : ComponentImportResult::WriteFailed;
+        return import(*disc_files);
     }
 
     if (error != nullptr && error->empty())

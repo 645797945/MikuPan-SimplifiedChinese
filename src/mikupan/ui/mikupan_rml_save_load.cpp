@@ -20,6 +20,10 @@
 #include "mikupan/mikupan_screenshot.h"
 #include "mikupan/io/mikupan_file.h"
 #include "mikupan/rendering/mikupan_font_textures.h"
+#ifdef _WIN32
+#include "mikupan/xbox/mikupan_xbox_ending.h"
+#include "mikupan/xbox/mikupan_xbox_save.h"
+#endif
 #include "os/eeiop/cdvd/eecdvd.h"
 
 #include "RmlUi/Core.h"
@@ -1694,6 +1698,30 @@ static std::filesystem::path MikuPan_RmlSaveLoadOriginalPreviewPath(
     return directory / "MikuPanPreviewCache" / filename;
 }
 
+#ifdef _WIN32
+static std::filesystem::path MikuPan_RmlSaveLoadFatalPreviewPath(
+    const std::filesystem::path& directory)
+{
+    const auto path = directory / "MikuPanPreviewCache" / "ending_fatal_xbox_v1.png";
+    std::error_code error;
+    if (std::filesystem::is_regular_file(path, error))
+        return path;
+    const auto pixels = MikuPan::Xbox::BuildFatalResultPreview(kPreviewWidth, kPreviewHeight);
+    if (pixels.empty())
+        return {};
+    error.clear();
+    std::filesystem::create_directories(path.parent_path(), error);
+    if (error || !MikuPan_ScreenshotWritePng(
+                     path.string().c_str(), pixels.data(), kPreviewWidth, kPreviewHeight))
+    {
+        if (!error)
+            std::filesystem::remove(path, error);
+        return {};
+    }
+    return path;
+}
+#endif
+
 static void MikuPan_RmlSaveLoadScan(void)
 {
     g_save_load.entries.clear();
@@ -1732,6 +1760,14 @@ static void MikuPan_RmlSaveLoadScan(void)
         entry.file_number = MikuPan_RmlSaveLoadFileNumber(directory, entry.path);
         entry.night_name = MikuPan_RmlSaveLoadNightName(entry.header);
         entry.room_name = MikuPan_RmlSaveLoadRoomName(entry.header);
+
+#ifdef _WIN32
+        if (entry.header.msn_no == 5 && entry.header.clear_flg == 1 &&
+            entry.header.difficult == 2 && MikuPan::Xbox::IsFatalClearSave(entry.path))
+        {
+            entry.thumbnail_path = MikuPan_RmlSaveLoadFatalPreviewPath(directory);
+        }
+#endif
 
         std::filesystem::path captured_preview = entry.path;
         captured_preview.replace_extension(".png");
@@ -2435,7 +2471,21 @@ static bool MikuPan_RmlSaveLoadWrite(const std::filesystem::path& path)
     std::filesystem::path thumbnail = path;
     thumbnail.replace_extension(".png");
     bool thumbnail_written = false;
-    if (MikuPan_RmlSaveLoadPreviewUsable(g_save_load.preview_pixels))
+    bool fatal_clear = false;
+#ifdef _WIN32
+    fatal_clear = mc_header.game.msn_no == 5 && mc_header.game.clear_flg == 1 &&
+        mc_header.game.difficult == 2 && MikuPanXbox::SavedFatalProfile();
+    if (fatal_clear)
+    {
+        const auto pixels = MikuPan::Xbox::BuildFatalResultPreview(kPreviewWidth, kPreviewHeight);
+        if (!pixels.empty())
+        {
+            thumbnail_written = MikuPan_ScreenshotWritePng(
+                thumbnail.string().c_str(), pixels.data(), kPreviewWidth, kPreviewHeight) != 0;
+        }
+    }
+#endif
+    if (!fatal_clear && MikuPan_RmlSaveLoadPreviewUsable(g_save_load.preview_pixels))
     {
         thumbnail_written = MikuPan_ScreenshotWritePng(
             thumbnail.string().c_str(),

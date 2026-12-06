@@ -17,12 +17,51 @@
 #include "mc/mc_icon.h"
 #include "mikupan/rendering/mikupan_font_textures.h"
 
+#ifdef _WIN32
+#include "mikupan/io/mikupan_file.h"
+#include "mikupan/xbox/mikupan_xbox_ending.h"
+
+#include <string>
+#endif
+
 #include <stdio.h>
 #include <string.h>
 
 MC_CTRL mc_ctrl = {0};
 MC_HEADER mc_header = {0};
 MC_HEADER mc_header_buf[16] = {0};
+
+#ifdef _WIN32
+static bool mc_fatal_clear_buf[16] = {false};
+
+static void mcUpdateFatalClear(unsigned int file_no)
+{
+    if (file_no >= 16)
+    {
+        return;
+    }
+
+    mc_fatal_clear_buf[file_no] = false;
+
+    const MC_GAME_HEADER& header = mc_header_buf[file_no].game;
+
+    if (header.map_flg != 1 || header.msn_no != 5 ||
+        header.clear_flg != 1 || header.difficult != 2)
+    {
+        return;
+    }
+
+    std::string path = mc_ctrl.rw.name;
+
+    if (mc_ctrl.port != 0)
+    {
+        path.insert(0, path.empty() || path[0] != '/' ? "memory-card-2/" : "memory-card-2");
+    }
+
+    mc_fatal_clear_buf[file_no] =
+        MikuPan::Xbox::IsFatalClearSave(MikuPan_GetRelativePath(path.c_str()));
+}
+#endif
 
 char mcSaveMain()
 {
@@ -271,6 +310,9 @@ char mcSaveMain()
             mc_ctrl.sub_step = 1;
 
             mc_header_buf[mc_ctrl.sel_file] = mc_header;
+#ifdef _WIN32
+            mcUpdateFatalClear(mc_ctrl.sel_file);
+#endif
         }
 
         if (pad[0].one & 0x50)
@@ -623,6 +665,9 @@ char mcCtrlCheck()
                 mcSetLoadFile(mc_ctrl.work_addr, MC_MODE_ALBUMLOAD_TITLE1);
 
                 mc_header_buf[loop] = mc_header;
+#ifdef _WIN32
+                mcUpdateFatalClear(loop);
+#endif
 
                 if (++loop > 2)
                 {
@@ -1396,6 +1441,13 @@ char mcCtrl3taku(int def_pos)
 }
 
 namespace { bool transfer_card_in_use = false; }
+#ifdef _WIN32
+bool mcGameSlotHasFatalClear(unsigned int file_no)
+{
+    return file_no < 16 && mc_fatal_clear_buf[file_no];
+}
+#endif
+
 bool mcIsInUse()
 {
 #ifdef BUILD_EU_VERSION
@@ -1493,6 +1545,9 @@ void mcClearHeader()
             mc_header_buf[i].album.pad[3] = 0xff;
             mc_header_buf[i].album.pad[4] = 0xff;
         }
+#ifdef _WIN32
+        mc_fatal_clear_buf[i] = false;
+#endif
     }
 }
 

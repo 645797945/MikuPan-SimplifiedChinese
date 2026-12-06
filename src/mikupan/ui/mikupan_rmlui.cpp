@@ -1309,6 +1309,10 @@ struct MikuPanRmlState
     std::unique_ptr<MikuPanRmlSystemInterface> system_interface;
     std::unique_ptr<MikuPanRmlRenderInterface> render_interface;
     Rml::Context* context = nullptr;
+    Rml::ElementDocument* story_clear_notice = nullptr;
+    bool story_clear_notice_requested = false;
+    bool story_clear_notice_needs_layout = false;
+    std::string story_clear_notice_text;
     std::array<std::vector<Rml::byte>, kRmlFontFaceCount> font_data;
     std::array<MikuPanRmlPadActionState, MIKUPAN_RML_PAD_COUNT> pad_actions;
     bool pointer_input_active = true;
@@ -2086,6 +2090,48 @@ MikuPan_RmlNavigationHints MikuPan_RmlUiNavigationHints()
             MikuPan_RmlGamepadGlyph(SDL_GAMEPAD_BUTTON_EAST)};
 }
 
+bool MikuPan_RmlUiShowStoryClearNotice(const char* message, const char* extra)
+{
+    if (!g_rml.initialized || !g_rml.context)
+        return false;
+
+    auto*& document = g_rml.story_clear_notice;
+    if (!document)
+    {
+        document = g_rml.context->LoadDocumentFromMemory(
+            R"(<rml><head><style>
+                body { pointer-events: none; color: #e8d6b2;
+                       font-family: MikuPanRml;
+                       font-size: 20dp; text-align: center; }
+                .font-wenkai #text { font-family: MikuPanRmlWenKai; }
+                #text { position: absolute; left: 50%; top: 48.2%;
+                        width: 464dp; margin-left: -232dp;
+                        transform: translateY(-50%); line-height: 24dp; }
+               </style></head><body><div id="text"></div></body></rml>)");
+        if (!document)
+            return false;
+        document->SetClass("font-wenkai", g_rml.has_wenkai &&
+            mikupan_configuration.selected_font == MIKUPAN_UI_FONT_WENKAI);
+    }
+
+    std::string content = message;
+    if (extra && *extra)
+        content += std::string("<br />") + extra;
+    if (content != g_rml.story_clear_notice_text)
+    {
+        document->GetElementById("text")->SetInnerRML(content);
+        g_rml.story_clear_notice_text = std::move(content);
+        g_rml.story_clear_notice_needs_layout = true;
+    }
+    if (!document->IsVisible())
+    {
+        document->Show(Rml::ModalFlag::None, Rml::FocusFlag::None);
+        g_rml.story_clear_notice_needs_layout = true;
+    }
+    g_rml.story_clear_notice_requested = true;
+    return true;
+}
+
 extern "C" {
 
 void MikuPan_RmlUiRequestItemIcons(void)
@@ -2163,6 +2209,7 @@ void MikuPan_RmlUiStartFrame(void)
         return;
     }
 
+    g_rml.story_clear_notice_requested = false;
     UpdateContextDimensions();
     const bool use_wenkai = g_rml.has_wenkai
         && mikupan_configuration.selected_font == MIKUPAN_UI_FONT_WENKAI;
@@ -2185,6 +2232,14 @@ void MikuPan_RmlUiRender(void)
     if (!g_rml.initialized || g_rml.context == nullptr)
     {
         return;
+    }
+
+    if (g_rml.story_clear_notice && !g_rml.story_clear_notice_requested)
+        g_rml.story_clear_notice->Hide();
+    if (g_rml.story_clear_notice_needs_layout)
+    {
+        g_rml.context->Update();
+        g_rml.story_clear_notice_needs_layout = false;
     }
 
     // The menus are drawn after the postprocess pass, onto the window: with

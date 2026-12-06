@@ -1,6 +1,10 @@
 #pragma once
 
+#include "mikupan/mikupan_basictypes.h"
+
+#include <cstdint>
 #include <filesystem>
+#include <vector>
 
 struct SDL_AudioStream;
 
@@ -18,6 +22,13 @@ inline constexpr int EndingAudioChannels = 2;
 // Start after the ending movie has released the GPU and the movie audio device.
 bool BeginThirdEndingCredits();
 bool StepThirdEndingCredits(bool skip_requested);
-void DrawThirdEndingBackground();
 void ReleaseThirdEndingCredits();
+
+bool DrawFatalResultBackground();
+bool FatalResultOverlayReady();
+void DrawFatalResultOverlay(int rank);
+void ReleaseFatalResultTextures();
+std::vector<std::uint8_t> BuildFatalResultPreview(int width, int height);
+const MikuPan_TextureInfo* FatalResultSaveTexture();
+bool IsFatalClearSave(const std::filesystem::path& path);
 } // namespace MikuPan::Xbox

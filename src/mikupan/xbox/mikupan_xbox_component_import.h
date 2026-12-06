@@ -27,6 +27,8 @@ enum class ComponentImportResult
     WriteFailed,
 };
 
+using ComponentFileContents = std::vector<std::vector<std::uint8_t>>;
+
 // The callback applies to the calling thread and is invoked on cache rebuilds.
 void SetCachePreparationCallback(void (*callback)());
 void NotifyCachePreparationStarted();
@@ -41,14 +43,16 @@ bool WritePreparedComponentCacheFile(const std::filesystem::path& binary,
 inline constexpr std::string_view JustKillSourceCacheRelativePath =
     ".mikupan-xbox/finder-source-v1";
 
-// Generated cache content must remain below binary.
+// Generated cache content must remain below binary. When requested, return
+// verified bytes in manifest order even if writing them to the cache fails.
 ComponentImportResult PrepareVerifiedComponentFiles(
     const std::filesystem::path& binary,
     const std::filesystem::path& cache_directory,
     std::span<const ComponentSourceFile> files,
     std::size_t executable_size,
     std::string_view executable_sha256,
-    std::string* error = nullptr);
+    std::string* error = nullptr,
+    ComponentFileContents* verified_contents = nullptr);
 
 ComponentImportResult PrepareCharacterModelSources(
     const std::filesystem::path& binary,

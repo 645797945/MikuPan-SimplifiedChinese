@@ -26,6 +26,9 @@
 #include "mikupan/ui/mikupan_rml_save_point.h"
 #include "mikupan/rendering/mikupan_renderer.h"
 #include "mikupan/xbox/mikupan_xbox_save.h"
+#ifdef _WIN32
+#include "mikupan/xbox/mikupan_xbox_ending.h"
+#endif
 #include "mc/mc_at.h"
 #include "mc/mc_disp.h"
 #include "mc/mc_exec.h"
@@ -2678,6 +2681,28 @@ static void DspSpFile(u_char file_no, u_char pos_y, u_char alp, u_char type)
                 0x808080, alp, 1.0f, 1.0f, 0, 0xff, 1, 0, 0);
 }
 
+#ifdef _WIN32
+static bool DrawFatalSaveThumbnail(float x, float y, u_char alpha)
+{
+    const auto* texture = MikuPan::Xbox::FatalResultSaveTexture();
+    if (!texture)
+        return false;
+
+    DISP_SPRT draw{};
+    CopySprDToSpr(&draw, &spr_dat[SP_R046]);
+    draw.x += x;
+    draw.y += y;
+    draw.u = 0;
+    draw.v = 0;
+    draw.alpha = alpha;
+    draw.tex0 = SCE_GS_SET_TEX0_1(0, 2, SCE_GS_PSMCT32, 7, 6, 1,
+                                 SCE_GS_MODULATE, 0, SCE_GS_PSMCT32, 0, 0, 0);
+    draw.tex1 = SCE_GS_SET_TEX1_1(1, 0, SCE_GS_LINEAR, SCE_GS_LINEAR_MIPMAP_LINEAR, 0, 0, 0);
+    DispSprDTextureInfo(&draw, texture);
+    return true;
+}
+#endif
+
 static void DspSpInfo(u_char file_no, u_char pos_y, u_char alp, u_char type)
 {
     u_char end_showzo;
@@ -2847,18 +2872,23 @@ static void DspSpInfo(u_char file_no, u_char pos_y, u_char alp, u_char type)
                 SetSprFile(MikuPan_GetHostAddress(LOAD_ADDRESS_3));
 
 #ifdef BUILD_EU_VERSION
-                PutSpriteYW(SP_R042 + sv_pht, SP_R042 + sv_pht, 471.0f,
-                            pos_y + 50, 0.0f, 0x808080, alp, 1.0f, 1.0f, 0,
-                            0xff, 1, 0, 0);
-                PutSpriteYW(SV_PHT_V01, SV_PHT_H04, 468.0f, pos_y + 47, 0.0f,
-                            0x808080, alp, 1.0f, 1.0f, 0, 0xff, 1, 0, 0);
+                constexpr float photo_x = 471.0f;
 #else
-                PutSpriteYW(SP_R042 + sv_pht, SP_R042 + sv_pht, 459.0f,
+                constexpr float photo_x = 459.0f;
+#endif
+                bool has_fatal_preview = false;
+#ifdef _WIN32
+                has_fatal_preview = mcGameSlotHasFatalClear(file_no) &&
+                    DrawFatalSaveThumbnail(photo_x, pos_y + 50, alp);
+#endif
+                if (!has_fatal_preview)
+                {
+                    PutSpriteYW(SP_R042 + sv_pht, SP_R042 + sv_pht, photo_x,
                             pos_y + 50, 0.0f, 0x808080, alp, 1.0f, 1.0f, 0,
                             0xff, 1, 0, 0);
-                PutSpriteYW(SV_PHT_V01, SV_PHT_H04, 456.0f, pos_y + 47, 0.0f,
+                }
+                PutSpriteYW(SV_PHT_V01, SV_PHT_H04, photo_x - 3.0f, pos_y + 47, 0.0f,
                             0x808080, alp, 1.0f, 1.0f, 0, 0xff, 1, 0, 0);
-#endif
             }
         }
 
