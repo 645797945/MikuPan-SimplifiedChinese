@@ -232,7 +232,7 @@ cmake --build build --target MikuPan --parallel
 
 “PlayStation”是 Sony Interactive Entertainment Inc. 的注册商标或商标。“SONY”是 Sony Group Corporation 的注册商标或商标。其他产品名称、服务名称、标志和公司名称的商标与版权归各自所有者或授权方所有。
 
-日版 Xbox 光盘中的游戏程序、图像、音乐和影片等原版素材归各自权利人所有。“Xbox”是 Microsoft 集团公司的商标。
+“Xbox”是 Microsoft 集团公司的商标。
 
 本项目为社区移植与简体中文适配项目，开源移植及适配代码采用 [GNU Affero General Public License v3.0](LICENSE) 许可。
 
