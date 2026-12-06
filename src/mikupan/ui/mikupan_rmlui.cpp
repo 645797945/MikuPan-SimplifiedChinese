@@ -2287,8 +2287,13 @@ void MikuPan_RmlUiRender(void)
         return;
     }
 
-    if (g_rml.story_clear_notice && !g_rml.story_clear_notice_requested)
+    // RmlUi restores the previous document's focus on Hide, which can raise
+    // the save point above the save list even after the notice has disappeared.
+    if (g_rml.story_clear_notice && !g_rml.story_clear_notice_requested
+        && g_rml.story_clear_notice->IsVisible())
+    {
         g_rml.story_clear_notice->Hide();
+    }
     if (g_rml.story_clear_notice_needs_layout)
     {
         g_rml.context->Update();
