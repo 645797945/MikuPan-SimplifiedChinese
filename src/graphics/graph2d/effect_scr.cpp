@@ -24,6 +24,8 @@
 #include "graphics/graph3d/gra3d.h"
 #include "graphics/graph3d/libsg.h"
 #include "graphics/graph3d/sglib.h"
+#include "graphics/graph3d/sgcam.h"
+#include "graphics/mov/movie.h"
 #include "main/glob.h"
 #include "mikupan/mikupan_rng.h"
 #include "mikupan/gameplay/mikupan_effect_compat.h"
@@ -538,7 +540,8 @@ void SubBlur(/* t2 10 */ int type, /* t3 11 */ u_char alpha, /* f12 50 */ float 
 	/* f1 39 */ float fx;
 	/* f0 38 */ float fy;
     
-    if ((plyr_wrk.sta & 1) && (efcnt[12].dat.uc8[0] != 0))
+    if (MikuPan_IsMoviePlaying() ||
+        ((plyr_wrk.sta & 1) && (efcnt[12].dat.uc8[0] != 0)))
     {
         return;
     }
@@ -3114,13 +3117,14 @@ void SetForcusDepth(/* 0xe0(sp) */ EFFECT_CONT *ec)
 {
     constexpr float distance_scale[] = {1.5f, 2.2f};
     float depth[2];
+    const auto& view = nowcamera ? *nowcamera : camera;
     auto& world_clip = *reinterpret_cast<sceVu0FMATRIX*>(MikuPan_GetWorldClipView());
     for (int i = 0; i < 2; ++i)
     {
         sceVu0FVECTOR point = {
-            camera.p[0] + (camera.i[0] - camera.p[0]) * distance_scale[i],
-            camera.p[1] + (camera.i[1] - camera.p[1]) * distance_scale[i],
-            camera.p[2] + (camera.i[2] - camera.p[2]) * distance_scale[i],
+            view.p[0] + (view.i[0] - view.p[0]) * distance_scale[i],
+            view.p[1] + (view.i[1] - view.p[1]) * distance_scale[i],
+            view.p[2] + (view.i[2] - view.p[2]) * distance_scale[i],
             1.0f,
         };
         sceVu0FVECTOR clip;

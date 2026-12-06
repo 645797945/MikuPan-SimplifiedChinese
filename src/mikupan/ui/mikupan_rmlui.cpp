@@ -16,6 +16,10 @@
 #include "mikupan/mikupan_config.h"
 #include "mikupan/mikupan_memory.h"
 #include "mikupan/mikupan_i18n.h"
+#include "mikupan/mikupan_utils.h"
+#ifdef _WIN32
+#include "mikupan/xbox/mikupan_xbox_ending.h"
+#endif
 #include "mikupan/xbox/mikupan_xbox_import.h"
 #include "mikupan/rendering/mikupan_gl_compat.h"
 #include "os/eeiop/cdvd/eecdvd.h"
@@ -851,9 +855,16 @@ public:
         texture_dimensions = {0, 0};
         std::string normalized_source = source;
         std::replace(normalized_source.begin(), normalized_source.end(), '\\', '/');
-        const bool save_preview = normalized_source.find(
+        const bool file_preview = normalized_source.find(
             "mikupan-save-preview:") != std::string::npos;
-        const std::string save_preview_key = save_preview
+#ifdef _WIN32
+        const bool fatal_preview = normalized_source.ends_with(MikuPan_FatalSavePreviewSource);
+#else
+        constexpr bool fatal_preview = false;
+#endif
+        const bool save_preview = file_preview || fatal_preview;
+        const std::string save_preview_key = fatal_preview
+            ? MikuPan_FatalSavePreviewSource : file_preview
             ? normalized_source
             : std::string();
         if (save_preview)
@@ -866,6 +877,28 @@ public:
                     static_cast<uintptr_t>(cached->second.id));
             }
         }
+
+#ifdef _WIN32
+        if (fatal_preview)
+        {
+            constexpr int width = 320;
+            constexpr int height = 180;
+            const auto pixels = MikuPan::Xbox::BuildFatalResultPreview(width, height);
+            if (pixels.empty())
+                return 0;
+
+            const unsigned int texture_id = MikuPan_GPUCreateTextureRGBA8(
+                width, height, pixels.data(), width * 4, 0, 0);
+            if (texture_id != 0)
+            {
+                texture_dimensions = {width, height};
+                save_preview_textures.emplace(
+                    save_preview_key, MikuPanRmlCachedTexture{texture_id, texture_dimensions});
+                save_preview_texture_ids.insert(texture_id);
+            }
+            return static_cast<Rml::TextureHandle>(static_cast<uintptr_t>(texture_id));
+        }
+#endif
 
         const bool mirror_x = ExtractMirrorX(normalized_source);
         StripTextureVersion(normalized_source);
@@ -2090,7 +2123,8 @@ MikuPan_RmlNavigationHints MikuPan_RmlUiNavigationHints()
             MikuPan_RmlGamepadGlyph(SDL_GAMEPAD_BUTTON_EAST)};
 }
 
-bool MikuPan_RmlUiShowStoryClearNotice(const char* message, const char* extra)
+bool MikuPan_RmlUiShowStoryClearNotice(const char* message, const char* extra,
+                                      int x, int y, int width, int height)
 {
     if (!g_rml.initialized || !g_rml.context)
         return false;
@@ -2100,32 +2134,51 @@ bool MikuPan_RmlUiShowStoryClearNotice(const char* message, const char* extra)
     {
         document = g_rml.context->LoadDocumentFromMemory(
             R"(<rml><head><style>
-                body { pointer-events: none; color: #e8d6b2;
+                body { width: 100%; height: 100%; margin: 0;
+                       pointer-events: none; color: #e8d6b2;
                        font-family: MikuPanRml;
                        font-size: 20dp; text-align: center; }
                 .font-wenkai #text { font-family: MikuPanRmlWenKai; }
-                #text { position: absolute; left: 50%; top: 48.2%;
-                        width: 464dp; margin-left: -232dp;
-                        transform: translateY(-50%); line-height: 24dp; }
-               </style></head><body><div id="text"></div></body></rml>)");
+                #notice { position: absolute; display: flex;
+                          flex-direction: column; justify-content: center;
+                          padding: 0 24dp; box-sizing: border-box; }
+                #text { width: 100%; line-height: 24dp; }
+               </style></head><body><div id="notice"><div id="text"></div></div></body></rml>)");
         if (!document)
             return false;
         document->SetClass("font-wenkai", g_rml.has_wenkai &&
             mikupan_configuration.selected_font == MIKUPAN_UI_FONT_WENKAI);
     }
 
+    auto* panel = document->GetElementById("notice");
+    auto* text = document->GetElementById("text");
+    if (!panel || !text)
+        return false;
+
+    // Both layers use the same PS2 viewport inside the game output.
+    const auto dimensions = g_rml.context->GetDimensions();
+    float viewport_x, viewport_y, viewport_width, viewport_height, scale;
+    MikuPan_GetPS2Viewport(dimensions.x, dimensions.y, &viewport_x, &viewport_y,
+                           &viewport_width, &viewport_height, &scale);
+    panel->SetProperty(Rml::PropertyId::Left, {viewport_x + x * scale, Rml::Unit::PX});
+    panel->SetProperty(Rml::PropertyId::Top, {viewport_y + y * scale, Rml::Unit::PX});
+    panel->SetProperty(Rml::PropertyId::Width, {width * scale, Rml::Unit::PX});
+    panel->SetProperty(Rml::PropertyId::Height, {height * scale, Rml::Unit::PX});
+    g_rml.story_clear_notice_needs_layout = true;
+
     std::string content = message;
     if (extra && *extra)
         content += std::string("<br />") + extra;
     if (content != g_rml.story_clear_notice_text)
     {
-        document->GetElementById("text")->SetInnerRML(content);
+        text->SetInnerRML(content);
         g_rml.story_clear_notice_text = std::move(content);
         g_rml.story_clear_notice_needs_layout = true;
     }
     if (!document->IsVisible())
     {
         document->Show(Rml::ModalFlag::None, Rml::FocusFlag::None);
+        document->PullToFront();
         g_rml.story_clear_notice_needs_layout = true;
     }
     g_rml.story_clear_notice_requested = true;

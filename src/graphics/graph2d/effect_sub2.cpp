@@ -2958,6 +2958,13 @@ static void DrawStoryClearNotice(int mode, bool xbox_fatal)
     const bool compact = mode == 3;
     const int box_y = compact ? 172 : 152;
     const int box_height = compact ? 88 : 128;
+#ifdef BUILD_EU_VERSION
+    constexpr int box_x = 32;
+    constexpr int box_width = 576;
+#else
+    constexpr int box_x = 64;
+    constexpr int box_width = 512;
+#endif
     if (xbox_fatal || !message || *message == 0xff)
     {
         const bool chinese = MikuPanFonts::UsesChineseGlyphGrid();
@@ -2987,7 +2994,8 @@ static void DrawStoryClearNotice(int mode, bool xbox_fatal)
                           "難易度 NIGHTMARE と特別コスチューム 1〜5 が追加されました。",
                           "NIGHTMARE and Special Costumes 1–5 unlocked.");
         }
-        if (MikuPan_RmlUiShowStoryClearNotice(notice, extra))
+        if (MikuPan_RmlUiShowStoryClearNotice(
+                notice, extra, box_x, box_y, box_width, box_height))
             message = nullptr;
         else
         {
@@ -3011,11 +3019,7 @@ static void DrawStoryClearNotice(int mode, bool xbox_fatal)
         CopyStrDToStr(&draw, &style);
         SetMessageV2(&draw);
     }
-#ifdef BUILD_EU_VERSION
-    DrawMessageBox(0xa000, 32.0f, box_y, 576.0f, box_height, 0x80);
-#else
-    DrawMessageBox(0xa000, 64.0f, box_y, 512.0f, box_height, 0x80);
-#endif
+    DrawMessageBox(0xa000, box_x, box_y, box_width, box_height, 0x80);
 }
 
 int CallStoryClear(bool xbox_fatal, bool xbox_background, bool xbox_overlay)

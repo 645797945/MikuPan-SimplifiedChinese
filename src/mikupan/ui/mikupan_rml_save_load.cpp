@@ -92,6 +92,7 @@ struct MikuPanSaveEntry
     int file_number = -1;
     int display_slot_number = -1;
     bool mikupan_save = false;
+    bool xbox_fatal_clear = false;
 };
 
 class MikuPanSaveLoadSelectionListener final : public Rml::EventListener
@@ -1698,30 +1699,6 @@ static std::filesystem::path MikuPan_RmlSaveLoadOriginalPreviewPath(
     return directory / "MikuPanPreviewCache" / filename;
 }
 
-#ifdef _WIN32
-static std::filesystem::path MikuPan_RmlSaveLoadFatalPreviewPath(
-    const std::filesystem::path& directory)
-{
-    const auto path = directory / "MikuPanPreviewCache" / "ending_fatal_xbox_v1.png";
-    std::error_code error;
-    if (std::filesystem::is_regular_file(path, error))
-        return path;
-    const auto pixels = MikuPan::Xbox::BuildFatalResultPreview(kPreviewWidth, kPreviewHeight);
-    if (pixels.empty())
-        return {};
-    error.clear();
-    std::filesystem::create_directories(path.parent_path(), error);
-    if (error || !MikuPan_ScreenshotWritePng(
-                     path.string().c_str(), pixels.data(), kPreviewWidth, kPreviewHeight))
-    {
-        if (!error)
-            std::filesystem::remove(path, error);
-        return {};
-    }
-    return path;
-}
-#endif
-
 static void MikuPan_RmlSaveLoadScan(void)
 {
     g_save_load.entries.clear();
@@ -1762,67 +1739,67 @@ static void MikuPan_RmlSaveLoadScan(void)
         entry.room_name = MikuPan_RmlSaveLoadRoomName(entry.header);
 
 #ifdef _WIN32
-        if (entry.header.msn_no == 5 && entry.header.clear_flg == 1 &&
-            entry.header.difficult == 2 && MikuPan::Xbox::IsFatalClearSave(entry.path))
-        {
-            entry.thumbnail_path = MikuPan_RmlSaveLoadFatalPreviewPath(directory);
-        }
+        entry.xbox_fatal_clear = entry.header.msn_no == 5
+            && entry.header.clear_flg == 1 && entry.header.difficult == 2
+            && MikuPan::Xbox::IsFatalClearSave(entry.path);
 #endif
 
-        std::filesystem::path captured_preview = entry.path;
-        captured_preview.replace_extension(".png");
-
-        const std::filesystem::path original_preview =
-            MikuPan_RmlSaveLoadOriginalPreviewPath(directory, entry.header);
-        const bool chapter_save =
-            MikuPan_RmlSaveLoadIsChapterSave(entry.header);
-        const int chapter_language =
-            MikuPan_RmlSaveLoadChapterLanguage(entry.header);
-        const std::filesystem::path chapter_preview = chapter_save
-            ? MikuPan_RmlSaveLoadChapterCardPath(
-                  directory,
-                  static_cast<int>(entry.header.msn_no),
-                  chapter_language)
-            : std::filesystem::path();
-        const bool prefer_original_preview =
-            MikuPan_RmlSaveLoadShouldPreferOriginalPreview(entry.header);
-
-        error.clear();
-        if (chapter_save
-            && std::filesystem::is_regular_file(chapter_preview, error))
+        if (!entry.xbox_fatal_clear)
         {
-            entry.thumbnail_path = chapter_preview;
-        }
-        else if (chapter_save)
-        {
-            MikuPan_RmlSaveLoadRequestChapterCard(directory, entry.header);
-        }
+            std::filesystem::path captured_preview = entry.path;
+            captured_preview.replace_extension(".png");
+            const std::filesystem::path original_preview =
+                MikuPan_RmlSaveLoadOriginalPreviewPath(directory, entry.header);
+            const bool chapter_save =
+                MikuPan_RmlSaveLoadIsChapterSave(entry.header);
+            const int chapter_language =
+                MikuPan_RmlSaveLoadChapterLanguage(entry.header);
+            const std::filesystem::path chapter_preview = chapter_save
+                ? MikuPan_RmlSaveLoadChapterCardPath(
+                      directory,
+                      static_cast<int>(entry.header.msn_no),
+                      chapter_language)
+                : std::filesystem::path();
+            const bool prefer_original_preview =
+                MikuPan_RmlSaveLoadShouldPreferOriginalPreview(entry.header);
 
-        error.clear();
-        if (entry.thumbnail_path.empty() && prefer_original_preview
-            && (std::filesystem::is_regular_file(original_preview, error)
-                || MikuPan_RmlSaveLoadWriteOriginalPreview(original_preview,
-                                                           entry.header)))
-        {
-            entry.thumbnail_path = original_preview;
-        }
+            error.clear();
+            if (chapter_save
+                && std::filesystem::is_regular_file(chapter_preview, error))
+            {
+                entry.thumbnail_path = chapter_preview;
+            }
+            else if (chapter_save)
+            {
+                MikuPan_RmlSaveLoadRequestChapterCard(directory, entry.header);
+            }
 
-        error.clear();
-        if (entry.thumbnail_path.empty() && entry.mikupan_save
-            && std::filesystem::is_regular_file(captured_preview, error))
-        {
-            entry.thumbnail_path = captured_preview;
-        }
+            error.clear();
+            if (entry.thumbnail_path.empty() && prefer_original_preview
+                && (std::filesystem::is_regular_file(original_preview, error)
+                    || MikuPan_RmlSaveLoadWriteOriginalPreview(
+                        original_preview, entry.header)))
+            {
+                entry.thumbnail_path = original_preview;
+            }
 
-        error.clear();
-        if (entry.thumbnail_path.empty()
-            && (std::filesystem::is_regular_file(original_preview, error)
-                || MikuPan_RmlSaveLoadWriteOriginalPreview(original_preview,
-                                                           entry.header)))
-        {
-            entry.thumbnail_path = original_preview;
+            error.clear();
+            if (entry.thumbnail_path.empty() && entry.mikupan_save
+                && std::filesystem::is_regular_file(captured_preview, error))
+            {
+                entry.thumbnail_path = captured_preview;
+            }
+
+            error.clear();
+            if (entry.thumbnail_path.empty()
+                && (std::filesystem::is_regular_file(original_preview, error)
+                    || MikuPan_RmlSaveLoadWriteOriginalPreview(
+                        original_preview, entry.header)))
+            {
+                entry.thumbnail_path = original_preview;
+            }
+            error.clear();
         }
-        error.clear();
 
         const auto modified = directory_entry.last_write_time(error);
         if (!error)
@@ -1970,6 +1947,13 @@ static std::string MikuPan_RmlSaveLoadItemRows(
 static std::string MikuPan_RmlSaveLoadThumbnailSource(
     const MikuPanSaveEntry& entry)
 {
+#ifdef _WIN32
+    if (entry.xbox_fatal_clear)
+    {
+        return MikuPan_FatalSavePreviewSource;
+    }
+#endif
+
     std::error_code error;
     if (!std::filesystem::is_regular_file(entry.thumbnail_path, error))
     {

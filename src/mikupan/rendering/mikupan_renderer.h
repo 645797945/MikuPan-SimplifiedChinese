@@ -436,6 +436,7 @@ void MikuPan_ClearSceneFeedbackFrameHistory(void);
 void MikuPan_SuppressNextSceneFeedbackFrameCapture(void);
 void MikuPan_CaptureSceneFeedbackFrame(void);
 unsigned int MikuPan_RequestPreviousBlurFrame(void);
+void MikuPan_ResetBlurFrameHistory(void);
 unsigned int MikuPan_GetSceneFeedbackTextureId(int age);
 int MikuPan_IsSceneFeedbackTextureValid(int age);
 void MikuPan_CapturePhotoFramebuffer(void);

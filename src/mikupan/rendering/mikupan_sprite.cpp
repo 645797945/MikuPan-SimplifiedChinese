@@ -1541,7 +1541,8 @@ bool MikuPan_RenderScreenCopyTriangles3DDirectUvGSAlpha(sceGsTex0 *tex,
     {
         const unsigned int previous = use_previous_blur_frame
             ? MikuPan_RequestPreviousBlurFrame() : 0;
-        if (!MikuPan_UpdateScreenCopyTexture(tex, false, previous))
+        const unsigned int source = previous != 0 ? previous : render_back_msaa.texture.id;
+        if (!MikuPan_UpdateScreenCopyTexture(tex, false, source))
         {
             return false;
         }

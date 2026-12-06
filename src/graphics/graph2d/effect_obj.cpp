@@ -1984,7 +1984,6 @@ void SetRenzFlare(EFFECT_CONT *ec)
 {
     static float flicker = 0.0f;
     sceVu0FVECTOR tpos;
-    sceVu0FVECTOR pos1;
     sceVu0FVECTOR vpos;
     sceVu0FVECTOR trot;
     #include "data/efrenz.h" // EFRENZ efrenz[9];
@@ -1996,18 +1995,26 @@ void SetRenzFlare(EFFECT_CONT *ec)
     if (ec->dat.uc8[1] & 1)
         ResetEffects(ec);
 
+    auto& view = nowcamera ? *nowcamera : camera;
     tpos[3] = 1.0f;
-    sceVu0ApplyMatrix(pos1, SgWSMtx, tpos);
-    if (!(pos1[3] > 0.00001f) || !MikuPan_IsFiniteFloat(pos1[3]))
+    sceVu0FVECTOR clip;
+    sceVu0ApplyMatrix(
+        clip, *reinterpret_cast<sceVu0FMATRIX *>(MikuPan_GetWorldClipView()), tpos);
+    if (!(clip[3] > 0.00001f) || !MikuPan_IsFiniteFloat(clip[3]))
         return;
-    sceVu0ScaleVector(pos1, pos1, 1.0f / pos1[3]);
+
+    const float ndc_x = clip[0] / clip[3];
+    const float ndc_y = clip[1] / clip[3];
+    const float ndc_z = clip[2] / clip[3];
+    if (!MikuPan_IsFiniteFloat(ndc_x) || !MikuPan_IsFiniteFloat(ndc_y) ||
+        !(ndc_z >= -1.0f && ndc_z <= 1.0f))
+        return;
 
     float camera_pitch;
     float camera_yaw;
-    Get2PosRot(camera.i, camera.p, &camera_pitch, &camera_yaw);
+    Get2PosRot(view.i, view.p, &camera_pitch, &camera_yaw);
     if (!MikuPan_IsFiniteFloat(camera_pitch) || !MikuPan_IsFiniteFloat(camera_yaw) ||
-        !MikuPan_IsFiniteFloat(trot[0]) || !MikuPan_IsFiniteFloat(trot[1]) ||
-        !MikuPan_IsFiniteFloat(pos1[0]) || !MikuPan_IsFiniteFloat(pos1[1]))
+        !MikuPan_IsFiniteFloat(trot[0]) || !MikuPan_IsFiniteFloat(trot[1]))
         return;
 
     const float player_pitch = std::remainder(trot[0], PI2) * (180.0f / PI);
@@ -2016,27 +2023,27 @@ void SetRenzFlare(EFFECT_CONT *ec)
         player_pitch - (camera_pitch * 180.0f) / PI + 180.0f, 360.0f)));
     const float yaw_delta = std::trunc(std::fabs(std::remainder(
         player_yaw - (camera_yaw * 180.0f) / PI, 360.0f)));
-    const float mx = pos1[0] - 2048.0f;
-    const float my = pos1[1] - 2048.0f;
+    float half_width, half_height;
+    MikuPan_GetFullScreenHalfExtent(&half_width, &half_height);
+    const float mx = ndc_x * half_width;
+    const float my = -ndc_y * half_height * 0.5f;
+    vpos[2] = ndc_z;
     if ((plyr_wrk.sta & 1) == 0)
     {
-        // Lens ghosts share the source point's scene-depth visibility.
+        // The PS2 compared the lamp to 31/32 of reversed depth at this pixel.
+        // Move its query along the view ray to keep that tolerance at the lens.
+        const float depth_scale = 31.0f / (32.0f - clip[3] / view.farz);
+        sceVu0FVECTOR query_pos = {
+            view.p[0] + (tpos[0] - view.p[0]) * depth_scale,
+            view.p[1] + (tpos[1] - view.p[1]) * depth_scale,
+            view.p[2] + (tpos[2] - view.p[2]) * depth_scale, 1.0f,
+        };
         const int visible = MikuPan_GPUDepthQueryPointVisibleWorldScreenQueued(
-            MIKUPAN_POINT_DEPTH_KEY_LENS_FLARE, player_light ? 0 : 1, 0, tpos,
+            MIKUPAN_POINT_DEPTH_KEY_LENS_FLARE, player_light ? 0 : 1, 0, query_pos,
             mx + PS2_CENTER_X, my + PS2_CENTER_Y * 0.5f);
         if (visible <= 0)
             return;
         vpos[2] = MikuPan_ConvertGsDepthToNDC(2.683945e+08f);
-    }
-    else
-    {
-        sceVu0FVECTOR clip;
-        sceVu0ApplyMatrix(clip, *reinterpret_cast<sceVu0FMATRIX *>(MikuPan_GetWorldClipView()), tpos);
-        if (!(clip[3] > 0.0f))
-            return;
-        vpos[2] = clip[2] / clip[3];
-        if (!MikuPan_IsFiniteFloat(vpos[2]) || vpos[2] < -1.0f || vpos[2] > 1.0f)
-            return;
     }
 
     if (stop_effects == 0)
@@ -2064,8 +2071,8 @@ void SetRenzFlare(EFFECT_CONT *ec)
     for (int i = 0; i < 9; ++i)
     {
         const auto &flare = efrenz[i];
-        vpos[0] = pos1[0] + mx * flare.lscl;
-        vpos[1] = pos1[1] + my * flare.lscl;
+        vpos[0] = 2048.0f + mx * (1.0f + flare.lscl);
+        vpos[1] = 2048.0f + my * (1.0f + flare.lscl);
         if (i == 3)
         {
             SetEffSQTex(0x16, vpos, 80.0f, 80.0f, 0xff, 0x80, 0x80,

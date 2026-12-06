@@ -300,6 +300,11 @@ typedef struct {
 
 static MoviePlaybackState g_movie_playback = {0};
 
+bool MikuPan_IsMoviePlaying()
+{
+    return g_movie_playback.active != 0;
+}
+
 #define IOP_BUFF_SIZE (12288 * 2)
 #define STACK_SIZE (16 * 1024)
 
@@ -464,6 +469,7 @@ static int beginMovPlayback(char *name, const char *local_path)
     }
 
     beginMovFadeIn();
+    MikuPan_ResetBlurFrameHistory();
 
     sceGsSyncPath(0, 0);
     sceGsResetPath();
@@ -865,6 +871,7 @@ static int stepMovPlayback(void)
 
 static void endMovPlayback(void)
 {
+    MikuPan_ResetBlurFrameHistory();
     termMov();
     memset(&g_movie_playback, 0, sizeof(g_movie_playback));
     ChangeThreadPriority(GetThreadId(), thread_id);

@@ -3,6 +3,9 @@
 
 #ifdef __cplusplus
 #include <vector>
+
+inline constexpr char MikuPan_FatalSavePreviewSource[] = "mikupan-fatal-save-preview://result";
+
 bool MikuPan_RmlSaveLoadBuildTransferPreview(unsigned mission, unsigned room, bool chapter,
                                            std::vector<unsigned char>& pixels);
 namespace Rml
