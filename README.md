@@ -49,7 +49,7 @@ Windows 版启动时直接读取 `MikuPan.exe` 同级的 `binary` 目录。安�
 启动时，程序会验证日版数据，将所需资源解包或转换到 `binary/.mikupan-xbox/` 本地缓存。对应版本的 `default.xbe` 为 1,851,392 字节，SHA-256 为 `54cff7979d5b77a86c68ba09f9efd90335b465e38d39865a2a3a941b2c405def`。
 
 <details>
-<summary>查看散文件清单（129 个文件，路径相对于 binary）</summary>
+<summary>查看散文件清单（130 个文件，路径相对于 binary）</summary>
 
 ```text
 default.xbe
@@ -154,6 +154,7 @@ Media/tim/hint/rea_31.xp2
 Media/tim/hint/rea_32.xp2
 Media/tim/hint/rea_33.xp2
 Media/tim/hint/rea_34.xp2
+Media/tim/m_slct_sty_dmy_j.xp2
 Media/tim/pl_stts_j.xp2
 Media/tim/s_mode_3rdclearbg_1_j.xp2
 Media/tim/s_mode_3rdclearbg_2_j.xp2
