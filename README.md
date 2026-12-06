@@ -26,7 +26,7 @@ MikuPan 是《零～zero～ / Fatal Frame》的 PlayStation®2 至 PC 原生移�
 
 ```text
 MikuPan-SimplifiedChinese/
-├─ MikuPan-SimplifiedChinese.exe
+├─ MikuPan.exe
 └─ binary/
    ├─ IMG_HD.BIN
    ├─ IMG_BD.BIN
@@ -35,13 +35,13 @@ MikuPan-SimplifiedChinese/
    └─ MOVIE2/
 ```
 
-Windows 版启动时直接读取 `MikuPan-SimplifiedChinese.exe` 同级的 `binary` 目录。安装时选中 ISO 后，安装程序会将光盘文件解包到该目录。
+Windows 版启动时直接读取 `MikuPan.exe` 同级的 `binary` 目录。安装时选中 ISO 后，安装程序会将光盘文件解包到该目录。
 
 首次运行会转换模型及二维纹理，并在配置目录生成 `IMG_TEX.BIN` 缓存。需要重新转换时，可删除该缓存后再次启动。
 
 ###  Xbox 独占内容
 
-日版 PS2 汉化游戏文件仍按上面的目录结构放置。体验 Xbox 新增内容时，还需自行准备日版 Xbox 光盘文件，任选以下一种方式放入 `MikuPan-SimplifiedChinese.exe` 同级的 `binary` 目录。
+日版 PS2 汉化游戏文件仍按上面的目录结构放置。体验 Xbox 新增内容时，还需自行准备日版 Xbox 光盘文件，任选以下一种方式放入 `MikuPan.exe` 同级的 `binary` 目录。
 
 - 将日版 Xbox 光盘镜像（`.iso` 或 `.xiso`）直接放入 `binary`。
 - 从同一张日版 Xbox 光盘中提取 `default.xbe` 和下列 `Media/` 文件。保留原相对路径，将 `default.xbe` 和 `Media/` 放在 `binary` 根目录。
@@ -202,7 +202,7 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_EU_VERSION=OFF
 cmake --build build --target MikuPan --parallel
 ```
 
-生成的可执行文件位于 `build/MikuPan-SimplifiedChinese/MikuPan-SimplifiedChinese.exe`。运行时请保留随构建生成的资源与依赖文件。
+生成的可执行文件位于 `build/MikuPan-SimplifiedChinese/MikuPan.exe`。运行时请保留随构建生成的资源与依赖文件。
 
 如需复用已生成的着色器字节码，可在 CMake 配置命令中加入 `-DMIKUPAN_COMPILE_SHADERS=OFF`。
 
