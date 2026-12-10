@@ -256,6 +256,9 @@ void MikuPan_RenderUntexturedSpriteDepthState(float *buffer, int depth_test,
 void MikuPan_RenderSprite3D(sceGsTex0 *tex, float* buffer);
 void MikuPan_RenderSprite3DWithState(sceGsTex0* tex, float* buffer,
                                      MikuPan_GPUBlendMode blend_mode);
+void MikuPan_RenderSprite3DWithStateDepth(sceGsTex0* tex, float* buffer,
+                                          unsigned long gs_alpha,
+                                          int depth_mode);
 void MikuPan_RenderSprite3DWithStateGSAlpha(sceGsTex0* tex, float* buffer,
                                             unsigned long gs_alpha);
 void MikuPan_RenderTexturedTriangles3D(sceGsTex0 *tex, float *buffer, int vertex_count);

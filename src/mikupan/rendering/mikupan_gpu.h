@@ -43,6 +43,7 @@ typedef enum MikuPan_GPUBlendMode
     MIKUPAN_GPU_BLEND_NORMAL = 0,
     MIKUPAN_GPU_BLEND_ADDITIVE,
     MIKUPAN_GPU_BLEND_SUBTRACTIVE,
+    MIKUPAN_GPU_BLEND_SRC_MINUS_DST_ALPHA,
     MIKUPAN_GPU_BLEND_SRC_TIMES_DST_ADD,
     /* The upper byte carries GS FIX until GPUSetBlendMode decodes it. */
     MIKUPAN_GPU_BLEND_FIXED_ALPHA,
@@ -64,6 +65,9 @@ typedef enum MikuPan_GSAlphaMode
 
     /* (Cd - 0) * As + Cd = destination boost */
     MIKUPAN_GS_ALPHA_DST_BOOST = 0x49,
+
+    /* (Cs - Cd) * As + 0 = contrast subtraction */
+    MIKUPAN_GS_ALPHA_SRC_MINUS_DST_ALPHA = 0x84,
 
 } MikuPan_GSAlphaMode;
 

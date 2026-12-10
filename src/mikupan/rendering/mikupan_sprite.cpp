@@ -101,6 +101,7 @@ static void MikuPan_RenderSpriteInternal(MikuPan_Rect src, MikuPan_Rect dst,
 static void MikuPan_RenderSprite2DInternal(sceGsTex0 *tex, float *buffer,
     int depth_enabled, int depth_write, unsigned int depth_func,
     int shader, MikuPan_GPUBlendMode blend_mode, int nearest_sampler);
+static GLenum MikuPan_GetDepthFuncForMode(int depth_mode);
 
 static int MikuPan_IsLate2DOverlayQueueActive(void)
 {
@@ -782,6 +783,13 @@ static void MikuPan_RenderSprite2DGSAlphaInternal(
                 MIKUPAN_GPU_BLEND_SUBTRACTIVE, nearest_sampler);
             break;
 
+        case MIKUPAN_GS_ALPHA_SRC_MINUS_DST_ALPHA:
+            /* Cs * As - Cd * As = (Cs - Cd) * As */
+            MikuPan_RenderSprite2DInternal(
+                tex, buffer, depth_test, depth_write, depth_func, SPRITE_SHADER,
+                MIKUPAN_GPU_BLEND_SRC_MINUS_DST_ALPHA, nearest_sampler);
+            break;
+
         case MIKUPAN_GS_ALPHA_ADDITIVE:
             /* Cs * As + Cd */
             MikuPan_RenderSprite2DInternal(
@@ -944,7 +952,8 @@ void MikuPan_RenderUntexturedSpriteDepthState(float *buffer, int depth_test,
 }
 
 static void MikuPan_RenderSprite3DInternal(sceGsTex0* tex, float* buffer,
-                                             MikuPan_GPUBlendMode blend_mode)
+                                             MikuPan_GPUBlendMode blend_mode,
+                                             int depth_mode)
 {
     float upload_buffer[4][12];
 
@@ -960,7 +969,7 @@ static void MikuPan_RenderSprite3DInternal(sceGsTex0* tex, float* buffer,
 
     MikuPan_SetRenderStateSprite3D();
     MikuPan_GPUSetDepthWrite(0);
-    MikuPan_GPUSetDepthFunc(GL_LEQUAL);
+    MikuPan_GPUSetDepthFunc(MikuPan_GetDepthFuncForMode(depth_mode));
     MikuPan_GPUSetBlendMode(1, blend_mode);
 
     MikuPan_StreamUploadFull(
@@ -975,13 +984,23 @@ static void MikuPan_RenderSprite3DInternal(sceGsTex0* tex, float* buffer,
 
 void MikuPan_RenderSprite3D(sceGsTex0* tex, float* buffer)
 {
-    MikuPan_RenderSprite3DInternal(tex, buffer, MIKUPAN_GPU_BLEND_NORMAL);
+    MikuPan_RenderSprite3DInternal(tex, buffer, MIKUPAN_GPU_BLEND_NORMAL,
+                                   MIKUPAN_DEPTH_LEQUAL);
 }
 
 void MikuPan_RenderSprite3DWithState(sceGsTex0* tex, float* buffer,
                                      MikuPan_GPUBlendMode blend_mode)
 {
-    MikuPan_RenderSprite3DInternal(tex, buffer, blend_mode);
+    MikuPan_RenderSprite3DInternal(tex, buffer, blend_mode,
+                                   MIKUPAN_DEPTH_LEQUAL);
+}
+
+void MikuPan_RenderSprite3DWithStateDepth(sceGsTex0* tex, float* buffer,
+                                          unsigned long gs_alpha,
+                                          int depth_mode)
+{
+    MikuPan_RenderSprite3DInternal(
+        tex, buffer, MikuPan_GPUBlendModeFromGSAlpha(gs_alpha), depth_mode);
 }
 
 void MikuPan_RenderSprite3DWithStateGSAlpha(sceGsTex0* tex, float* buffer,

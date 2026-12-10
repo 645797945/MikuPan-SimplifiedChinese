@@ -1665,10 +1665,10 @@ void Set3DPosTexure(sceVu0FMATRIX wlm, DRAW_ENV *de, int texno, float w, float h
             pbuf[ndpkt].fl32[2] = 0.0f;
             pbuf[ndpkt++].fl32[3] = 0.0f;
             
-            pbuf[ndpkt].fl32[0] = (float)r/255.0f;
-            pbuf[ndpkt].fl32[1] = (float)g/255.0f;
-            pbuf[ndpkt].fl32[2] = (float)b/255.0f;
-            pbuf[ndpkt++].fl32[3] = (float)a/128.0f;
+            pbuf[ndpkt].fl32[0] = MikuPan_ConvertOverbrightColor(r);
+            pbuf[ndpkt].fl32[1] = MikuPan_ConvertOverbrightColor(g);
+            pbuf[ndpkt].fl32[2] = MikuPan_ConvertOverbrightColor(b);
+            pbuf[ndpkt++].fl32[3] = MikuPan_ConvertScaleColor(a);
 
             pbuf[ndpkt].fl32[0] = (float)ivec[i][0];
             pbuf[ndpkt].fl32[1] = (float)ivec[i][1];
@@ -1679,7 +1679,15 @@ void Set3DPosTexure(sceVu0FMATRIX wlm, DRAW_ENV *de, int texno, float w, float h
             //pbuf[ndpkt++].ui32[3] = (i <= 1) ? 0x8000 : 0;
         }
 
-        MikuPan_RenderSprite3DWithStateGSAlpha((sceGsTex0*) &tx0, render_buffer, de->alpha);
+        const int gs_depth_test = (int)((de->test >> 17) & 0x3);
+        const int depth_mode = gs_depth_test == SCE_GS_DEPTH_ALWAYS
+            ? MIKUPAN_DEPTH_ALWAYS
+            : gs_depth_test == SCE_GS_DEPTH_GEQUAL
+                ? MIKUPAN_DEPTH_GEQUAL
+                : MIKUPAN_DEPTH_LEQUAL;
+
+        MikuPan_RenderSprite3DWithStateDepth(
+            (sceGsTex0*) &tx0, render_buffer, de->alpha, depth_mode);
         
         pbuf[bak].ui32[0] = ndpkt + DMAend - bak - 1;
     }

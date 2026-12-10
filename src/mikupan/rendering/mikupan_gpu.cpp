@@ -102,6 +102,10 @@ MikuPan_GPUBlendMode MikuPan_GPUBlendModeFromGSAlpha(u_long gs_alpha)
         case MIKUPAN_GS_ALPHA_DST_MINUS_SRC:
             return MIKUPAN_GPU_BLEND_SRC_TIMES_DST_ADD;
 
+        case MIKUPAN_GS_ALPHA_SRC_MINUS_DST_ALPHA:
+            /* (Cs - Cd) * As + 0, used by the PS2 contrast pass. */
+            return MIKUPAN_GPU_BLEND_SRC_MINUS_DST_ALPHA;
+
         case MIKUPAN_GS_ALPHA_NORMAL:
         default:
             return MIKUPAN_GPU_BLEND_NORMAL;
@@ -3336,6 +3340,13 @@ static SDL_GPUGraphicsPipeline* GetPipeline(unsigned int primitive)
             blend.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
             blend.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
             blend.color_blend_op = SDL_GPU_BLENDOP_REVERSE_SUBTRACT;
+            break;
+
+        case MIKUPAN_GPU_BLEND_SRC_MINUS_DST_ALPHA:
+            /* Cs * As - Cd * As = (Cs - Cd) * As */
+            blend.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+            blend.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+            blend.color_blend_op = SDL_GPU_BLENDOP_SUBTRACT;
             break;
 
         case MIKUPAN_GPU_BLEND_SRC_TIMES_DST_ADD:
