@@ -156,6 +156,7 @@ typedef struct
 #define MIKUPAN_DEPTH_LEQUAL 0
 #define MIKUPAN_DEPTH_ALWAYS 1
 #define MIKUPAN_DEPTH_GEQUAL 2
+#define MIKUPAN_DEPTH_GREATER 3
 
 SDL_AppResult MikuPan_Init();
 void MikuPan_SetupOpenGLContext();

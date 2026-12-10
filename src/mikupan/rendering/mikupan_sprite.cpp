@@ -1050,6 +1050,8 @@ static GLenum MikuPan_GetDepthFuncForMode(int depth_mode)
         return GL_ALWAYS;
     case MIKUPAN_DEPTH_GEQUAL:
         return GL_GEQUAL;
+    case MIKUPAN_DEPTH_GREATER:
+        return GL_GREATER;
     case MIKUPAN_DEPTH_LEQUAL:
     default:
         return GL_LEQUAL;
@@ -1220,11 +1222,10 @@ static int MikuPan_UpdateScreenCopyTexture(sceGsTex0 *tex, bool use_feedback = f
         g_screen_copy_uv_offset[1] +
         (PS2_CENTER_Y / (float)texture_h) * g_screen_copy_uv_scale[1];
 
-    MikuPan_GPUCopyTexture(source_texture,
-                           g_screen_copy_texture,
-                           copy_w,
-                           copy_h);
-    return 1;
+    return MikuPan_GPUCopyTexture(source_texture,
+                                  g_screen_copy_texture,
+                                  copy_w,
+                                  copy_h);
 }
 
 void MikuPan_RenderUntexturedTriangles3D(float *buffer, int vertex_count, int depth_mode, MikuPan_GPUBlendMode blend_mode)

@@ -3657,7 +3657,10 @@ int SetNewEneOut(int flag, u_char eneno, u_char type, float *bpos, float sc)
                         MIKUPAN_DEPTH_ALWAYS, MIKUPAN_GPU_BLEND_NORMAL);
                 }
 
-                if (!MikuPan_RenderScreenCopyTriangles3DDirectUvGSAlpha(
+                const int has_previous_blur_frame =
+                    MikuPan_RequestPreviousBlurFrame() != 0;
+                if (!has_previous_blur_frame ||
+                    !MikuPan_RenderScreenCopyTriangles3DDirectUvGSAlpha(
                         (sceGsTex0*)&overlay_tex0, &grid_ovl[0][0], outn,
                         MIKUPAN_DEPTH_ALWAYS,
                         SCE_GS_SET_ALPHA_1(SCE_GS_ALPHA_CS, SCE_GS_ALPHA_CD,

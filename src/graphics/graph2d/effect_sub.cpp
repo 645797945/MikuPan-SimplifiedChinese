@@ -1684,6 +1684,8 @@ void Set3DPosTexure(sceVu0FMATRIX wlm, DRAW_ENV *de, int texno, float w, float h
             ? MIKUPAN_DEPTH_ALWAYS
             : gs_depth_test == SCE_GS_DEPTH_GEQUAL
                 ? MIKUPAN_DEPTH_GEQUAL
+                : gs_depth_test == SCE_GS_DEPTH_GREATER
+                    ? MIKUPAN_DEPTH_GREATER
                 : MIKUPAN_DEPTH_LEQUAL;
 
         MikuPan_RenderSprite3DWithStateDepth(

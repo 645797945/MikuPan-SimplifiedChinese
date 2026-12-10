@@ -964,12 +964,11 @@ static void MikuPan_CopyCurrentSceneToTexture(unsigned int dst_texture_id,
         return;
     }
 
-    MikuPan_GPUCopyTexture(render_back_msaa.texture.id,
-                           dst_texture_id,
-                           render_back_msaa.texture.width,
-                           render_back_msaa.texture.height);
+    const int copied = MikuPan_GPUCopyTexture(
+        render_back_msaa.texture.id, dst_texture_id,
+        render_back_msaa.texture.width, render_back_msaa.texture.height);
 
-    if (valid_flag != NULL)
+    if (valid_flag != NULL && copied)
     {
         *valid_flag = 1;
     }
@@ -1016,10 +1015,13 @@ int MikuPan_CapturePauseScreen(u_int addr)
         return 0;
     }
 
-    MikuPan_GPUCopyTexture(render_back_msaa.texture.id,
-                           g_pause_capture_texture_id,
-                           render_back_msaa.texture.width,
-                           render_back_msaa.texture.height);
+    if (!MikuPan_GPUCopyTexture(render_back_msaa.texture.id,
+                                g_pause_capture_texture_id,
+                                render_back_msaa.texture.width,
+                                render_back_msaa.texture.height))
+    {
+        return 0;
+    }
 
     g_pause_capture_valid = 1;
     return 1;
@@ -1102,10 +1104,13 @@ int MikuPan_CaptureEnemyOutScreen(int slot)
         return 0;
     }
 
-    MikuPan_GPUCopyTexture(render_back_msaa.texture.id,
-                           g_enemy_out_capture_texture_id[slot],
-                           render_back_msaa.texture.width,
-                           render_back_msaa.texture.height);
+    if (!MikuPan_GPUCopyTexture(render_back_msaa.texture.id,
+                                g_enemy_out_capture_texture_id[slot],
+                                render_back_msaa.texture.width,
+                                render_back_msaa.texture.height))
+    {
+        return 0;
+    }
 
     g_enemy_out_capture_valid[slot] = 1;
     return 1;
@@ -1249,10 +1254,14 @@ void MikuPan_ApplyScreenNegative(void)
         return;
     }
 
-    MikuPan_GPUCopyTexture(render_back_msaa.texture.id,
-                           g_screen_negative_scene_copy_id,
-                           render_back_msaa.texture.width,
-                           render_back_msaa.texture.height);
+    if (!MikuPan_GPUCopyTexture(render_back_msaa.texture.id,
+                                g_screen_negative_scene_copy_id,
+                                render_back_msaa.texture.width,
+                                render_back_msaa.texture.height))
+    {
+        MikuPan_ClearScreenNegativeOverlay();
+        return;
+    }
 
     float quad[] = {
         0,1,0,0,   1,1,1,1,   -1,-1,0,1,
@@ -1349,11 +1358,9 @@ void MikuPan_CaptureSceneFeedbackFrame(void)
 
     if (g_scene_history_valid[0])
     {
-        MikuPan_GPUCopyTexture(g_scene_history_id[0],
-                               g_scene_history_id[1],
-                               render_back_msaa.texture.width,
-                               render_back_msaa.texture.height);
-        g_scene_history_valid[1] = 1;
+        g_scene_history_valid[1] = MikuPan_GPUCopyTexture(
+            g_scene_history_id[0], g_scene_history_id[1],
+            render_back_msaa.texture.width, render_back_msaa.texture.height);
     }
     else
     {

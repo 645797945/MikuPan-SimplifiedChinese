@@ -242,10 +242,10 @@ int MikuPan_GPUDepthQueryPointVisibleWorldScreenQueued(int kind,
                                                        const float world_pos[4],
                                                        float screen_x,
                                                        float screen_y);
-void MikuPan_GPUCopyTexture(unsigned int src_texture_id,
-                            unsigned int dst_texture_id,
-                            int width,
-                            int height);
+int MikuPan_GPUCopyTexture(unsigned int src_texture_id,
+                           unsigned int dst_texture_id,
+                           int width,
+                           int height);
 
 unsigned int MikuPan_GPURegisterVertexArray(int pipeline_type,
                                             unsigned int num_buffers,
