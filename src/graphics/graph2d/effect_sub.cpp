@@ -1679,17 +1679,8 @@ void Set3DPosTexure(sceVu0FMATRIX wlm, DRAW_ENV *de, int texno, float w, float h
             //pbuf[ndpkt++].ui32[3] = (i <= 1) ? 0x8000 : 0;
         }
 
-        const int gs_depth_test = (int)((de->test >> 17) & 0x3);
-        const int depth_mode = gs_depth_test == SCE_GS_DEPTH_ALWAYS
-            ? MIKUPAN_DEPTH_ALWAYS
-            : gs_depth_test == SCE_GS_DEPTH_GEQUAL
-                ? MIKUPAN_DEPTH_GEQUAL
-                : gs_depth_test == SCE_GS_DEPTH_GREATER
-                    ? MIKUPAN_DEPTH_GREATER
-                : MIKUPAN_DEPTH_LEQUAL;
-
-        MikuPan_RenderSprite3DWithStateDepth(
-            (sceGsTex0*) &tx0, render_buffer, de->alpha, depth_mode);
+        MikuPan_RenderSprite3DWithStateGSAlpha(
+            (sceGsTex0*) &tx0, render_buffer, de->alpha);
         
         pbuf[bak].ui32[0] = ndpkt + DMAend - bak - 1;
     }

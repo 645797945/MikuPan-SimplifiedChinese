@@ -995,14 +995,6 @@ void MikuPan_RenderSprite3DWithState(sceGsTex0* tex, float* buffer,
                                    MIKUPAN_DEPTH_LEQUAL);
 }
 
-void MikuPan_RenderSprite3DWithStateDepth(sceGsTex0* tex, float* buffer,
-                                          unsigned long gs_alpha,
-                                          int depth_mode)
-{
-    MikuPan_RenderSprite3DInternal(
-        tex, buffer, MikuPan_GPUBlendModeFromGSAlpha(gs_alpha), depth_mode);
-}
-
 void MikuPan_RenderSprite3DWithStateGSAlpha(sceGsTex0* tex, float* buffer,
                                             unsigned long gs_alpha)
 {
@@ -1050,8 +1042,6 @@ static GLenum MikuPan_GetDepthFuncForMode(int depth_mode)
         return GL_ALWAYS;
     case MIKUPAN_DEPTH_GEQUAL:
         return GL_GEQUAL;
-    case MIKUPAN_DEPTH_GREATER:
-        return GL_GREATER;
     case MIKUPAN_DEPTH_LEQUAL:
     default:
         return GL_LEQUAL;
