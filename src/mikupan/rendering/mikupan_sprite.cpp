@@ -1538,7 +1538,8 @@ bool MikuPan_RenderScreenCopyTriangles3DDirectUvGSAlpha(sceGsTex0 *tex,
                                                         int depth_mode,
                                                         u_long gs_alpha,
                                                         bool refresh_copy,
-                                                        bool use_previous_blur_frame)
+                                                         bool use_previous_blur_frame,
+                                                         unsigned int source_texture_override)
 {
     if (vertex_count <= 0 || MikuPan_ArePhotoCaptureScreenCopyEffectsSuppressed())
     {
@@ -1549,9 +1550,11 @@ bool MikuPan_RenderScreenCopyTriangles3DDirectUvGSAlpha(sceGsTex0 *tex,
 
     if (refresh_copy)
     {
-        const unsigned int previous = use_previous_blur_frame
+        const unsigned int previous = source_texture_override == 0 && use_previous_blur_frame
             ? MikuPan_RequestPreviousBlurFrame() : 0;
-        const unsigned int source = previous != 0 ? previous : render_back_msaa.texture.id;
+        const unsigned int source = source_texture_override != 0
+            ? source_texture_override
+            : previous != 0 ? previous : render_back_msaa.texture.id;
         if (!MikuPan_UpdateScreenCopyTexture(tex, false, source))
         {
             return false;

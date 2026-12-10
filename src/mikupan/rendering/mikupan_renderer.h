@@ -312,7 +312,8 @@ bool MikuPan_RenderScreenCopyTriangles3DDirectUvGSAlpha(sceGsTex0 *tex,
                                                         int depth_mode,
                                                         u_long gs_alpha,
                                                         bool refresh_copy = true,
-                                                        bool use_previous_blur_frame = false);
+                                                         bool use_previous_blur_frame = false,
+                                                         unsigned int source_texture_override = 0);
 void MikuPan_RenderScreenCopyTriangles3DScreenPos(sceGsTex0 *tex,
                                                    float *buffer,
                                                    int vertex_count,

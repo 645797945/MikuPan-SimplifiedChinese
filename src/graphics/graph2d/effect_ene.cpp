@@ -3657,15 +3657,16 @@ int SetNewEneOut(int flag, u_char eneno, u_char type, float *bpos, float sc)
                         MIKUPAN_DEPTH_ALWAYS, MIKUPAN_GPU_BLEND_NORMAL);
                 }
 
-                const int has_previous_blur_frame =
-                    MikuPan_RequestPreviousBlurFrame() != 0;
-                if (!has_previous_blur_frame ||
+                unsigned int capture_texture = 0;
+                const int has_capture = MikuPan_GetEnemyOutScreenCaptureTexture(
+                    eneno, &capture_texture, NULL, NULL);
+                if (!has_capture ||
                     !MikuPan_RenderScreenCopyTriangles3DDirectUvGSAlpha(
                         (sceGsTex0*)&overlay_tex0, &grid_ovl[0][0], outn,
                         MIKUPAN_DEPTH_ALWAYS,
                         SCE_GS_SET_ALPHA_1(SCE_GS_ALPHA_CS, SCE_GS_ALPHA_CD,
                                            SCE_GS_ALPHA_AS, SCE_GS_ALPHA_CD, 0),
-                        true, true))
+                        true, false, capture_texture))
                 {
                     if (!MikuPan_RenderEnemyOutScreenCaptureTriangles(
                             eneno, &grid_ovl[0][0], outn, MIKUPAN_DEPTH_ALWAYS,
