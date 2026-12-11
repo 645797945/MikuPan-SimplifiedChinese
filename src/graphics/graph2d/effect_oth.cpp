@@ -331,8 +331,8 @@ static void EffectTransformPoint(sceVu0FVECTOR out,
              + (m[0][3][3] * in[3]);
 }
 
-static void EffectWriteGhostAuraSprite(
-    float vertices[6][12],
+static void EffectWriteGhostGlowQuad(
+    float *vertices,
     float window_w,
     float window_h,
     float center_x,
@@ -346,9 +346,8 @@ static void EffectWriteGhostAuraSprite(
     float a)
 {
     static const int quad_indices[6] = {0, 1, 2, 1, 3, 2};
-    int i;
 
-    for (i = 0; i < 6; i++)
+    for (int i = 0; i < 6; ++i)
     {
         const int corner = quad_indices[i];
         const int u = corner % 2;
@@ -356,152 +355,23 @@ static void EffectWriteGhostAuraSprite(
         float ndc[2];
         const float gs_x = center_x + (u ? half_width : -half_width);
         const float gs_y = center_y + (v ? half_height : -half_height);
+        float *vertex = vertices + i * 12;
 
         MikuPan_ConvertPs2GSCoordToNDC(ndc, window_w, window_h, gs_x, gs_y);
 
-        vertices[i][0] = (float)u;
-        vertices[i][1] = (float)v;
-        vertices[i][2] = 0.0f;
-        vertices[i][3] = 0.0f;
-        vertices[i][4] = r;
-        vertices[i][5] = g;
-        vertices[i][6] = b;
-        vertices[i][7] = a;
-        vertices[i][8] = ndc[0];
-        vertices[i][9] = ndc[1];
-        vertices[i][10] = depth;
-        vertices[i][11] = 1.0f;
+        vertex[0] = (float)u;
+        vertex[1] = (float)v;
+        vertex[2] = 0.0f;
+        vertex[3] = 0.0f;
+        vertex[4] = r;
+        vertex[5] = g;
+        vertex[6] = b;
+        vertex[7] = a;
+        vertex[8] = ndc[0];
+        vertex[9] = ndc[1];
+        vertex[10] = depth;
+        vertex[11] = 1.0f;
     }
-}
-
-static void EffectDrawGhostBlueAura(
-    const sceVu0FMATRIX *local_screen,
-    const sceVu0FMATRIX *gl_local_clip,
-    int type,
-    const HEAT_HAZE *hh,
-    float size,
-    float r,
-    float g,
-    float b,
-    float a)
-{
-    sceVu0FVECTOR local_center = {0.0f, -10.0f, 0.0f, 1.0f};
-    sceVu0FVECTOR screen_center;
-    sceVu0FVECTOR clip_center;
-    sceGsTex0 *halo_texture;
-    float outer_vertices[6][12];
-    float core_vertices[6][12];
-    float window_w;
-    float window_h;
-    float pixel_radius;
-    float density;
-    float input_alpha;
-    float halo_alpha;
-    float core_alpha;
-    float base_r;
-    float base_g;
-    float base_b;
-    float halo_r;
-    float halo_g;
-    float halo_b;
-    float core_r;
-    float core_g;
-    float core_b;
-    float center_x;
-    float center_y;
-    float depth;
-    float outer_half_width;
-    float outer_half_height;
-    float core_half_width;
-    float core_half_height;
-    float gray;
-    int halo_texture_index;
-
-    if ((type != 10 && type != 11) ||
-        MikuPan_ArePhotoCaptureScreenCopyEffectsSuppressed() ||
-        hh == NULL || hh->disp <= 0 || hh->max <= 0 ||
-        size <= 0.0f || camera.fov <= 0.0f)
-    {
-        return;
-    }
-
-    window_w = (float)MikuPan_GetWindowWidth();
-    window_h = (float)MikuPan_GetWindowHeight();
-    if (window_w <= 0.0f || window_h <= 0.0f)
-    {
-        return;
-    }
-
-    EffectTransformPoint(screen_center, local_screen, local_center);
-    EffectTransformPoint(clip_center, gl_local_clip, local_center);
-    if (screen_center[3] <= 0.0f || clip_center[3] <= 0.0f)
-    {
-        return;
-    }
-
-    center_x = screen_center[0] / screen_center[3];
-    center_y = screen_center[1] / screen_center[3];
-    depth = clip_center[2] / clip_center[3];
-    pixel_radius = ((size * 3.8f) / camera.fov) / screen_center[3];
-    if (pixel_radius <= 0.0f)
-    {
-        return;
-    }
-
-    density = (float)hh->disp / (float)hh->max;
-    density = density < 1.0f ? density : 1.0f;
-    input_alpha = MikuPan_ConvertScaleColor(EffectClampColor((int)a));
-    input_alpha = input_alpha < 1.0f ? input_alpha : 1.0f;
-    halo_alpha = input_alpha * density * (type == 10 ? 0.55f : 0.48f);
-    core_alpha = input_alpha * density * (type == 10 ? 0.58f : 0.72f);
-
-    base_r = MikuPan_ConvertOverbrightColor(EffectClampColor((int)r));
-    base_g = MikuPan_ConvertOverbrightColor(EffectClampColor((int)g));
-    base_b = MikuPan_ConvertOverbrightColor(EffectClampColor((int)b));
-    if (monochrome_mode != 0)
-    {
-        gray = (base_r + base_g + base_b) / 3.0f;
-        halo_r = halo_g = halo_b = gray * 0.4f;
-        core_r = core_g = core_b = gray * 0.65f;
-    }
-    else
-    {
-        halo_r = base_r * 0.12f;
-        halo_g = base_g * 0.34f;
-        halo_b = base_b * 0.9f;
-        core_r = fmaxf(base_r * 0.3f, 0.55f);
-        core_g = fmaxf(base_g * 0.58f, 0.72f);
-        core_b = fmaxf(base_b * 0.8f, 0.95f);
-    }
-
-    outer_half_width = pixel_radius * (type == 10 ? 3.6f : 3.1f);
-    outer_half_height = pixel_radius * (type == 10 ? 7.0f : 6.0f);
-    core_half_width = pixel_radius * (type == 10 ? 0.9f : 0.8f);
-    core_half_height = pixel_radius * (type == 10 ? 1.8f : 1.6f);
-    outer_half_width = fminf(outer_half_width, window_w * 0.45f);
-    outer_half_height = fminf(outer_half_height, window_h * 0.45f);
-    core_half_width = fminf(core_half_width, outer_half_width);
-    core_half_height = fminf(core_half_height, outer_half_height);
-
-    halo_texture_index = 0x16 + monochrome_mode;
-    halo_texture = (sceGsTex0 *)&effdat[halo_texture_index].tex0;
-
-    // Layer the game's soft halo texture to form a broad blue field and a pale center.
-    EffectWriteGhostAuraSprite(
-        outer_vertices, window_w, window_h, center_x, center_y,
-        outer_half_width, outer_half_height, depth,
-        halo_r, halo_g, halo_b, halo_alpha);
-    EffectWriteGhostAuraSprite(
-        core_vertices, window_w, window_h, center_x, center_y,
-        core_half_width, core_half_height, depth,
-        core_r, core_g, core_b, core_alpha);
-
-    MikuPan_RenderTexturedTriangles3DWithState(
-        halo_texture, &outer_vertices[0][0], 6,
-        MIKUPAN_DEPTH_GEQUAL, MIKUPAN_GPU_BLEND_ADDITIVE);
-    MikuPan_RenderTexturedTriangles3DWithState(
-        halo_texture, &core_vertices[0][0], 6,
-        MIKUPAN_DEPTH_GEQUAL, MIKUPAN_GPU_BLEND_ADDITIVE);
 }
 
 static unsigned int EffectGetClipFlags(const sceVu0FVECTOR v)
@@ -1613,21 +1483,32 @@ int draw_distortion_particles(sceVu0FMATRIX *local_screen,
     float window_w;
     float window_h;
     int render_vertices;
+    int ghost_glow_vertices;
     int depth_mode;
+    int draw_ghost_glow;
     MikuPan_GPUBlendMode blend_mode;
     int can_render_gl;
+    sceGsTex0 *ghost_glow_texture;
     static float textured_render_buffer[DISTORTION_PARTICLE_MAX_VERTICES][12];
     static float untextured_render_buffer[DISTORTION_PARTICLE_MAX_VERTICES][8];
+    static float ghost_glow_render_buffer[DISTORTION_PARTICLE_MAX_VERTICES][12];
 
     (void)fr;
     p = (sceVu0FVECTOR *)particles;
     window_w = (float)MikuPan_GetWindowWidth();
     window_h = (float)MikuPan_GetWindowHeight();
     render_vertices = 0;
+    ghost_glow_vertices = 0;
     depth_mode = MIKUPAN_DEPTH_LEQUAL;
     blend_mode = type != 13 ? MIKUPAN_GPU_BLEND_ADDITIVE
                             : MIKUPAN_GPU_BLEND_NORMAL;
     can_render_gl = window_w > 0.0f && window_h > 0.0f;
+    draw_ghost_glow = can_render_gl &&
+                      (type == 10 || type == 11) &&
+                      !MikuPan_ArePhotoCaptureScreenCopyEffectsSuppressed();
+    ghost_glow_texture = draw_ghost_glow
+                             ? (sceGsTex0 *)&effdat[0x16 + monochrome_mode].tex0
+                             : NULL;
     distortion_tex0 = SCE_GS_SET_TEX0_1(0x1a40, 10, SCE_GS_PSMCT32, 10, 8, 0, SCE_GS_MODULATE, 0, SCE_GS_PSMCT32, 0, 0, 0);
 
     switch (type)
@@ -1856,6 +1737,58 @@ int draw_distortion_particles(sceVu0FMATRIX *local_screen,
 
                         render_vertices++;
                     }
+
+                    /* Keep the soft light attached to each particle projection. */
+                    if (draw_ghost_glow && dtex != 0 &&
+                        ghost_glow_vertices + 12 <= DISTORTION_PARTICLE_MAX_VERTICES &&
+                        vf9[0] > 0.0f && vf9[1] > 0.0f)
+                    {
+                        const float outer_half_width = fminf(
+                            vf9[0] * (type == 10 ? 2.4f : 2.1f),
+                            window_w * 0.045f);
+                        const float outer_half_height = fminf(
+                            vf9[1] * (type == 10 ? 4.8f : 4.2f),
+                            window_h * 0.045f);
+                        const float core_half_width = outer_half_width * 0.42f;
+                        const float core_half_height = outer_half_height * 0.42f;
+                        const float outer_alpha = ca * (type == 10 ? 0.10f : 0.16f);
+                        const float core_alpha = ca * (type == 10 ? 0.025f : 0.055f);
+                        float outer_r;
+                        float outer_g;
+                        float outer_b;
+                        float core_r;
+                        float core_g;
+                        float core_b;
+
+                        if (monochrome_mode != 0)
+                        {
+                            outer_r = outer_g = outer_b = cr * 0.4f;
+                            core_r = core_g = core_b = cr * 0.65f;
+                        }
+                        else
+                        {
+                            outer_r = cr * 0.12f;
+                            outer_g = cg * 0.34f;
+                            outer_b = cb * 0.9f;
+                            core_r = fmaxf(cr * 0.3f, 0.55f);
+                            core_g = fmaxf(cg * 0.58f, 0.72f);
+                            core_b = fmaxf(cb * 0.8f, 0.95f);
+                        }
+
+                        EffectWriteGhostGlowQuad(
+                            &ghost_glow_render_buffer[ghost_glow_vertices][0],
+                            window_w, window_h, tmp[0], tmp[1],
+                            outer_half_width, outer_half_height, gl_z,
+                            outer_r, outer_g, outer_b, outer_alpha);
+                        ghost_glow_vertices += 6;
+
+                        EffectWriteGhostGlowQuad(
+                            &ghost_glow_render_buffer[ghost_glow_vertices][0],
+                            window_w, window_h, tmp[0], tmp[1],
+                            core_half_width, core_half_height, gl_z,
+                            core_r, core_g, core_b, core_alpha);
+                        ghost_glow_vertices += 6;
+                    }
                 }
 
                 if (ps2_visible)
@@ -2014,6 +1947,16 @@ int draw_distortion_particles(sceVu0FMATRIX *local_screen,
                 depth_mode,
                 blend_mode);
         }
+    }
+
+    if (ghost_glow_vertices > 0)
+    {
+        MikuPan_RenderTexturedTriangles3DWithState(
+            ghost_glow_texture,
+            &ghost_glow_render_buffer[0][0],
+            ghost_glow_vertices,
+            MIKUPAN_DEPTH_GEQUAL,
+            MIKUPAN_GPU_BLEND_ADDITIVE);
     }
 
     return num;
@@ -2324,8 +2267,6 @@ void* ContHeatHaze(void *addr, int type, float *pos, float *pos2, int st, float 
         pcnt1 = pcnt1 + f > PI ? pcnt1 + f - PI2 : pcnt1 + f;
 
         hh->disp = draw_distortion_particles(&local_screen, &local_clip, &gl_local_clip, sys_wrk.count % 2, 200, hh->particles, 0x40, (size * escl) / camera.fov, fw1, type);
-        EffectDrawGhostBlueAura(
-            &local_screen, &gl_local_clip, type, hh, size, r, g, b, a);
     } break;
     case 11: {
         float fx;
@@ -2347,8 +2288,6 @@ void* ContHeatHaze(void *addr, int type, float *pos, float *pos2, int st, float 
         pcnt1 = pcnt1 + f > PI ? pcnt1 + f - PI2 : pcnt1 + f;
 
         hh->disp = draw_distortion_particles(&local_screen, &local_clip, &gl_local_clip, sys_wrk.count % 2, 200, hh->particles, 0x40, (size * escl) / camera.fov, fw1, type);
-        EffectDrawGhostBlueAura(
-            &local_screen, &gl_local_clip, type, hh, size, r, g, b, a);
     } break;
     }
 
