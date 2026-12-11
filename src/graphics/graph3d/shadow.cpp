@@ -1,5 +1,6 @@
 #include "shadow.h"
 #include "common.h"
+#include "enums.h"
 #include "typedefs.h"
 
 #include "ee/eestruct.h"
@@ -7,6 +8,7 @@
 #include "sce/libvu0.h"
 
 #include "graphics/graph3d/libsg.h"
+#include "graphics/graph3d/load3d.h"
 #include "graphics/graph3d/sgdma.h"
 #include "graphics/graph3d/sgsu.h"
 #include "graphics/graph3d/sgsup.h"
@@ -468,7 +470,7 @@ static float *GetPreparedShadowPositions(u_int *vuvn_prim, u_int *write_p)
     return (float *) (write_p - ((int) vh->vnum * 4));
 }
 
-static void ShadowModelMesh(u_int *prim, SgCOORDUNIT *coordinate)
+static void ShadowModelMesh(u_int *prim, SgCOORDUNIT *coordinate, bool courtyard_stone_caster)
 {
     int mtype;
     u_int *read_p;
@@ -527,9 +529,13 @@ static void ShadowModelMesh(u_int *prim, SgCOORDUNIT *coordinate)
             }
             else
             {
+                // The roped stones' textured caster contains packed positions and
+                // uses the T field's ADC flag to skip triangles between rope segments.
+                const bool packed_shadow_positions = courtyard_stone_caster &&
+                    mtype == 0x02 && vuvn->vtype == 0;
                 MikuPan_RenderMeshType0x2((SGDPROCUNITHEADER *) vuvnprim,
                     (SGDPROCUNITHEADER *) prim,
-                    GetPreparedShadowPositions(vuvnprim, read_p));
+                    GetPreparedShadowPositions(vuvnprim, read_p), packed_shadow_positions);
             }
 
             read_p[0] = 0x14000000 | ((u_int) SHADOWDRAWTYPE2 >> 3);
@@ -578,7 +584,7 @@ static void ShadowModelMesh(u_int *prim, SgCOORDUNIT *coordinate)
     }
 }
 
-void DrawShadowModelPrim(u_int *prim)
+static void DrawShadowModelPrim(u_int *prim, bool courtyard_stone_caster)
 {
     u_int *read_p;
     SgCOORDUNIT *coordinate = nullptr;
@@ -596,7 +602,7 @@ void DrawShadowModelPrim(u_int *prim)
                 vuvnprim = prim;
                 break;
             case 1:
-                ShadowModelMesh(prim, coordinate);
+                ShadowModelMesh(prim, coordinate, courtyard_stone_caster);
                 break;
             case 3:
                 if (prim[3] != 0)
@@ -698,6 +704,8 @@ void DrawShadowModel(void *sgd_top, int pnum)
     HeaderSection *hs;
 
     hs = (HeaderSection *) sgd_top;
+    const bool is_courtyard_model = sgd_top == room_addr_tbl[R016_NAKANIWA].sh_sgd;
+    constexpr int courtyard_stone_group = 4;
 
     /// Publish the owning SGD for the mesh cache. The shadow caster / receiver
     /// passes key their cached GPU buffers on (pPUHead, sgd_top); without this
@@ -722,8 +730,8 @@ void DrawShadowModel(void *sgd_top, int pnum)
 
         for (i = 1; i < blocksm; i++)
         {
-            //DrawShadowModelPrim((u_int *) pk[i]);
-            DrawShadowModelPrim(GetTopProcUnitHeaderPtr(hs, i));
+            DrawShadowModelPrim(GetTopProcUnitHeaderPtr(hs, i),
+                                is_courtyard_model && i == courtyard_stone_group);
         }
     }
     else if (pnum == 0)
@@ -733,8 +741,8 @@ void DrawShadowModel(void *sgd_top, int pnum)
     }
     else
     {
-        //DrawShadowModelPrim((u_int *) pk[pnum]);
-        DrawShadowModelPrim(GetTopProcUnitHeaderPtr(hs, pnum));
+        DrawShadowModelPrim(GetTopProcUnitHeaderPtr(hs, pnum),
+                            is_courtyard_model && pnum == courtyard_stone_group);
     }
 }
 

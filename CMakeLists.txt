@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(MikuPan-SimplifiedChinese VERSION 0.1.0 LANGUAGES C CXX)
+project(MikuPan-SimplifiedChinese VERSION 0.1.1 LANGUAGES C CXX)
 
 set(MIKUPAN_DISPLAY_VERSION "${PROJECT_VERSION} beta")
 set(MIKUPAN_REPOSITORY_URL "https://github.com/kasumi-ko/mikupan-simplifiedchinese")
@@ -419,6 +419,10 @@ endif()
 set(MIKUPAN_GENERATED_DIR ${CMAKE_BINARY_DIR}/generated)
 file(MAKE_DIRECTORY ${MIKUPAN_GENERATED_DIR})
 configure_file(cmake/mikupan_version.h.in ${MIKUPAN_GENERATED_DIR}/mikupan_version.h @ONLY)
+if(WIN32)
+    set_source_files_properties("${APP_ICON_RESOURCE_WINDOWS}" PROPERTIES
+        OBJECT_DEPENDS "${MIKUPAN_GENERATED_DIR}/mikupan_version.h")
+endif()
 
 if(BUILD_EU_VERSION)
     set(MIKUPAN_DATA_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/data_eu")
@@ -542,6 +546,11 @@ if(NOT ANDROID)
                 COMMAND ${CMAKE_COMMAND} -E copy_directory
                 "${FFMPEG_ROOT}/bin"
                 $<TARGET_FILE_DIR:MikuPan>
+                COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:MikuPan>/installer"
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${CMAKE_CURRENT_SOURCE_DIR}/installer/beforeyoubuild.md"
+                "$<TARGET_FILE_DIR:MikuPan>/installer/beforeyoubuild.md"
+                VERBATIM
         )
     endif()
 endif()

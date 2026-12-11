@@ -1455,6 +1455,8 @@ int draw_distortion_particles(sceVu0FMATRIX *local_screen,
     blend_mode = type != 13 ? MIKUPAN_GPU_BLEND_ADDITIVE
                             : MIKUPAN_GPU_BLEND_NORMAL;
     can_render_gl = window_w > 0.0f && window_h > 0.0f;
+    const bool draw_ghost_core = (type == 10 || type == 11)
+                              && !MikuPan_ArePhotoCaptureScreenCopyEffectsSuppressed();
     distortion_tex0 = SCE_GS_SET_TEX0_1(0x1a40, 10, SCE_GS_PSMCT32, 10, 8, 0, SCE_GS_MODULATE, 0, SCE_GS_PSMCT32, 0, 0, 0);
 
     switch (type)
@@ -1670,6 +1672,23 @@ int draw_distortion_particles(sceVu0FMATRIX *local_screen,
                                 src_x[v], src_y[v],
                                 gl_z,
                                 cr, cg, cb, alpha);
+
+                            if (draw_ghost_core)
+                            {
+                                // Approximate the PS2's blue highlights when the
+                                // sampled PC scene is too dark to brighten by modulation.
+                                constexpr float core_size = 0.6f;
+                                const float x = dst_x[0] + (dst_x[v] - dst_x[0]) * core_size;
+                                const float y = dst_y[0] + (dst_y[v] - dst_y[0]) * core_size;
+                                const bool monochrome = monochrome_mode != 0;
+
+                                EffectWriteDistortionUntexturedVertex(
+                                    untextured_render_buffer[render_vertices],
+                                    window_w, window_h, x, y, gl_z,
+                                    cr * (monochrome ? 0.4f : 0.26f),
+                                    cg * (monochrome ? 0.4f : 0.55f),
+                                    cb * (monochrome ? 0.4f : 1.2f), alpha);
+                            }
                         }
                         else
                         {
@@ -1832,7 +1851,8 @@ int draw_distortion_particles(sceVu0FMATRIX *local_screen,
                 blend_mode,
                 type == 9);
         }
-        else
+
+        if (dtex == 0 || draw_ghost_core)
         {
             MikuPan_RenderUntexturedTriangles3D(
                 &untextured_render_buffer[0][0],
@@ -6515,7 +6535,7 @@ void SetPond()
         txw[i].alp = ((0x80 - (txw[i].fg / 2) & 0xffff) / 2) + 0x40;
 
         sceVu0RotTransPers(txw[i].iv, slm, wfv, 1);
-        sceVu0RotTransPersF(gl_pos[i], gl_slm, wfv, 0);
+        sceVu0ApplyMatrix(gl_pos[i], gl_slm, wfv);
 
         txw[i].cl = 1;
 
@@ -6547,6 +6567,17 @@ void SetPond()
         float tex_h = EffectTextureHeight(water_tex);
         float water_buffer[32 * 6][12];
 
+        // The Xbox pond submits complete strips. Keep clip-space W so the GPU
+        // clips triangles spanning the camera instead of dropping entire cells.
+        const auto write_vertex = [&](float *dst, int index)
+        {
+            const TEX_WORK &vertex = txw[index];
+            EffectWriteWaterVertex(dst, vertex.tx, vertex.ty, tex_w, tex_h,
+                                   0x80, 0x80, 0x80, vertex.alp, vertex.fg,
+                                   0x0a, 0x0a, 0x0a, gl_pos[index]);
+            dst[11] = gl_pos[index][3];
+        };
+
         for (i = 0; i < pnumh; i++)
         {
             int out = 0;
@@ -6558,22 +6589,16 @@ void SetPond()
                 int v01 = v00 + vnumw;
                 int v11 = v01 + 1;
 
-                if (txw[v00].cl && txw[v01].cl && txw[v10].cl)
-                {
-                    EffectWriteWaterVertex(&water_buffer[out++][0], txw[v00].tx, txw[v00].ty, tex_w, tex_h, 0x80, 0x80, 0x80, txw[v00].alp, txw[v00].fg, 0x0a, 0x0a, 0x0a, gl_pos[v00]);
-                    EffectWriteWaterVertex(&water_buffer[out++][0], txw[v01].tx, txw[v01].ty, tex_w, tex_h, 0x80, 0x80, 0x80, txw[v01].alp, txw[v01].fg, 0x0a, 0x0a, 0x0a, gl_pos[v01]);
-                    EffectWriteWaterVertex(&water_buffer[out++][0], txw[v10].tx, txw[v10].ty, tex_w, tex_h, 0x80, 0x80, 0x80, txw[v10].alp, txw[v10].fg, 0x0a, 0x0a, 0x0a, gl_pos[v10]);
-                }
-
-                if (txw[v01].cl && txw[v10].cl && txw[v11].cl)
-                {
-                    EffectWriteWaterVertex(&water_buffer[out++][0], txw[v01].tx, txw[v01].ty, tex_w, tex_h, 0x80, 0x80, 0x80, txw[v01].alp, txw[v01].fg, 0x0a, 0x0a, 0x0a, gl_pos[v01]);
-                    EffectWriteWaterVertex(&water_buffer[out++][0], txw[v10].tx, txw[v10].ty, tex_w, tex_h, 0x80, 0x80, 0x80, txw[v10].alp, txw[v10].fg, 0x0a, 0x0a, 0x0a, gl_pos[v10]);
-                    EffectWriteWaterVertex(&water_buffer[out++][0], txw[v11].tx, txw[v11].ty, tex_w, tex_h, 0x80, 0x80, 0x80, txw[v11].alp, txw[v11].fg, 0x0a, 0x0a, 0x0a, gl_pos[v11]);
-                }
+                write_vertex(water_buffer[out++], v00);
+                write_vertex(water_buffer[out++], v01);
+                write_vertex(water_buffer[out++], v10);
+                write_vertex(water_buffer[out++], v01);
+                write_vertex(water_buffer[out++], v10);
+                write_vertex(water_buffer[out++], v11);
             }
 
-            MikuPan_RenderTexturedTriangles3D((sceGsTex0 *)&effdat[water_tex].tex0, &water_buffer[0][0], out);
+            MikuPan_RenderTexturedTriangles3D(
+                (sceGsTex0 *)&effdat[water_tex].tex0, &water_buffer[0][0], out, true);
         }
     }
 
