@@ -331,138 +331,6 @@ static void EffectTransformPoint(sceVu0FVECTOR out,
              + (m[0][3][3] * in[3]);
 }
 
-struct GhostAuraParticle
-{
-    float x, y;
-    float radius_x, radius_y;
-    float depth, alpha;
-};
-
-static void RenderGhostAura(const GhostAuraParticle *particles, int count,
-                            float window_w, float window_h, int depth_mode)
-{
-    // Sample the overlapping falloff of the GS feedback fans in their projected
-    // bounds. A bounded grid keeps the effect local and resolution independent.
-    constexpr int grid_size = 33;
-    constexpr int grid_cells = grid_size - 1;
-    struct Sample
-    {
-        float weight;
-        float weighted_depth;
-    };
-    Sample samples[grid_size][grid_size] = {};
-    float left = particles[0].x, right = left;
-    float top = particles[0].y, bottom = top;
-
-    for (int i = 0; i < count; ++i)
-    {
-        const GhostAuraParticle &p = particles[i];
-        left = fminf(left, p.x - p.radius_x);
-        right = fmaxf(right, p.x + p.radius_x);
-        top = fminf(top, p.y - p.radius_y);
-        bottom = fmaxf(bottom, p.y + p.radius_y);
-    }
-
-    const float step_x = (right - left) / grid_cells;
-    const float step_y = (bottom - top) / grid_cells;
-    for (int i = 0; i < count; ++i)
-    {
-        const GhostAuraParticle &p = particles[i];
-        const int x0 = (int)ceilf((p.x - p.radius_x - left) / step_x);
-        const int x1 = (int)floorf((p.x + p.radius_x - left) / step_x);
-        const int y0 = (int)ceilf((p.y - p.radius_y - top) / step_y);
-        const int y1 = (int)floorf((p.y + p.radius_y - top) / step_y);
-
-        for (int y = y0 > 0 ? y0 : 0; y <= y1 && y < grid_size; ++y)
-        {
-            const float dy = (top + y * step_y - p.y) / p.radius_y;
-            for (int x = x0 > 0 ? x0 : 0; x <= x1 && x < grid_size; ++x)
-            {
-                const float dx = (left + x * step_x - p.x) / p.radius_x;
-                const float falloff = fmaxf(1.0f - dx * dx - dy * dy, 0.0f);
-                const float weight = p.alpha * falloff * falloff;
-                samples[y][x].weight += weight;
-                samples[y][x].weighted_depth += weight * p.depth;
-            }
-        }
-    }
-
-    float peak = 0.0f;
-    for (const auto &row : samples)
-    {
-        for (const Sample &sample : row)
-        {
-            peak = fmaxf(peak, sample.weight);
-        }
-    }
-
-    // Use an absolute floor so a weak, isolated particle cannot generate a
-    // full-strength core. Normalizing above the floor limits strong overlaps.
-    if (peak <= 0.07f)
-    {
-        return;
-    }
-
-    const float range = fmaxf(peak, 0.20f);
-    const float strength = fminf((peak - 0.07f) / 0.14f, 1.0f);
-    float grid[grid_size][grid_size][8];
-    for (int y = 0; y < grid_size; ++y)
-    {
-        for (int x = 0; x < grid_size; ++x)
-        {
-            const Sample &sample = samples[y][x];
-            const float density = sample.weight / range;
-            const float halo = fmaxf(density - 0.14f, 0.0f);
-            const float core = fminf(fmaxf((density - 0.56f) / 0.44f, 0.0f), 1.0f);
-            const float white = 0.96f * core * core * (3.0f - 2.0f * core);
-            const float blue = 0.52f * halo * halo;
-            const float r = strength * (white + blue * 0.20f);
-            const float g = strength * (white + blue * 0.36f);
-            const float b = strength * (white + blue);
-            const float gray = (r + g + b) / 3.0f;
-            const float depth = sample.weight > 0.0f
-                ? sample.weighted_depth / sample.weight
-                : particles[0].depth;
-
-            EffectWriteDistortionUntexturedVertex(
-                grid[y][x], window_w, window_h,
-                left + x * step_x, top + y * step_y,
-                depth,
-                monochrome_mode ? gray : r, monochrome_mode ? gray : g,
-                monochrome_mode ? gray : b, r > 0.0f ? 1.0f : 0.0f);
-        }
-    }
-
-    // RGB already contains the falloff. Use unit blend alpha through the mesh
-    // so its low-intensity edges interpolate only once.
-    static float vertices[grid_cells * grid_cells * 6][8];
-    int vertex_count = 0;
-    for (int y = 0; y < grid_cells; ++y)
-    {
-        for (int x = 0; x < grid_cells; ++x)
-        {
-            const float *tl = grid[y][x];
-            const float *tr = grid[y][x + 1];
-            const float *bl = grid[y + 1][x];
-            const float *br = grid[y + 1][x + 1];
-            if (tl[3] + tr[3] + bl[3] + br[3] == 0.0f)
-            {
-                continue;
-            }
-
-            const float *corners[] = {tl, tr, bl, tr, br, bl};
-            for (const float *corner : corners)
-            {
-                std::memcpy(vertices[vertex_count], corner, sizeof(vertices[0]));
-                vertices[vertex_count++][3] = 1.0f;
-            }
-        }
-    }
-
-    MikuPan_RenderUntexturedTriangles3D(
-        &vertices[0][0], vertex_count, depth_mode, MIKUPAN_GPU_BLEND_ADDITIVE);
-}
-
 static unsigned int EffectGetClipFlags(const sceVu0FVECTOR v)
 {
     unsigned int flags = 0;
@@ -1572,13 +1440,11 @@ int draw_distortion_particles(sceVu0FMATRIX *local_screen,
     float window_w;
     float window_h;
     int render_vertices;
-    int ghost_aura_count = 0;
     int depth_mode;
     MikuPan_GPUBlendMode blend_mode;
     int can_render_gl;
     static float textured_render_buffer[DISTORTION_PARTICLE_MAX_VERTICES][12];
     static float untextured_render_buffer[DISTORTION_PARTICLE_MAX_VERTICES][8];
-    GhostAuraParticle ghost_aura[DISTORTION_PARTICLE_MAX_PARTICLES];
 
     (void)fr;
     p = (sceVu0FVECTOR *)particles;
@@ -1589,8 +1455,6 @@ int draw_distortion_particles(sceVu0FMATRIX *local_screen,
     blend_mode = type != 13 ? MIKUPAN_GPU_BLEND_ADDITIVE
                             : MIKUPAN_GPU_BLEND_NORMAL;
     can_render_gl = window_w > 0.0f && window_h > 0.0f;
-    const bool draw_ghost_aura = can_render_gl && (type == 10 || type == 11) &&
-        !MikuPan_ArePhotoCaptureScreenCopyEffectsSuppressed();
     distortion_tex0 = SCE_GS_SET_TEX0_1(0x1a40, 10, SCE_GS_PSMCT32, 10, 8, 0, SCE_GS_MODULATE, 0, SCE_GS_PSMCT32, 0, 0, 0);
 
     switch (type)
@@ -1745,6 +1609,9 @@ int draw_distortion_particles(sceVu0FMATRIX *local_screen,
                 vf27[1] = tmp[1] + st_add[1] + warp_add[1];
                 vf27[2] = tmp[2] + st_add[2] + warp_add[2];
                 vf27[3] = tmp[3] + st_add[3] + warp_add[3];
+                const u_char alpha_byte = EffectClampColor((int)p[1][3]);
+                const float ca = (type == 10 || type == 11)
+                    ? alpha_byte / 128.0f : MikuPan_ConvertScaleColor(alpha_byte);
 
                 if (gl_visible
                     && can_render_gl
@@ -1775,8 +1642,6 @@ int draw_distortion_particles(sceVu0FMATRIX *local_screen,
                     float cr;
                     float cg;
                     float cb;
-                    float ca = MikuPan_ConvertScaleColor(EffectClampColor((int)p[1][3]));
-
                     // GS modulation uses 0x80 as unity, leaving room for overbright tint.
                     if (dtex != 0)
                     {
@@ -1820,19 +1685,6 @@ int draw_distortion_particles(sceVu0FMATRIX *local_screen,
                         render_vertices++;
                     }
 
-                    if (draw_ghost_aura && ca > 0.0f && vf9[0] >= 0.25f && vf9[1] >= 0.125f &&
-                        isfinite(tmp[0]) && isfinite(tmp[1]) && isfinite(gl_z) &&
-                        gl_z >= -1.0f && gl_z <= 1.0f &&
-                        fabsf(tmp[0] - 2048.0f) <= 384.0f && fabsf(tmp[1] - 2048.0f) <= 144.0f)
-                    {
-                        // Use the visible center and footprint of the original
-                        // feedback fan. Limit the radius near the camera.
-                        const float radius_x = fminf(vf9[0], 42.0f);
-                        const float radius_y = fminf(vf9[1], 21.0f);
-                        ghost_aura[ghost_aura_count++] = {
-                            tmp[0], tmp[1], radius_x, radius_y, gl_z, ca,
-                        };
-                    }
                 }
 
                 if (ps2_visible)
@@ -1993,11 +1845,6 @@ int draw_distortion_particles(sceVu0FMATRIX *local_screen,
         }
     }
 
-    if (ghost_aura_count > 0)
-    {
-        RenderGhostAura(ghost_aura, ghost_aura_count, window_w, window_h, depth_mode);
-    }
-
     return num;
 }
 
@@ -2141,6 +1988,75 @@ void sceVu0ViewClipMatrix(sceVu0FMATRIX vc, float scrw, float scrh, float scrz, 
     vc[3][3] = 0.0f;
 }
 
+static constexpr float enemy_fire_scale = 3.8f;
+
+static void HeatHazeWorldMatrix(sceVu0FMATRIX world, float *pos, float *pos2)
+{
+    float rx = 0.0f;
+    float rz = 0.0f;
+    if (pos2)
+        Get2PosRot2(pos2, pos, &rx, &rz);
+
+    sceVu0UnitMatrix(world);
+    world[0][0] = world[1][1] = world[2][2] = 25.0f;
+    sceVu0RotMatrixX(world, world, rx);
+    sceVu0RotMatrixZ(world, world, -rz);
+    sceVu0TransMatrix(world, world, pos);
+}
+
+// IG2 precedes SetEneFire in IG31. Read the same live fan vertices before
+// ContHeatHaze advances them, without emitting particles or consuming RNG.
+void SampleEnemyFire(const EFFECT_CONT *fire, const float (*uv)[2], float (*light)[3], int count)
+{
+    const auto *haze = static_cast<const HEAT_HAZE *>(fire->pnt[3]);
+    if (!haze || !fire->pnt[0] || !fire->pnt[2] || camera.fov <= 0.0f ||
+        ingame_wrk.mode == INGAME_MODE_MENU || (ingame_wrk.stts & INGAME_STTS_DSP3D_OFF))
+        return;
+
+    sceVu0FMATRIX world, local_clip, local_screen;
+    HeatHazeWorldMatrix(world, (float *)fire->pnt[0], (float *)fire->pnt[4]);
+    sceVu0MulMatrix(local_clip, *(sceVu0FMATRIX*)MikuPan_GetWorldClipView(), world);
+    sceVu0MulMatrix(local_screen, SgWSMtx, world);
+    const float size = *(const float *)fire->pnt[2] * enemy_fire_scale / camera.fov;
+    float half_w, half_h;
+    MikuPan_GetFullScreenHalfExtent(&half_w, &half_h);
+
+    for (const PARTICLE& particle : haze->particles)
+    {
+        if (particle.color[3] < 1.0f)
+            continue;
+
+        sceVu0FVECTOR clip, projected;
+        EffectTransformPoint(clip, &local_clip, particle.position);
+        if (clip[3] <= 0.0f || EffectGetClipFlags(clip))
+            continue;
+        EffectTransformPoint(projected, &local_screen, particle.position);
+        if (projected[3] <= 0.0f || size <= 0.0f)
+            continue;
+
+        // GS Y is in fields. The half-height fan becomes square in frame pixels.
+        const float x = projected[0] / projected[3] - 2048.0f;
+        const float y = (projected[1] / projected[3] - 2048.0f) * 2.0f;
+        const float inv_radius = projected[3] / size;
+        const float alpha = EffectClampColor((int)particle.color[3]) / 128.0f;
+        float rgb[3];
+        const float gray = (particle.color[0] + particle.color[1] + particle.color[2]) / 3.0f;
+        for (int c = 0; c < 3; ++c)
+            rgb[c] = EffectClampColor((int)(monochrome_mode ? gray : particle.color[c])) / 128.0f;
+
+        for (int i = 0; i < count; ++i)
+        {
+            const float dx = (2.0f * uv[i][0] - 1.0f) * half_w - x;
+            const float dy = (2.0f * uv[i][1] - 1.0f) * half_h - y;
+            // Barycentric weight of the centre in the four GS fan triangles.
+            const float coverage = 1.0f - (fabsf(dx) + fabsf(dy)) * inv_radius;
+            if (coverage > 0.0f)
+                for (int c = 0; c < 3; ++c)
+                    light[i][c] += coverage * alpha * rgb[c];
+        }
+    }
+}
+
 void* ContHeatHaze(void *addr, int type, float *pos, float *pos2, int st, float r, float g, float b, float a, float size, float arate)
 {
     static float pcnt1;
@@ -2175,7 +2091,7 @@ void* ContHeatHaze(void *addr, int type, float *pos, float *pos2, int st, float 
     n1 = 25;
     n2 = 12;
 
-    escl = 3.8f;
+    escl = enemy_fire_scale;
 
     if (addr == NULL)
     {
@@ -2236,18 +2152,6 @@ void* ContHeatHaze(void *addr, int type, float *pos, float *pos2, int st, float 
         float fx;
         float fy;
         float fz;
-        float rx;
-        float rz;
-
-        if (pos2 == NULL)
-        {
-            rx = 0.0f;
-            rz = 0.0f;
-        }
-        else
-        {
-            Get2PosRot2(pos2, pos, &rx, &rz);
-        }
 
         fx = (pos[0] - camera.p[0]) * (pos[0] - camera.p[0]);
         fy = (pos[1] - camera.p[1]) * (pos[1] - camera.p[1]);
@@ -2255,13 +2159,7 @@ void* ContHeatHaze(void *addr, int type, float *pos, float *pos2, int st, float 
 
         lng = SgSqrtf(fx + fy + fz);
 
-        sceVu0UnitMatrix(work);
-
-        work[0][0] = work[1][1] = work[2][2] = 25.0f;
-
-        sceVu0RotMatrixX(work, work, rx);
-        sceVu0RotMatrixZ(work, work, -rz);
-        sceVu0TransMatrix(local_world, work, pos);
+        HeatHazeWorldMatrix(local_world, pos, pos2);
         sceVu0MulMatrix(local_screen, SgWSMtx, local_world);
         sceVu0MulMatrix(local_clip, SgCMtx, local_world);
         sceVu0MulMatrix(gl_local_clip, *(sceVu0FMATRIX*)MikuPan_GetWorldClipView(), local_world);

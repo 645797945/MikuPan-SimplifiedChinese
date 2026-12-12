@@ -336,7 +336,7 @@ void MikuPan_RenderFinderViewportBlurTriangles3D(sceGsTex0 *tex,
                                                  int vertex_count,
                                                  int depth_mode,
                                                  MikuPan_GPUBlendMode blend_mode);
-void MikuPan_RenderScreenCopyTriangles3DSTQ(sceGsTex0 *tex, float *buffer, int vertex_count, int depth_mode);
+void MikuPan_RenderScreenCopyTriangles3DSTQ(sceGsTex0 *tex, float *buffer, int vertex_count, int depth_mode, bool parts_deform = false);
 const MikuPan_TextureInfo *MikuPan_GetScreenCopyTextureInfo(void);
 const MikuPan_ScreenCopyDebugInfo *MikuPan_GetScreenCopyDebugInfo(void);
 void MikuPan_SetupFntTexture();
@@ -438,6 +438,8 @@ int MikuPan_DisablePartsDeformEnabled(void);
 void MikuPan_ClearSceneFeedbackFrameHistory(void);
 void MikuPan_SuppressNextSceneFeedbackFrameCapture(void);
 void MikuPan_CaptureSceneFeedbackFrame(void);
+unsigned int MikuPan_RequestGhostFrame(void);
+void MikuPan_CaptureGhostFrame(void);
 unsigned int MikuPan_RequestPreviousBlurFrame(void);
 void MikuPan_ResetBlurFrameHistory(void);
 unsigned int MikuPan_GetSceneFeedbackTextureId(int age);
