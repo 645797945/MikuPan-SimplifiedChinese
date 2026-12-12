@@ -103,6 +103,7 @@ struct State
     bool ready = false;
     Mode mode = kProbe;
     std::string dir;
+    std::string root;
     std::unordered_map<uint64_t, std::vector<Candidate>> by_tex;
     std::unordered_map<uint64_t, std::pair<std::string, bool>> by_image;
     Stats stats;
@@ -203,6 +204,15 @@ inline void Init()
     {
         return;
     }
+
+    /// The game logs only to stdout, which a Windows GUI launch has no way
+    /// to show.  Keep the tally next to the executable as well.
+    std::filesystem::path root = std::filesystem::u8path(s.dir);
+    for (int i = 0; i < 4; i++)
+    {
+        root = root.parent_path();
+    }
+    s.root = root.string();
 
     std::error_code ec;
     for (const auto &entry :
@@ -640,7 +650,27 @@ inline std::string Report()
                   (unsigned long long)s.stats.replaced,
                   (unsigned long long)s.stats.solid_sources,
                   (unsigned long long)s.stats.alpha_pixels);
-    return buf;
+    const std::string text(buf);
+
+    const char *report_env = std::getenv("MIKUPAN_HDPACK_REPORT");
+    std::filesystem::path out;
+    if (report_env != nullptr && *report_env != '\0')
+    {
+        out = std::filesystem::u8path(report_env);
+    }
+    else if (!s.root.empty())
+    {
+        out = std::filesystem::u8path(s.root) / "hdpack-report.txt";
+    }
+    if (!out.empty())
+    {
+        std::ofstream f(out, std::ios::trunc);
+        if (f)
+        {
+            f << text << "\n";
+        }
+    }
+    return text;
 }
 
 }// namespace
