@@ -331,47 +331,136 @@ static void EffectTransformPoint(sceVu0FVECTOR out,
              + (m[0][3][3] * in[3]);
 }
 
-static void EffectWriteGhostGlowQuad(
-    float *vertices,
-    float window_w,
-    float window_h,
-    float center_x,
-    float center_y,
-    float half_width,
-    float half_height,
-    float depth,
-    float r,
-    float g,
-    float b,
-    float a)
+struct GhostAuraParticle
 {
-    static const int quad_indices[6] = {0, 1, 2, 1, 3, 2};
+    float x, y;
+    float radius_x, radius_y;
+    float depth, alpha;
+};
 
-    for (int i = 0; i < 6; ++i)
+static void RenderGhostAura(const GhostAuraParticle *particles, int count,
+                            float window_w, float window_h, int depth_mode)
+{
+    // Sample the overlapping falloff of the GS feedback fans in their projected
+    // bounds. A bounded grid keeps the effect local and resolution independent.
+    constexpr int grid_size = 33;
+    constexpr int grid_cells = grid_size - 1;
+    struct Sample
     {
-        const int corner = quad_indices[i];
-        const int u = corner % 2;
-        const int v = corner / 2;
-        float ndc[2];
-        const float gs_x = center_x + (u ? half_width : -half_width);
-        const float gs_y = center_y + (v ? half_height : -half_height);
-        float *vertex = vertices + i * 12;
+        float weight;
+        float weighted_depth;
+    };
+    Sample samples[grid_size][grid_size] = {};
+    float left = particles[0].x, right = left;
+    float top = particles[0].y, bottom = top;
 
-        MikuPan_ConvertPs2GSCoordToNDC(ndc, window_w, window_h, gs_x, gs_y);
-
-        vertex[0] = (float)u;
-        vertex[1] = (float)v;
-        vertex[2] = 0.0f;
-        vertex[3] = 0.0f;
-        vertex[4] = r;
-        vertex[5] = g;
-        vertex[6] = b;
-        vertex[7] = a;
-        vertex[8] = ndc[0];
-        vertex[9] = ndc[1];
-        vertex[10] = depth;
-        vertex[11] = 1.0f;
+    for (int i = 0; i < count; ++i)
+    {
+        const GhostAuraParticle &p = particles[i];
+        left = fminf(left, p.x - p.radius_x);
+        right = fmaxf(right, p.x + p.radius_x);
+        top = fminf(top, p.y - p.radius_y);
+        bottom = fmaxf(bottom, p.y + p.radius_y);
     }
+
+    const float step_x = (right - left) / grid_cells;
+    const float step_y = (bottom - top) / grid_cells;
+    for (int i = 0; i < count; ++i)
+    {
+        const GhostAuraParticle &p = particles[i];
+        const int x0 = (int)ceilf((p.x - p.radius_x - left) / step_x);
+        const int x1 = (int)floorf((p.x + p.radius_x - left) / step_x);
+        const int y0 = (int)ceilf((p.y - p.radius_y - top) / step_y);
+        const int y1 = (int)floorf((p.y + p.radius_y - top) / step_y);
+
+        for (int y = y0 > 0 ? y0 : 0; y <= y1 && y < grid_size; ++y)
+        {
+            const float dy = (top + y * step_y - p.y) / p.radius_y;
+            for (int x = x0 > 0 ? x0 : 0; x <= x1 && x < grid_size; ++x)
+            {
+                const float dx = (left + x * step_x - p.x) / p.radius_x;
+                const float falloff = fmaxf(1.0f - dx * dx - dy * dy, 0.0f);
+                const float weight = p.alpha * falloff * falloff;
+                samples[y][x].weight += weight;
+                samples[y][x].weighted_depth += weight * p.depth;
+            }
+        }
+    }
+
+    float peak = 0.0f;
+    for (const auto &row : samples)
+    {
+        for (const Sample &sample : row)
+        {
+            peak = fmaxf(peak, sample.weight);
+        }
+    }
+
+    // Use an absolute floor so a weak, isolated particle cannot generate a
+    // full-strength core. Normalizing above the floor limits strong overlaps.
+    if (peak <= 0.07f)
+    {
+        return;
+    }
+
+    const float range = fmaxf(peak, 0.20f);
+    const float strength = fminf((peak - 0.07f) / 0.14f, 1.0f);
+    float grid[grid_size][grid_size][8];
+    for (int y = 0; y < grid_size; ++y)
+    {
+        for (int x = 0; x < grid_size; ++x)
+        {
+            const Sample &sample = samples[y][x];
+            const float density = sample.weight / range;
+            const float halo = fmaxf(density - 0.14f, 0.0f);
+            const float core = fminf(fmaxf((density - 0.56f) / 0.44f, 0.0f), 1.0f);
+            const float white = 0.96f * core * core * (3.0f - 2.0f * core);
+            const float blue = 0.52f * halo * halo;
+            const float r = strength * (white + blue * 0.20f);
+            const float g = strength * (white + blue * 0.36f);
+            const float b = strength * (white + blue);
+            const float gray = (r + g + b) / 3.0f;
+            const float depth = sample.weight > 0.0f
+                ? sample.weighted_depth / sample.weight
+                : particles[0].depth;
+
+            EffectWriteDistortionUntexturedVertex(
+                grid[y][x], window_w, window_h,
+                left + x * step_x, top + y * step_y,
+                depth,
+                monochrome_mode ? gray : r, monochrome_mode ? gray : g,
+                monochrome_mode ? gray : b, r > 0.0f ? 1.0f : 0.0f);
+        }
+    }
+
+    // RGB already contains the falloff. Use unit blend alpha through the mesh
+    // so its low-intensity edges interpolate only once.
+    static float vertices[grid_cells * grid_cells * 6][8];
+    int vertex_count = 0;
+    for (int y = 0; y < grid_cells; ++y)
+    {
+        for (int x = 0; x < grid_cells; ++x)
+        {
+            const float *tl = grid[y][x];
+            const float *tr = grid[y][x + 1];
+            const float *bl = grid[y + 1][x];
+            const float *br = grid[y + 1][x + 1];
+            if (tl[3] + tr[3] + bl[3] + br[3] == 0.0f)
+            {
+                continue;
+            }
+
+            const float *corners[] = {tl, tr, bl, tr, br, bl};
+            for (const float *corner : corners)
+            {
+                std::memcpy(vertices[vertex_count], corner, sizeof(vertices[0]));
+                vertices[vertex_count++][3] = 1.0f;
+            }
+        }
+    }
+
+    MikuPan_RenderUntexturedTriangles3D(
+        &vertices[0][0], vertex_count, depth_mode, MIKUPAN_GPU_BLEND_ADDITIVE);
 }
 
 static unsigned int EffectGetClipFlags(const sceVu0FVECTOR v)
@@ -1483,32 +1572,25 @@ int draw_distortion_particles(sceVu0FMATRIX *local_screen,
     float window_w;
     float window_h;
     int render_vertices;
-    int ghost_glow_vertices;
+    int ghost_aura_count = 0;
     int depth_mode;
-    int draw_ghost_glow;
     MikuPan_GPUBlendMode blend_mode;
     int can_render_gl;
-    sceGsTex0 *ghost_glow_texture;
     static float textured_render_buffer[DISTORTION_PARTICLE_MAX_VERTICES][12];
     static float untextured_render_buffer[DISTORTION_PARTICLE_MAX_VERTICES][8];
-    static float ghost_glow_render_buffer[DISTORTION_PARTICLE_MAX_VERTICES][12];
+    GhostAuraParticle ghost_aura[DISTORTION_PARTICLE_MAX_PARTICLES];
 
     (void)fr;
     p = (sceVu0FVECTOR *)particles;
     window_w = (float)MikuPan_GetWindowWidth();
     window_h = (float)MikuPan_GetWindowHeight();
     render_vertices = 0;
-    ghost_glow_vertices = 0;
     depth_mode = MIKUPAN_DEPTH_LEQUAL;
     blend_mode = type != 13 ? MIKUPAN_GPU_BLEND_ADDITIVE
                             : MIKUPAN_GPU_BLEND_NORMAL;
     can_render_gl = window_w > 0.0f && window_h > 0.0f;
-    draw_ghost_glow = can_render_gl &&
-                      (type == 10 || type == 11) &&
-                      !MikuPan_ArePhotoCaptureScreenCopyEffectsSuppressed();
-    ghost_glow_texture = draw_ghost_glow
-                             ? (sceGsTex0 *)&effdat[0x16 + monochrome_mode].tex0
-                             : NULL;
+    const bool draw_ghost_aura = can_render_gl && (type == 10 || type == 11) &&
+        !MikuPan_ArePhotoCaptureScreenCopyEffectsSuppressed();
     distortion_tex0 = SCE_GS_SET_TEX0_1(0x1a40, 10, SCE_GS_PSMCT32, 10, 8, 0, SCE_GS_MODULATE, 0, SCE_GS_PSMCT32, 0, 0, 0);
 
     switch (type)
@@ -1738,56 +1820,18 @@ int draw_distortion_particles(sceVu0FMATRIX *local_screen,
                         render_vertices++;
                     }
 
-                    /* Keep the soft light attached to each particle projection. */
-                    if (draw_ghost_glow && dtex != 0 &&
-                        ghost_glow_vertices + 12 <= DISTORTION_PARTICLE_MAX_VERTICES &&
-                        vf9[0] > 0.0f && vf9[1] > 0.0f)
+                    if (draw_ghost_aura && ca > 0.0f && vf9[0] >= 0.25f && vf9[1] >= 0.125f &&
+                        isfinite(tmp[0]) && isfinite(tmp[1]) && isfinite(gl_z) &&
+                        gl_z >= -1.0f && gl_z <= 1.0f &&
+                        fabsf(tmp[0] - 2048.0f) <= 384.0f && fabsf(tmp[1] - 2048.0f) <= 144.0f)
                     {
-                        const float outer_half_width = fminf(
-                            vf9[0] * (type == 10 ? 2.4f : 2.1f),
-                            window_w * 0.045f);
-                        const float outer_half_height = fminf(
-                            vf9[1] * (type == 10 ? 4.8f : 4.2f),
-                            window_h * 0.045f);
-                        const float core_half_width = outer_half_width * 0.42f;
-                        const float core_half_height = outer_half_height * 0.42f;
-                        const float outer_alpha = ca * (type == 10 ? 0.10f : 0.16f);
-                        const float core_alpha = ca * (type == 10 ? 0.025f : 0.055f);
-                        float outer_r;
-                        float outer_g;
-                        float outer_b;
-                        float core_r;
-                        float core_g;
-                        float core_b;
-
-                        if (monochrome_mode != 0)
-                        {
-                            outer_r = outer_g = outer_b = cr * 0.4f;
-                            core_r = core_g = core_b = cr * 0.65f;
-                        }
-                        else
-                        {
-                            outer_r = cr * 0.12f;
-                            outer_g = cg * 0.34f;
-                            outer_b = cb * 0.9f;
-                            core_r = fmaxf(cr * 0.3f, 0.55f);
-                            core_g = fmaxf(cg * 0.58f, 0.72f);
-                            core_b = fmaxf(cb * 0.8f, 0.95f);
-                        }
-
-                        EffectWriteGhostGlowQuad(
-                            &ghost_glow_render_buffer[ghost_glow_vertices][0],
-                            window_w, window_h, tmp[0], tmp[1],
-                            outer_half_width, outer_half_height, gl_z,
-                            outer_r, outer_g, outer_b, outer_alpha);
-                        ghost_glow_vertices += 6;
-
-                        EffectWriteGhostGlowQuad(
-                            &ghost_glow_render_buffer[ghost_glow_vertices][0],
-                            window_w, window_h, tmp[0], tmp[1],
-                            core_half_width, core_half_height, gl_z,
-                            core_r, core_g, core_b, core_alpha);
-                        ghost_glow_vertices += 6;
+                        // Use the visible center and footprint of the original
+                        // feedback fan. Limit the radius near the camera.
+                        const float radius_x = fminf(vf9[0], 42.0f);
+                        const float radius_y = fminf(vf9[1], 21.0f);
+                        ghost_aura[ghost_aura_count++] = {
+                            tmp[0], tmp[1], radius_x, radius_y, gl_z, ca,
+                        };
                     }
                 }
 
@@ -1949,14 +1993,9 @@ int draw_distortion_particles(sceVu0FMATRIX *local_screen,
         }
     }
 
-    if (ghost_glow_vertices > 0)
+    if (ghost_aura_count > 0)
     {
-        MikuPan_RenderTexturedTriangles3DWithState(
-            ghost_glow_texture,
-            &ghost_glow_render_buffer[0][0],
-            ghost_glow_vertices,
-            MIKUPAN_DEPTH_GEQUAL,
-            MIKUPAN_GPU_BLEND_ADDITIVE);
+        RenderGhostAura(ghost_aura, ghost_aura_count, window_w, window_h, depth_mode);
     }
 
     return num;
