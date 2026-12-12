@@ -2,6 +2,7 @@
 
 #include "mikupan_bake_data.h"
 #include "mikupan_bake_format.h"
+#include "mikupan_hdpack.h"
 #include "mikupan_tim2.h"
 #include "mikupan/gs/mikupan_gs_memory.h"
 
@@ -12,6 +13,7 @@
 #include <memory>
 #include <set>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace MikuPanBake
@@ -285,6 +287,18 @@ class Vram
 
         *uncovered = Uncovered(t, 0, 0, std::min(1 << t.tw, region_w),
                                std::min(1 << t.th, region_h));
+
+        /// This is the only place where the replayed GS memory and the
+        /// decoded image are both available, i.e. everything needed for a
+        /// PCSX2 replacement key.  The baker's own image hash lets
+        /// StoreImage() find the DDS again without another lookup.
+        const int w = 1 << t.tw;
+        const int h = 1 << t.th;
+        const uint64_t image_hash =
+            HashBytes(out, (size_t)w * (size_t)h * 4,
+                      ((uint64_t)w << 16) | (uint64_t)h);
+        MikuPanHdPack::Probe(t, gs_.mem_.data(), gs_.mem_.size(), image_hash,
+                             out, w, h);
         return true;
     }
 
@@ -549,6 +563,10 @@ class Baker
     std::vector<TextureEntry> directory_;
     std::unordered_multimap<uint64_t, uint32_t> by_hash_;
     std::map<std::vector<uint32_t>, uint32_t> groups_;
+
+    /// Owners whose stored pixels came from a replacement instead of the
+    /// ROM decode.  Verify must not compare those against the original.
+    std::unordered_set<uint32_t> replaced_owners_;
 
     /// Player models: the (id, info) of every textured slot, in slot order,
     /// for the costume .pk2 lists.
@@ -1303,7 +1321,39 @@ bool Baker::StoreImage(int w, int h, const uint8_t* rgba, uint32_t* id,
                        std::string* error)
 {
     const size_t bytes = (size_t)w * h * 4;
-    const uint64_t hash = HashBytes(rgba, bytes, ((uint64_t)w << 16) | h);
+    const uint64_t source_hash =
+        HashBytes(rgba, bytes, ((uint64_t)w << 16) | h);
+
+    /// A PCSX2 replacement may have a different resolution.  Everything
+    /// below (dedup, directory, upload) works on the pixels actually stored,
+    /// so switching here needs no runtime changes: the pack entry carries
+    /// its own width/height.
+    std::string hd_file;
+    bool source_solid = false;
+    std::vector<uint8_t> hd;
+    const uint8_t* out_rgba = rgba;
+    int out_w = w;
+    int out_h = h;
+    bool replaced = false;
+
+    if (MikuPanHdPack::Lookup(source_hash, &hd_file, &source_solid))
+    {
+        if (MikuPanHdPack::DecodeDds(hd_file, &hd, &out_w, &out_h,
+                                     source_solid))
+        {
+            out_rgba = hd.data();
+            replaced = true;
+            MikuPanHdPack::NoteReplaced();
+        }
+        else
+        {
+            MikuPanHdPack::NoteDecodeFailure();
+        }
+    }
+
+    const size_t out_bytes = (size_t)out_w * (size_t)out_h * 4;
+    const uint64_t hash =
+        HashBytes(out_rgba, out_bytes, ((uint64_t)out_w << 16) | out_h);
     auto range = by_hash_.equal_range(hash);
     std::vector<uint8_t> stored;
 
@@ -1311,7 +1361,7 @@ bool Baker::StoreImage(int w, int h, const uint8_t* rgba, uint32_t* id,
     {
         const TextureEntry& e = directory_[it->second];
 
-        if (e.width != w || e.height != h)
+        if (e.width != out_w || e.height != out_h)
         {
             continue;
         }
@@ -1321,34 +1371,42 @@ bool Baker::StoreImage(int w, int h, const uint8_t* rgba, uint32_t* id,
             return false;
         }
 
-        if (std::memcmp(stored.data(), rgba, bytes) == 0)
+        if (std::memcmp(stored.data(), out_rgba, out_bytes) == 0)
         {
             *id = it->second;
+            if (replaced)
+            {
+                replaced_owners_.insert(*id);
+            }
             return true;
         }
     }
 
     const uint64_t offset = Align16(pos_);
 
-    if (!sink_->write(offset, rgba, bytes))
+    if (!sink_->write(offset, out_rgba, out_bytes))
     {
         *error = "cannot write the pack";
         return false;
     }
 
-    pos_ = offset + bytes;
+    pos_ = offset + out_bytes;
 
     TextureEntry e;
     e.offset = offset;
-    e.width = (uint16_t)w;
-    e.height = (uint16_t)h;
+    e.width = (uint16_t)out_w;
+    e.height = (uint16_t)out_h;
     e.owner = (uint32_t)directory_.size();
     *id = e.owner;
     directory_.push_back(e);
     by_hash_.emplace(hash, *id);
+    if (replaced)
+    {
+        replaced_owners_.insert(*id);
+    }
 
     stats_->images++;
-    stats_->image_bytes += bytes;
+    stats_->image_bytes += out_bytes;
     return true;
 }
 
@@ -2373,31 +2431,37 @@ bool Baker::VerifyFile(size_t fid, std::string* error)
 
             const std::vector<uint8_t>& image = images[owner];
 
-            if (image != d.colour[st][t])
+            /// A replacement deliberately differs from the ROM decode, so
+            /// the byte-for-byte and black & white checks do not apply.
+            if (replaced_owners_.count(owner) == 0)
             {
-                *error = name + ": slot " + Hex(s.slot) + " state "
-                         + std::to_string(st) + " shows the wrong image";
-                return false;
-            }
-
-            if (!d.mono.empty())
-            {
-                const BwMatch m = CompareBlackWhite(image, d.mono[st][t]);
-                const bool flag = (info & kInfoBlackWhite) != 0;
-
-                if (m == BwMatch::kOther || (!flag && m != BwMatch::kSame)
-                    || (flag && m == BwMatch::kSame
-                        && CompareBlackWhite(image, image) != BwMatch::kSame))
+                if (image != d.colour[st][t])
                 {
-                    *error = name + ": slot " + Hex(s.slot)
-                             + " black & white mismatch";
+                    *error = name + ": slot " + Hex(s.slot) + " state "
+                             + std::to_string(st) + " shows the wrong image";
                     return false;
                 }
-            }
-            else if (info & kInfoBlackWhite)
-            {
-                *error = name + ": black & white flag without a BW CLUT";
-                return false;
+
+                if (!d.mono.empty())
+                {
+                    const BwMatch m = CompareBlackWhite(image, d.mono[st][t]);
+                    const bool flag = (info & kInfoBlackWhite) != 0;
+
+                    if (m == BwMatch::kOther || (!flag && m != BwMatch::kSame)
+                        || (flag && m == BwMatch::kSame
+                            && CompareBlackWhite(image, image)
+                                   != BwMatch::kSame))
+                    {
+                        *error = name + ": slot " + Hex(s.slot)
+                                 + " black & white mismatch";
+                        return false;
+                    }
+                }
+                else if (info & kInfoBlackWhite)
+                {
+                    *error = name + ": black & white flag without a BW CLUT";
+                    return false;
+                }
             }
         }
 
@@ -2791,6 +2855,7 @@ bool Baker::WritePack(std::string* error)
 
     stats_->textures = directory_.size();
     stats_->pack_size = pack_size;
+    Log(MikuPanHdPack::Report());
     return true;
 }
 
