@@ -965,7 +965,10 @@ void FodSetEffectParam(FOD_EFF_DATA *fed)
             MikuPan_GetFullScreenHalfExtent(&eff_hw, &eff_hh);
             SceneSetSquare(16, 320.0f - eff_hw, 224.0f - eff_hh,
                            eff_hw * 2.0f, eff_hh * 2.0f,
-                           fed->fade_scr.r, fed->fade_scr.g, fed->fade_scr.b,
+                           // FOD uses 255 for white, while SetSquare uses 128.
+                           (fed->fade_scr.r * 0x80 + 0x7f) / 0xff,
+                           (fed->fade_scr.g * 0x80 + 0x7f) / 0xff,
+                           (fed->fade_scr.b * 0x80 + 0x7f) / 0xff,
                            fed->fade_scr.a);
             MikuPan_EndLate2DOverlayQueue();
         }

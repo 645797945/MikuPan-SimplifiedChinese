@@ -803,122 +803,50 @@ void SetEffSQTex(int n, const float *v, float w, float h, u_char r, u_char g, u_
 
 void SetEffSQITex(int n, int *v, float depth_z, int tp, float w, float h, u_char r, u_char g, u_char b, u_char a)
 {
-    u_char rr;
-    u_char gg;
-    u_char bb;
-    int i;
-    int tw;
-    int th;
-    int xx[2];
-    int yy[2];
-    u_long tx0;
-    int tp1;
-    int tp2;
-    int tp3;
-
-    xx[0] = *v - (int)(w * 16.0f);
-    xx[1] = *v + (int)(w * 16.0f);
-
-    yy[0] = v[1] - (int)(h * 0.5f * 16.0f);
-    yy[1] = v[1] + (int)(h * 0.5f * 16.0f);
+    if (a == 0)
+        return;
 
     if (monochrome_mode != 0)
+        r = g = b = (r + g + b) / 3;
+
+    const SPRT_DAT &sprite = effdat[n];
+    sceGsTex0 texture;
+    std::memcpy(&texture, &sprite.tex0, sizeof(texture));
+
+    // The GS triangle strip uses fixed 12.4 UVs, from 8 to size * 16 - 8.
+    const float texture_width = static_cast<float>(1 << texture.TW);
+    const float texture_height = static_cast<float>(1 << texture.TH);
+    const float u[2] = {0.5f / texture_width, (sprite.w - 0.5f) / texture_width};
+    const float v_tex[2] = {0.5f / texture_height, (sprite.h - 0.5f) / texture_height};
+    const int x[2] = {v[0] - static_cast<int>(w * 16.0f), v[0] + static_cast<int>(w * 16.0f)};
+    const int y[2] = {v[1] - static_cast<int>(h * 0.5f * 16.0f),
+                      v[1] + static_cast<int>(h * 0.5f * 16.0f)};
+    const float window_width = static_cast<float>(MikuPan_GetWindowWidth());
+    const float window_height = static_cast<float>(MikuPan_GetWindowHeight());
+
+    // tp bit 0 masks Z writes, which effect sprites never make here. Bits 1 and 2 zero
+    // the blend's B and D terms: the fire halos (tp 3) add (Cs * As + Cd).
+    const u_long gs_alpha = SCE_GS_SET_ALPHA_1(
+        SCE_GS_ALPHA_CS, (tp & 2) ? SCE_GS_ALPHA_ZERO : SCE_GS_ALPHA_CD,
+        SCE_GS_ALPHA_AS, (tp & 4) ? SCE_GS_ALPHA_ZERO : SCE_GS_ALPHA_CD, 0);
+
+    float vertices[4][12] = {};
+    for (int i = 0; i < 4; ++i)
     {
-        gg = (r + g + b) / 3;
-        bb = gg;
-        rr = gg;
-    }
-    else
-    {
-        rr = r;
-        gg = g;
-        bb = b;
-    }
-
-    tp1 = tp & 1;
-    tp2 = (tp & 2) ? SCE_GS_ALPHA_ZERO : SCE_GS_ALPHA_CD;
-    tp3 = (tp & 4) ? SCE_GS_ALPHA_ZERO : SCE_GS_ALPHA_CD;
-
-    tx0 = effdat[n].tex0;
-
-    tw = effdat[n].w * 16;
-    th = effdat[n].h * 16;
-
-
-    Reserve2DPacket(0x1000);
-
-    pbuf[ndpkt].ul128 = u_long128_from_u64(0);
-
-    pbuf[ndpkt++].ui32[0] = DMAend | 20;
-
-    pbuf[ndpkt].ul64[0] = SCE_GIF_SET_TAG(6, SCE_GS_TRUE, SCE_GS_FALSE, 0, SCE_GIF_PACKED, 1);
-    pbuf[ndpkt++].ul64[1] = SCE_GIF_PACKED_AD;
-
-    pbuf[ndpkt].ul64[0] = 0;
-    pbuf[ndpkt++].ul64[1] = SCE_GS_TEXFLUSH;
-
-    pbuf[ndpkt].ul64[0] = tx0;
-    pbuf[ndpkt++].ul64[1] = SCE_GS_TEX0_1;
-
-    pbuf[ndpkt].ul64[0] = SCE_GS_SET_TEX1_1(1, 0, SCE_GS_LINEAR, SCE_GS_LINEAR_MIPMAP_LINEAR, 0, 0, 0);
-    pbuf[ndpkt++].ul64[1] = SCE_GS_TEX1_1;
-
-    pbuf[ndpkt].ul64[0] = SCE_GS_SET_ZBUF_1(0x8c, SCE_GS_PSMCT24, tp1);
-    pbuf[ndpkt++].ul64[1] = SCE_GS_ZBUF_1;
-
-    pbuf[ndpkt].ul64[0] = SCE_GS_SET_ALPHA_1(SCE_GS_ALPHA_CS, tp2, SCE_GS_ALPHA_AS, tp3, 0);
-    pbuf[ndpkt++].ul64[1] = SCE_GS_ALPHA_1;
-
-    pbuf[ndpkt].ul64[0] = SCE_GS_SET_TEST_1(1, SCE_GS_ALPHA_GREATER, 0, SCE_GS_AFAIL_KEEP, 0, 0, 1, SCE_GS_DEPTH_GEQUAL);
-    pbuf[ndpkt++].ul64[1] = SCE_GS_TEST_1;
-
-    pbuf[ndpkt].ul64[0] = SCE_GIF_SET_TAG(4, SCE_GS_TRUE, SCE_GS_TRUE, 340, SCE_GIF_PACKED, 3);
-    pbuf[ndpkt++].ul64[1] = 0 \
-        | SCE_GS_RGBAQ << (4 * 0)
-        | SCE_GS_UV    << (4 * 1)
-        | SCE_GS_XYZF2 << (4 * 2);
-
-    float* buffer = (float*)&pbuf[ndpkt];
-    const float win_w = (float)MikuPan_GetWindowWidth();
-    const float win_h = (float)MikuPan_GetWindowHeight();
-
-    for (i = 0; i < 4; i++)
-    {
-        pbuf[ndpkt].fl32[0] = i % 2 ? 1.0f : 0.0f;
-        pbuf[ndpkt].fl32[1] = i / 2 ? 1.0f : 0.0f;
-        pbuf[ndpkt].fl32[2] = 0.0f;
-        pbuf[ndpkt++].fl32[3] = 0.0f;
-
-        pbuf[ndpkt].fl32[0] = MikuPan_ConvertScaleColor(rr);
-        pbuf[ndpkt].fl32[1] = MikuPan_ConvertScaleColor(gg);
-        pbuf[ndpkt].fl32[2] = MikuPan_ConvertScaleColor(bb);
-        pbuf[ndpkt++].fl32[3] = MikuPan_ConvertScaleColor(a);
-
-        float ndc[2];
-        MikuPan_ConvertPs2GSSubPixelToNDC(ndc, win_w, win_h, xx[i % 2], yy[i / 2]);
-        pbuf[ndpkt].fl32[0] = ndc[0];
-        pbuf[ndpkt].fl32[1] = ndc[1];
-        pbuf[ndpkt].fl32[2] = depth_z;
-        pbuf[ndpkt++].fl32[3] = 1.0f;
+        float *vertex = vertices[i];
+        vertex[0] = u[i % 2];
+        vertex[1] = v_tex[i / 2];
+        vertex[4] = MikuPan_ConvertOverbrightColor(r);
+        vertex[5] = MikuPan_ConvertOverbrightColor(g);
+        vertex[6] = MikuPan_ConvertOverbrightColor(b);
+        vertex[7] = MikuPan_ConvertScaleColor(a);
+        MikuPan_ConvertPs2GSSubPixelToNDC(
+            vertex + 8, window_width, window_height, x[i % 2], y[i / 2]);
+        vertex[10] = depth_z;
+        vertex[11] = 1.0f;
     }
 
-    MikuPan_RenderSprite3D((sceGsTex0*)&tx0, buffer);
-
-    //for (i = 0; i < 4; i++)
-    //{
-    //    pbuf[ndpkt].ui32[0] = rr;
-    //    pbuf[ndpkt].ui32[1] = gg;
-    //    pbuf[ndpkt].ui32[2] = bb;
-    //    pbuf[ndpkt++].ui32[3] = a;
-    //    pbuf[ndpkt].ui32[0] = i % 2 ? tw - 8 : 8;
-    //    pbuf[ndpkt].ui32[1] = i / 2 ? th - 8 : 8;
-    //    pbuf[ndpkt].ui32[2] = 0;
-    //    pbuf[ndpkt++].ui32[3] = 0;
-    //    pbuf[ndpkt].ui32[0] = xx[i % 2];
-    //    pbuf[ndpkt].ui32[1] = yy[i / 2];
-    //    pbuf[ndpkt].ui32[2] = v[2];
-    //    pbuf[ndpkt++].ui32[3] = i > 1 ? 0 : 0x8000;
-    //}
+    MikuPan_RenderSprite3DWithStateGSAlpha(&texture, &vertices[0][0], gs_alpha);
 }
 
 void* CallFire(void *pos, u_char r, u_char g, u_char b, float scale)
@@ -1192,7 +1120,7 @@ void SubFire1(EFFECT_CONT *ec)
             pbuf[ndpkt++].fl32[3] = 1.0f;
         }
 
-        MikuPan_RenderSprite3D((sceGsTex0*)&tx0, buf);
+        MikuPan_RenderSprite3DWithState((sceGsTex0*)&tx0, buf, MIKUPAN_GPU_BLEND_ADDITIVE);
 
         //for (i = 0; i < 4; i++)
         //{
