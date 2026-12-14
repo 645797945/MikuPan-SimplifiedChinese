@@ -18,10 +18,17 @@
 
 #define MIKUPAN_MESH_BUFFER_CAPACITY (1024 * 1024)
 
-static void CaptureSceneryStrips(const float* vertices, int count, int stride,
+static void CaptureSceneryStrips(int mesh_type, const float* vertices, int count, int stride,
                                  const SGDVUMESHPOINTNUM* strips, int strip_count)
 {
-    const float* matrix = MikuPan_CurrentModelMatrix();
+    // mesh_0xA consumes world-space positions directly, even with a cached model.
+    static constexpr float identity[16] = {
+        1, 0, 0, 0,
+        0, 1, 0, 0,
+        0, 0, 1, 0,
+        0, 0, 0, 1,
+    };
+    const float* matrix = mesh_type == 0xA ? identity : MikuPan_CurrentModelMatrix();
     if (!matrix || !vertices) return;
     for (int i = 0; i < strip_count; ++i)
     {
@@ -760,7 +767,7 @@ void MikuPan_RenderMeshType0x82(unsigned int *pVUVN, unsigned int *pPUHead)
     MikuPan_PipelineInfo *pipeline = MikuPan_GetPipelineInfo(POSITION3_NORMAL3_UV2);
 
     if (ShoulderCollision::Collecting())
-        CaptureSceneryStrips(reinterpret_cast<const float*>(pVUVNData->avt2), v->vnum, 6,
+        CaptureSceneryStrips(0x82, reinterpret_cast<const float*>(pVUVNData->avt2), v->vnum, 6,
                              pMeshInfo, GET_NUM_MESH(pPUHead));
 
     // ── State setup ──
@@ -983,7 +990,7 @@ void MikuPan_RenderMeshType0x2(SGDPROCUNITHEADER *pVUVN, SGDPROCUNITHEADER *pPUH
         MikuPan_GetPipelineInfo((enum MikuPan_PipelineType)pipeline_type);
 
     if (!is_skin && !packed_shadow_positions && ShoulderCollision::Collecting())
-        CaptureSceneryStrips(vertices, v->vnum, 8, pMeshInfo, GET_NUM_MESH(pPUHead));
+        CaptureSceneryStrips(mesh_type, vertices, v->vnum, 8, pMeshInfo, GET_NUM_MESH(pPUHead));
 
     MikuPan_FlushTexturedSpriteBatch();
     Uint64 _sc_t0 = SDL_GetPerformanceCounter();
