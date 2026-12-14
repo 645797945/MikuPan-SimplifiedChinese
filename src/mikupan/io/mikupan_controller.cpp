@@ -1576,8 +1576,12 @@ int MikuPan_ReadController(unsigned char *rdata)
     int axes[MIKUPAN_STICK_COUNT] = {};
     if (mikupan_gamepad)
     {
-        ReadMappedStick(MIKUPAN_STICK_LX, mikupan_configuration.input.move_deadzone_percent, axes);
-        ReadMappedStick(MIKUPAN_STICK_RX, mikupan_configuration.input.aim_deadzone_percent, axes);
+        // FinderModePadChk aims with the left stick in the original layout.
+        const bool aim_left = sys_wrk.game_mode == GAME_MODE_INGAME
+            && MikuPan_IsFinderInputMode() && !MikuPan_KeyProfileSwapsFinderSticks();
+        const auto& input = mikupan_configuration.input;
+        ReadMappedStick(aim_left ? MIKUPAN_STICK_RX : MIKUPAN_STICK_LX, input.move_deadzone_percent, axes);
+        ReadMappedStick(aim_left ? MIKUPAN_STICK_LX : MIKUPAN_STICK_RX, input.aim_deadzone_percent, axes);
     }
     for (int i = 0; i < MIKUPAN_STICK_COUNT; i++)
     {
