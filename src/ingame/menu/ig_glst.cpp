@@ -1170,12 +1170,15 @@ void DispGlistPhoto(u_int line, u_char alpha)
 #ifdef BUILD_EU_VERSION
         id = ITEM_26_TM2 + glist_order[line].no;
 #else
-        id = (japanese ? PL_LIFE_PK2 : STG16TTL_PK2) + glist_order[line].no;
+        // The Japanese archive index already includes the 47-slot gap before REA00.
+        id = japanese ? REA00_LIST_TM2 + (glist_order[line].no - 377)
+                      : STG16TTL_PK2 + glist_order[line].no;
 #endif
     break;
     case 5:
     default:
-        id = (japanese ? REA_21_PK2 : M006_LIST_TM2) + glist_order[line].no;
+        id = japanese ? PZL_NAME00_TM2 + (glist_order[line].no - 128)
+                      : M006_LIST_TM2 + glist_order[line].no;
     break;
     }
 
