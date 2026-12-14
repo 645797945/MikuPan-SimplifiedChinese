@@ -98,8 +98,7 @@ static struct
     bool has_direction;
     float last_x;
     float last_z;
-    float guide_yaw;
-    float guide_pitch;
+    sceVu0FVECTOR guide_target;
     float clearance;
     float side_clearance;
     int restore_delay;
@@ -314,12 +313,14 @@ static bool ShoulderTargetInFrame(const CameraPose& pose, const float* target)
         && std::abs(y * camera.ay) <= scale * half_h * 0.5f;
 }
 
-static void ShoulderGuideAngles(const float* player, const float* target, float horizontal)
+static bool ShoulderGuideAngles(const float* player, const float* target, float& yaw, float& pitch)
 {
     const auto& settings = mikupan_configuration.third_person_camera;
-    auto& state = shoulder_camera;
+    const auto& state = shoulder_camera;
     const float side = (settings.left_shoulder ? -settings.side : settings.side) * state.side_clearance;
-    state.guide_yaw = std::atan2(target[0] - player[0], target[2] - player[2]) - std::asin(side / horizontal);
+    const float horizontal = std::hypot(target[0] - player[0], target[2] - player[2]);
+    if (horizontal < shoulder_guide_min_distance || horizontal <= std::abs(side)) return false;
+    yaw = std::atan2(target[0] - player[0], target[2] - player[2]) - std::asin(side / horizontal);
 
     // The sight line and the camera boom rotate together, with Y increasing downwards.
     const float forward = std::sqrt(std::max(0.0f, horizontal * horizontal - side * side));
@@ -328,8 +329,9 @@ static void ShoulderGuideAngles(const float* player, const float* target, float 
                                     settings.look_ahead + settings.distance);
     const float boom = settings.distance * state.clearance;
     const float correction = boom * std::sin(offset) / std::hypot(forward, rise);
-    const float pitch = std::atan2(rise, forward) - offset - std::asin(std::clamp(correction, -1.0f, 1.0f));
-    state.guide_pitch = std::clamp(pitch, DEG2RAD(-40.0f), DEG2RAD(35.0f));
+    const float orbit = std::atan2(rise, forward) - offset - std::asin(std::clamp(correction, -1.0f, 1.0f));
+    pitch = std::clamp(orbit, DEG2RAD(-40.0f), DEG2RAD(35.0f));
+    return true;
 }
 
 static void CameraThirdPersonFollowCtrl(const CameraPose* finder_exit)
@@ -397,15 +399,11 @@ static void CameraThirdPersonFollowCtrl(const CameraPose* finder_exit)
         state.event_no = event_no;
         state.guide_ticks = 0;
         const auto& target = camera_debug_path.target_i;
-        const float horizontal = std::hypot(target[0] - player.pos[0], target[2] - player.pos[2]);
         if (event_no >= 0 && settings.event_camera == MIKUPAN_SHOULDER_EVENT_GUIDED
-            && horizontal >= shoulder_guide_min_distance && horizontal > settings.side * state.side_clearance
             && (reset || !ShoulderTargetInFrame(state.unshaken, target)))
         {
             state.guide_ticks = shoulder_guide_frames;
-            state.recentering = false;
-            ShoulderGuideAngles(player.pos, target, horizontal);
-            state.idle_ticks = 0;
+            std::copy_n(target, 4, state.guide_target);
         }
     }
 
@@ -430,10 +428,19 @@ static void CameraThirdPersonFollowCtrl(const CameraPose* finder_exit)
     }
 
     const bool manual = yaw_delta != 0.0f || pitch_delta != 0.0f;
+    float guide_yaw, guide_pitch;
+    if (state.guide_ticks > 0)
+    {
+        // Keep the original script target as the boom contracts or recovers near walls.
+        if (settings.event_camera != MIKUPAN_SHOULDER_EVENT_GUIDED
+            || !ShoulderGuideAngles(player.pos, state.guide_target, guide_yaw, guide_pitch))
+            state.guide_ticks = 0;
+        else
+            state.recentering = false;
+    }
     if (manual) state.recentering = false;
     else if (controlling && R3_PRESSED() == 1 && !L3_PRESSED()) state.recentering = true;
     const bool steering = state.recentering || manual;
-    if (settings.event_camera != MIKUPAN_SHOULDER_EVENT_GUIDED) state.guide_ticks = 0;
     if (steering)
     {
         state.idle_ticks = 0;
@@ -469,10 +476,11 @@ static void CameraThirdPersonFollowCtrl(const CameraPose* finder_exit)
     else if (state.guide_ticks > 0)
     {
         --state.guide_ticks;
-        const float delta = std::remainder(state.guide_yaw - state.yaw, 2.0f * PI);
+        state.idle_ticks = 0;
+        const float delta = std::remainder(guide_yaw - state.yaw, 2.0f * PI);
         state.yaw += delta * 0.08f;
-        state.pitch = std::lerp(state.pitch, state.guide_pitch, 0.08f);
-        if (std::abs(delta) < DEG2RAD(2.0f) && std::abs(state.pitch - state.guide_pitch) < DEG2RAD(2.0f))
+        state.pitch = std::lerp(state.pitch, guide_pitch, 0.08f);
+        if (std::abs(delta) < DEG2RAD(2.0f) && std::abs(state.pitch - guide_pitch) < DEG2RAD(2.0f))
         {
             state.guide_ticks = 0;
         }
