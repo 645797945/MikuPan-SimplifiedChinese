@@ -43,8 +43,6 @@ static int remap_stick_mode = 0;
 SDL_Gamepad *mikupan_gamepad = NULL;
 static bool gamepad_prompts = false;
 static std::bitset<SDL_GAMEPAD_BUTTON_COUNT> gamepad_button_edges;
-static int gamepad_tap_player_mode;
-static int gamepad_tap_photo_mode;
 static std::bitset<SDL_SCANCODE_COUNT> keyboard_button_edges;
 static SDL_MouseButtonFlags mouse_button_edges;
 static int mikupan_preferred_gamepad_index = MIKUPAN_CONTROLLER_AUTO_INDEX;
@@ -431,23 +429,30 @@ static bool MikuPan_GameplayButtonEdgesEnabled(void)
         && MikuPan_GameplayInputAvailable();
 }
 
-static bool GamepadTapsAllowed()
+struct GamepadTapContext
 {
-    // Match the early exits in PlyrCtrlMain before it dispatches player actions.
-    return !(plyr_wrk.sta & 0x200) && !PlyrDoorOpenChk() && !plyr_wrk.ap_timer
-        && !movie_wrk.play_event_sta && !MikuPan_IsMoviePlaying();
-}
+    int player_mode = plyr_wrk.mode;
+    int photo_mode = photo_wrk.mode;
+    bool opening_door = PlyrDoorOpenChk() != 0;
+    bool player_locked = (plyr_wrk.sta & 0x200) != 0;
+    bool photo_pause = plyr_wrk.ap_timer != 0;
+    bool operator==(const GamepadTapContext&) const = default;
+};
 
 void MikuPan_ExpireGamepadTaps(void)
 {
     gamepad_button_edges.reset();
 }
 
-static void DiscardStaleGamepadTaps()
+static void SyncGamepadTapContext()
 {
-    // GameMain runs before PadSyncCallback. Never reinterpret a tap in a new mode.
-    if (gamepad_tap_player_mode != plyr_wrk.mode || gamepad_tap_photo_mode != photo_wrk.mode)
+    // GameMain precedes the pad read. Expire taps on transitions, but let the
+    // native action handlers decide what is allowed within the current state.
+    static GamepadTapContext previous;
+    const GamepadTapContext current;
+    if (current != previous || movie_wrk.play_event_sta || MikuPan_IsMoviePlaying())
         MikuPan_ExpireGamepadTaps();
+    previous = current;
 }
 
 void MikuPan_ControllerProcessEvent(const SDL_Event *event)
@@ -573,11 +578,9 @@ void MikuPan_ControllerProcessEvent(const SDL_Event *event)
         {
             gamepad_prompts = true;
             if (event->gbutton.button < SDL_GAMEPAD_BUTTON_COUNT
-                && MikuPan_GameplayButtonEdgesEnabled() && GamepadTapsAllowed())
+                && MikuPan_GameplayButtonEdgesEnabled() && !movie_wrk.play_event_sta && !MikuPan_IsMoviePlaying())
             {
-                DiscardStaleGamepadTaps();
-                gamepad_tap_player_mode = plyr_wrk.mode;
-                gamepad_tap_photo_mode = photo_wrk.mode;
+                SyncGamepadTapContext();
                 gamepad_button_edges.set(event->gbutton.button);
             }
         }
@@ -1568,11 +1571,7 @@ int MikuPan_ReadController(unsigned char *rdata)
     int physical_down[MIKUPAN_CONTROLLER_LOGICAL_COUNT] = {};
     // The game can pause between SDL event collection and the native pad read.
     if (!MikuPan_GameplayButtonEdgesEnabled()) MikuPan_ClearGameplayInput();
-    if (gamepad_button_edges.any())
-    {
-        DiscardStaleGamepadTaps();
-        if (!GamepadTapsAllowed()) MikuPan_ExpireGamepadTaps();
-    }
+    if (gamepad_button_edges.any()) SyncGamepadTapContext();
     const auto digital_edges = gamepad_button_edges;
     const auto key_edges = keyboard_button_edges;
     const auto mouse_edges = mouse_button_edges;
