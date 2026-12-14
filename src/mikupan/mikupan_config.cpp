@@ -117,6 +117,8 @@ constexpr MikuPan_Config mikupan_default_configuration = {
     {
         -1,
         1,
+        0,
+        0,
         20,
         18,
         {
@@ -376,6 +378,8 @@ static void MikuPan_ConfigurationValidateFirstPersonCamera(
 static void MikuPan_ConfigurationValidateInput(MikuPan_ConfigInput* input)
 {
     input->rumble_enabled = input->rumble_enabled ? 1 : 0;
+    input->left_trigger_percent = std::clamp(input->left_trigger_percent, 0, 100);
+    input->right_trigger_percent = std::clamp(input->right_trigger_percent, 0, 100);
     input->move_deadzone_percent = std::clamp(input->move_deadzone_percent, 0, 80);
     input->aim_deadzone_percent = std::clamp(input->aim_deadzone_percent, 0, 80);
     input->bindings_saved = input->bindings_saved ? 1 : 0;

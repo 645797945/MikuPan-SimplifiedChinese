@@ -367,6 +367,12 @@ msgstr "无法打开存档文件。"
 msgid "Could not write the save file."
 msgstr "无法写入存档文件。"
 
+msgid "Save failed. Reopen the list and check the file before retrying."
+msgstr "保存失败。请重新打开列表，确认存档后重试。"
+
+msgid "Save changed or unavailable. Reopen the list and select it again."
+msgstr "存档已改变或无法读取。请重新打开列表并选择存档。"
+
 msgid "Save data updated."
 msgstr "存档数据已更新。"
 
@@ -756,6 +762,15 @@ msgstr "绑定控制"
 
 msgid "Unavailable"
 msgstr "不可用"
+
+msgid "Left Trigger Rumble"
+msgstr "左扳机振动强度"
+
+msgid "Right Trigger Rumble"
+msgstr "右扳机振动强度"
+
+msgid "Requires a controller with trigger rumble."
+msgstr "需要手柄支持扳机振动。"
 
 msgid "Controller Rumble"
 msgstr "手柄震动"

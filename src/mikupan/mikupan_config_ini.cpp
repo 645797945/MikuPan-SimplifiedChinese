@@ -349,6 +349,8 @@ bool TryLoadConfigurationFile(const std::filesystem::path& path)
                mikupan_configuration.input.selected_gamepad_index);
     ApplyValue(ini, "input", "rumble_enabled",
                mikupan_configuration.input.rumble_enabled);
+    ApplyValue(ini, "input", "left_trigger_percent", mikupan_configuration.input.left_trigger_percent);
+    ApplyValue(ini, "input", "right_trigger_percent", mikupan_configuration.input.right_trigger_percent);
     ApplyValue(ini, "input", "finder_gyro_enabled",
                mikupan_configuration.input.finder_gyro.enabled);
     ApplyValue(ini, "input", "finder_gyro_sensitivity",
@@ -596,6 +598,8 @@ bool TrySaveConfigurationFile(const std::filesystem::path& path)
              mikupan_configuration.input.selected_gamepad_index);
     SetValue(ini, "input", "rumble_enabled",
              mikupan_configuration.input.rumble_enabled);
+    SetValue(ini, "input", "left_trigger_percent", mikupan_configuration.input.left_trigger_percent);
+    SetValue(ini, "input", "right_trigger_percent", mikupan_configuration.input.right_trigger_percent);
     SetValue(ini, "input", "finder_gyro_enabled",
              mikupan_configuration.input.finder_gyro.enabled);
     SetValue(ini, "input", "finder_gyro_sensitivity",
