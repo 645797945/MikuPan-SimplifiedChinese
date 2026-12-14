@@ -2984,8 +2984,12 @@ void RelDspPrt(RELATION_PRT *r_prt)
                 temp_y1 = (r_prt->wk_pos[i][1] + rel_csr.offy + -0xe0);
                 temp_x4 = (r_prt->wk_pos[i][2] + -0x140);
                 temp_y4 = (r_prt->wk_pos[i][3] + rel_csr.offy + -0xe0);
-                SetSquareS(0x24000, temp_x1 + 4.0f, temp_y1 + 4.0f, temp_x4 - 4.0f, temp_y4 - 4.0f, 0, 0, 0, 1);
-                SetSquareS(0x25000, temp_x1, temp_y1, temp_x4, temp_y4, 0, 0, 0, 0x7f);
+                // SetSquareS draws without the GS depth mask that kept the interior clear.
+                constexpr float border = 4.0f;
+                SetSquareS(0x25000, temp_x1, temp_y1, temp_x4, temp_y1 + border, 0, 0, 0, 0x7f);
+                SetSquareS(0x25000, temp_x1, temp_y4 - border, temp_x4, temp_y4, 0, 0, 0, 0x7f);
+                SetSquareS(0x25000, temp_x1, temp_y1 + border, temp_x1 + border, temp_y4 - border, 0, 0, 0, 0x7f);
+                SetSquareS(0x25000, temp_x4 - border, temp_y1 + border, temp_x4, temp_y4 - border, 0, 0, 0, 0x7f);
             }
         }
     }
