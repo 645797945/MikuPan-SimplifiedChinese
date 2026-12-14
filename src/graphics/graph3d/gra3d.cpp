@@ -47,6 +47,8 @@
 #include "ingame/camera/camera.h"
 #include "main/glob.h"
 #include "mikupan/gameplay/mikupan_first_person.h"
+#include "mikupan/gameplay/shoulder_collision.h"
+#include "mikupan/mikupan_config.h"
 #include "mikupan/rendering/mikupan_flashlight_dust.h"
 #include "mikupan/rendering/mikupan_gpu.h"
 #include "mikupan/rendering/mikupan_renderer.h"
@@ -2468,8 +2470,13 @@ void gra3dDraw()
     search_num2 = 0;
     search_num = 0;
 
+    const auto& shoulder = mikupan_configuration.third_person_camera;
+    const int collision_room = shoulder.enabled && shoulder.collision ? plyr_wrk.pr_info.room_no : -1;
+    ShoulderCollision::BeginScene(collision_room, plyr_wrk.move_box.pos,
+                                  shoulder.distance + shoulder.height + shoulder.side);
     DrawRoom(-1);
     DrawFurniture(-1);
+    ShoulderCollision::EndScene();
     CheckDMATrans();
 
     if (disp3d_2ddraw != 0)

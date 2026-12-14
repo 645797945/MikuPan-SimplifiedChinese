@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
-project(MikuPan-SimplifiedChinese VERSION 0.1.2 LANGUAGES C CXX)
+project(MikuPan-SimplifiedChinese VERSION 1.0.0 LANGUAGES C CXX)
 
-set(MIKUPAN_DISPLAY_VERSION "${PROJECT_VERSION} beta")
+set(MIKUPAN_DISPLAY_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 set(MIKUPAN_REPOSITORY_URL "https://github.com/kasumi-ko/mikupan-simplifiedchinese")
 
 if (NOT MSVC)
@@ -71,6 +71,7 @@ set(MIKUPAN_SOURCES
         resources/shaders/normals_debug.frag
         "src/mikupan/io/mikupan_file.cpp"
         "src/mikupan/gameplay/mikupan_first_person.cpp"
+        "src/mikupan/gameplay/shoulder_collision.cpp"
         "src/mikupan/gameplay/mikupan_item_icon_hud.cpp"
         "src/common/ul_math.cpp"
         "src/common/utility.cpp"

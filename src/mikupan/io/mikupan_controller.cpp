@@ -23,6 +23,8 @@
 
 #include <stdio.h>
 #include <bitset>
+#include <algorithm>
+#include <cmath>
 
 static int remap_target = -1;
 static int remap_target_kb = 0;
@@ -177,6 +179,25 @@ MikuPan_ControllerBindings mikupan_controller_map[MIKUPAN_CONTROLLER_LOGICAL_COU
 
 /// rdata-byte slot for each logical stick axis (LX/LY/RX/RY).
 static const int mikupan_stick_rdata_byte[MIKUPAN_STICK_COUNT] = {6, 7, 4, 5};
+
+static void ReadMappedStick(int first, int deadzone_percent, int* axes)
+{
+    for (int i = first; i < first + 2; ++i)
+    {
+        const auto binding = mikupan_stick_controller_map[i];
+        if (binding.axis >= 0)
+        {
+            const int raw = SDL_GetGamepadAxis(mikupan_gamepad, static_cast<SDL_GamepadAxis>(binding.axis));
+            axes[i] = binding.invert ? -raw : raw;
+        }
+    }
+    const float radius = std::hypot(float(axes[first]), float(axes[first + 1]));
+    const float dead = 32767.0f * deadzone_percent / 100.0f;
+    const float scale = radius <= dead ? 0.0f :
+        std::min(1.0f, (radius - dead) / (32767.0f - dead)) * 32767.0f / radius;
+    axes[first] = std::lround(axes[first] * scale);
+    axes[first + 1] = std::lround(axes[first + 1] * scale);
+}
 
 int mikupan_keyboard_map[MIKUPAN_CONTROLLER_LOGICAL_COUNT] = {
     SDL_SCANCODE_E,    SDL_SCANCODE_SPACE,  0,
@@ -1552,23 +1573,15 @@ int MikuPan_ReadController(unsigned char *rdata)
 
     /* Sticks: combine both sources per axis, keeping whichever is deflected
      * further from centre so either device can take over at any time. */
+    int axes[MIKUPAN_STICK_COUNT] = {};
+    if (mikupan_gamepad)
+    {
+        ReadMappedStick(MIKUPAN_STICK_LX, mikupan_configuration.input.move_deadzone_percent, axes);
+        ReadMappedStick(MIKUPAN_STICK_RX, mikupan_configuration.input.aim_deadzone_percent, axes);
+    }
     for (int i = 0; i < MIKUPAN_STICK_COUNT; i++)
     {
-        int gamepad_value = stick_center;
-        if (mikupan_gamepad != NULL)
-        {
-            MikuPan_StickGamepadBinding b = mikupan_stick_controller_map[i];
-            int raw = 0;
-            if (b.axis >= 0)
-            {
-                raw = SDL_GetGamepadAxis(mikupan_gamepad, (SDL_GamepadAxis) b.axis);
-                if (b.invert)
-                {
-                    raw = -raw;
-                }
-            }
-            gamepad_value = MikuPan_GamePadAxisToPS2(raw, 0);
-        }
+        const int gamepad_value = MikuPan_GamePadAxisToPS2(axes[i], 0);
 
         int keyboard_value = stick_center;
         if (key_states != NULL)

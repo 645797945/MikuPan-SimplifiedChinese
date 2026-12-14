@@ -393,8 +393,11 @@ void SetAnlgInfo(PAD_STRUCT *psp, int p_id)
             pad_x = 128 - pad[p_id].analog[1];
         }
 
-        if (abs(pad_y) >= 60 || abs(pad_x) >= 60)
+        // SDL has already applied the radial deadzone. Both 127 and 128 are neutral.
+        if (pad_y < -1 || pad_y > 0 || pad_x < 0 || pad_x > 1)
         {
+            if (pad_y == -1) pad_y = 0;
+            if (pad_x == 1) pad_x = 0;
             rot = SgAtan2f(pad_y, pad_x);
 
             psp->an_dir[i] = (int)((rot + 3.1415927f + 0.39269909f) / 0.78539819f) % 8 + 4;

@@ -1810,8 +1810,8 @@ msgstr "越肩方向"
 msgid "Camera Collision"
 msgstr "镜头防穿墙"
 
-msgid "Event Camera"
-msgstr "事件镜头"
+msgid "Scare Camera"
+msgstr "惊吓事件镜头"
 
 msgid "Guided"
 msgstr "引导转向"
@@ -1854,6 +1854,33 @@ msgstr "转向速度"
 
 msgid "Camera Smoothing"
 msgstr "跟随平滑度"
+
+msgid "180 Degree Turn"
+msgstr "180° 快速转身"
+
+msgid "Hold back, then press Run to turn around."
+msgstr "向后移动时按下奔跑键，即可快速转身。"
+
+msgid "L3 Run"
+msgstr "L3 奔跑"
+
+msgid "Character Turn Speed"
+msgstr "人物转身速度"
+
+msgid "Default Pitch"
+msgstr "默认俯仰角"
+
+msgid "Stick Yaw Speed"
+msgstr "摇杆水平旋转速度"
+
+msgid "Stick Pitch Speed"
+msgstr "摇杆垂直旋转速度"
+
+msgid "Move Stick Deadzone"
+msgstr "移动摇杆死区"
+
+msgid "Aim Stick Deadzone"
+msgstr "视角摇杆死区"
 
 msgid "Reset Camera Settings"
 msgstr "重置镜头设置"

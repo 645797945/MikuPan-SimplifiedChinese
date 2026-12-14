@@ -1,4 +1,5 @@
 #include "mikupan_renderer_internal.h"
+#include "mikupan/gameplay/shoulder_collision.h"
 #include "graphics/graph3d/sglib.h"
 #include "graphics/graph3d/sgsu.h"
 #include "mikupan/mikupan_utils.h"
@@ -16,6 +17,21 @@
 #include <string.h>
 
 #define MIKUPAN_MESH_BUFFER_CAPACITY (1024 * 1024)
+
+static void CaptureSceneryStrips(const float* vertices, int count, int stride,
+                                 const SGDVUMESHPOINTNUM* strips, int strip_count)
+{
+    const float* matrix = MikuPan_CurrentModelMatrix();
+    if (!matrix || !vertices) return;
+    for (int i = 0; i < strip_count; ++i)
+    {
+        const int length = strips[i].uiPointNum;
+        if (length < 0 || length > count) break;
+        ShoulderCollision::AddStrip(matrix, vertices, length, stride);
+        vertices += length * stride;
+        count -= length;
+    }
+}
 
 typedef struct
 {
@@ -199,6 +215,26 @@ void MikuPan_RenderMeshType0x32(SGDPROCUNITHEADER *pVUVN, SGDPROCUNITHEADER *pPU
 
     enum MikuPan_PipelineType desired_pipeline =
         (mesh_type == 0x32) ? POSITION3_NORMAL3_UV2_SOA : POSITION3_NORMAL3_UV2;
+
+    if (ShoulderCollision::Collecting())
+    {
+        const float* vertices = mesh_type == 0x32
+            ? reinterpret_cast<float*>(pVUVNData->VUVNData_Preset.aui + pVUVN->VUVNDesc.sNumNormal * 3 + 10)
+            : reinterpret_cast<float*>(pVUVN) + 14;
+        const int stride = mesh_type == 0x32 ? 3 : 6;
+        auto* colors = pVMCD;
+        int remaining = pVUVN->VUVNDesc.sNumVertex;
+        for (int i = 0; i < GET_NUM_MESH(pPUHead); ++i)
+        {
+            colors = reinterpret_cast<_SGDVUMESHCOLORDATA*>(MikuPan_GetNextUnpackAddr(reinterpret_cast<u_int*>(colors)));
+            const int length = colors->VifUnpack.NUM;
+            if (length > remaining) break;
+            ShoulderCollision::AddStrip(MikuPan_CurrentModelMatrix(), vertices, length, stride);
+            vertices += length * stride;
+            remaining -= length;
+            colors = reinterpret_cast<_SGDVUMESHCOLORDATA*>(&colors->avColor[length]);
+        }
+    }
 
     MikuPan_PipelineInfo *pipeline = MikuPan_GetPipelineInfo(desired_pipeline);
     const int uv_buf_idx    = (mesh_type == 0x32) ? 2 : 1;
@@ -723,6 +759,10 @@ void MikuPan_RenderMeshType0x82(unsigned int *pVUVN, unsigned int *pPUHead)
 
     MikuPan_PipelineInfo *pipeline = MikuPan_GetPipelineInfo(POSITION3_NORMAL3_UV2);
 
+    if (ShoulderCollision::Collecting())
+        CaptureSceneryStrips(reinterpret_cast<const float*>(pVUVNData->avt2), v->vnum, 6,
+                             pMeshInfo, GET_NUM_MESH(pPUHead));
+
     // ── State setup ──
     MikuPan_FlushTexturedSpriteBatch();
     Uint64 _sc_t0 = SDL_GetPerformanceCounter();
@@ -941,6 +981,9 @@ void MikuPan_RenderMeshType0x2(SGDPROCUNITHEADER *pVUVN, SGDPROCUNITHEADER *pPUH
 
     MikuPan_PipelineInfo *pipeline =
         MikuPan_GetPipelineInfo((enum MikuPan_PipelineType)pipeline_type);
+
+    if (!is_skin && !packed_shadow_positions && ShoulderCollision::Collecting())
+        CaptureSceneryStrips(vertices, v->vnum, 8, pMeshInfo, GET_NUM_MESH(pPUHead));
 
     MikuPan_FlushTexturedSpriteBatch();
     Uint64 _sc_t0 = SDL_GetPerformanceCounter();

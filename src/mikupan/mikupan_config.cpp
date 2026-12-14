@@ -13,19 +13,25 @@
 
 static constexpr MikuPan_ConfigThirdPersonCamera default_third_person_camera{
     .enabled = 0,
-    .distance = 900.0f,
-    .height = 650.0f,
-    .side = 120.0f,
-    .look_ahead = 1100.0f,
-    .interest_height = 360.0f,
-    .fov_deg = 51.0f,
+    .distance = 620.0f,
+    .height = 560.0f,
+    .side = 150.0f,
+    .look_ahead = 1000.0f,
+    .interest_height = 560.0f,
+    .fov_deg = 62.0f,
     .left_shoulder = 0,
     .collision = 1,
     .auto_follow = 1,
     .invert_y = 0,
     .event_camera = MIKUPAN_SHOULDER_EVENT_GUIDED,
     .look_speed = 1.0f,
-    .smoothing = 0.25f,
+    .smoothing = 0.5f,
+    .yaw_speed_deg = 3.2f,
+    .pitch_speed_deg = 2.2f,
+    .rest_pitch_deg = -8.0f,
+    .turn_speed_deg = 9.0f,
+    .quick_turn = 1,
+    .l3_run = 0,
 };
 
 constexpr MikuPan_Config mikupan_default_configuration = {
@@ -111,6 +117,8 @@ constexpr MikuPan_Config mikupan_default_configuration = {
     {
         -1,
         1,
+        20,
+        18,
         {
             1,
             MIKUPAN_FINDER_GYRO_SENSITIVITY_DEFAULT,
@@ -332,6 +340,12 @@ static void MikuPan_ConfigurationValidateThirdPersonCamera(
     bounded(&MikuPan_ConfigThirdPersonCamera::fov_deg, 20.0f, 90.0f);
     bounded(&MikuPan_ConfigThirdPersonCamera::look_speed, 0.25f, 3.0f);
     bounded(&MikuPan_ConfigThirdPersonCamera::smoothing, 0.0f, 0.8f);
+    bounded(&MikuPan_ConfigThirdPersonCamera::yaw_speed_deg, 0.1f, 10.0f);
+    bounded(&MikuPan_ConfigThirdPersonCamera::pitch_speed_deg, 0.1f, 10.0f);
+    bounded(&MikuPan_ConfigThirdPersonCamera::rest_pitch_deg, -40.0f, 35.0f);
+    bounded(&MikuPan_ConfigThirdPersonCamera::turn_speed_deg, 1.0f, 30.0f);
+    tps->quick_turn = tps->quick_turn ? 1 : 0;
+    tps->l3_run = std::clamp(tps->l3_run, 0, 2);
 }
 
 void MikuPan_ResetThirdPersonCameraConfiguration(void)
@@ -362,6 +376,8 @@ static void MikuPan_ConfigurationValidateFirstPersonCamera(
 static void MikuPan_ConfigurationValidateInput(MikuPan_ConfigInput* input)
 {
     input->rumble_enabled = input->rumble_enabled ? 1 : 0;
+    input->move_deadzone_percent = std::clamp(input->move_deadzone_percent, 0, 80);
+    input->aim_deadzone_percent = std::clamp(input->aim_deadzone_percent, 0, 80);
     input->bindings_saved = input->bindings_saved ? 1 : 0;
     input->action_profile_saved = input->action_profile_saved ? 1 : 0;
     input->action_profile_enabled = input->action_profile_enabled ? 1 : 0;

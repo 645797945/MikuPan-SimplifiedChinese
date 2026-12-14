@@ -64,6 +64,12 @@ typedef struct
 #define MIKUPAN_STICK_RY    (3)
 #define MIKUPAN_STICK_COUNT (4)
 
+// SDL filtering precedes the PS2 byte conversion. Both centre bytes are neutral.
+static inline float MikuPan_StickAxis(unsigned char value)
+{
+    return (value - (value < 128 ? 127.0f : 128.0f)) / 127.0f;
+}
+
 typedef struct
 {
     /// SDL_GamepadAxis (LEFTX / LEFTY / RIGHTX / RIGHTY). -1 when unbound.
