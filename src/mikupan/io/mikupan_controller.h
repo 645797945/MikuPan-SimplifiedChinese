@@ -121,6 +121,7 @@ int MikuPan_ReadController(unsigned char* rdata);
 void MikuPan_ControllerProcessEvent(const SDL_Event* event);
 bool MikuPan_GameplayInputAvailable(void);
 void MikuPan_ClearGameplayInput(void);
+void MikuPan_ExpireGamepadTaps(void);
 void MikuPan_LegacyMouseBeginFrame(void);
 int MikuPan_LegacyMouseGetState(MikuPan_LegacyMouseState* state);
 int MikuPan_LegacyMouseHit(float x, float y, float width, float height);

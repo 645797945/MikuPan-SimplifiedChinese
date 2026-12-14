@@ -606,6 +606,7 @@ SDL_AppResult SDL_AppIterate(void *appstate)
 #endif
             }
 
+            MikuPan_ExpireGamepadTaps();
             MikuPan_EndFrame();
             MikuPan_FrameLimiter_Wait(&frame_limiter);
             return SDL_APP_CONTINUE;
@@ -652,6 +653,8 @@ SDL_AppResult SDL_AppIterate(void *appstate)
      * menu, soft reset, etc.). */
     MikuPan_FinderMouseUpdate();
 
+    // Some frames skip the native pad read entirely, including during soft reset.
+    MikuPan_ExpireGamepadTaps();
     MikuPan_EndFrame(wait_for_swapchain);
 
     MikuPan_FrameLimiter_Wait(&frame_limiter);
