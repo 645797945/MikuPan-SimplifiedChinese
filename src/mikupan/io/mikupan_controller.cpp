@@ -10,6 +10,8 @@
 #include "main/glob.h"
 #include "ingame/camera/camera.h"
 #include "ingame/menu/pause.h"
+#include "ingame/plyr/plyr_ctl.h"
+#include "graphics/mov/movie.h"
 #include "os/key_cnf.h"
 #include "enums.h"
 #include <SDL3/SDL_keyboard.h>
@@ -41,6 +43,8 @@ static int remap_stick_mode = 0;
 SDL_Gamepad *mikupan_gamepad = NULL;
 static bool gamepad_prompts = false;
 static std::bitset<SDL_GAMEPAD_BUTTON_COUNT> gamepad_button_edges;
+static int gamepad_tap_player_mode;
+static int gamepad_tap_photo_mode;
 static std::bitset<SDL_SCANCODE_COUNT> keyboard_button_edges;
 static SDL_MouseButtonFlags mouse_button_edges;
 static int mikupan_preferred_gamepad_index = MIKUPAN_CONTROLLER_AUTO_INDEX;
@@ -427,6 +431,25 @@ static bool MikuPan_GameplayButtonEdgesEnabled(void)
         && MikuPan_GameplayInputAvailable();
 }
 
+static bool GamepadTapsAllowed()
+{
+    // Match the early exits in PlyrCtrlMain before it dispatches player actions.
+    return !(plyr_wrk.sta & 0x200) && !PlyrDoorOpenChk() && !plyr_wrk.ap_timer
+        && !movie_wrk.play_event_sta && !MikuPan_IsMoviePlaying();
+}
+
+void MikuPan_ExpireGamepadTaps(void)
+{
+    gamepad_button_edges.reset();
+}
+
+static void DiscardStaleGamepadTaps()
+{
+    // GameMain runs before PadSyncCallback. Never reinterpret a tap in a new mode.
+    if (gamepad_tap_player_mode != plyr_wrk.mode || gamepad_tap_photo_mode != photo_wrk.mode)
+        MikuPan_ExpireGamepadTaps();
+}
+
 void MikuPan_ControllerProcessEvent(const SDL_Event *event)
 {
     if (event == NULL)
@@ -549,8 +572,12 @@ void MikuPan_ControllerProcessEvent(const SDL_Event *event)
         if (mikupan_gamepad && event->gbutton.which == SDL_GetGamepadID(mikupan_gamepad))
         {
             gamepad_prompts = true;
-            if (MikuPan_GameplayButtonEdgesEnabled() && event->gbutton.button < SDL_GAMEPAD_BUTTON_COUNT)
+            if (event->gbutton.button < SDL_GAMEPAD_BUTTON_COUNT
+                && MikuPan_GameplayButtonEdgesEnabled() && GamepadTapsAllowed())
             {
+                DiscardStaleGamepadTaps();
+                gamepad_tap_player_mode = plyr_wrk.mode;
+                gamepad_tap_photo_mode = photo_wrk.mode;
                 gamepad_button_edges.set(event->gbutton.button);
             }
         }
@@ -1541,6 +1568,11 @@ int MikuPan_ReadController(unsigned char *rdata)
     int physical_down[MIKUPAN_CONTROLLER_LOGICAL_COUNT] = {};
     // The game can pause between SDL event collection and the native pad read.
     if (!MikuPan_GameplayButtonEdgesEnabled()) MikuPan_ClearGameplayInput();
+    if (gamepad_button_edges.any())
+    {
+        DiscardStaleGamepadTaps();
+        if (!GamepadTapsAllowed()) MikuPan_ExpireGamepadTaps();
+    }
     const auto digital_edges = gamepad_button_edges;
     const auto key_edges = keyboard_button_edges;
     const auto mouse_edges = mouse_button_edges;

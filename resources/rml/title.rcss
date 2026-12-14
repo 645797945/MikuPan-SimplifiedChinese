@@ -446,17 +446,14 @@ body {
 
 #title-copyright {
     position: absolute;
+    left: 0dp;
     bottom: 8dp;
+    width: 100%;
+    text-align: center;
+    pointer-events: none;
     color: #b0a69a;
     font-family: MikuPanRml;
     font-size: 10dp;
     line-height: 16dp;
     font-effect: shadow(0px 1px #000000ee);
 }
-
-#title-copyright {
-    right: 10dp;
-    text-align: right;
-}
-
-
