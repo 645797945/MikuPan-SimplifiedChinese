@@ -158,27 +158,6 @@ static float MikuPan_FirstPersonClampFloat(float value, float min, float max)
     return value;
 }
 
-static float MikuPan_FirstPersonApplyDeadzone(float value, float deadzone)
-{
-    float sign;
-    float avalue = fabsf(value);
-
-    if (avalue <= deadzone)
-    {
-        return 0.0f;
-    }
-
-    sign = value < 0.0f ? -1.0f : 1.0f;
-    value = (avalue - deadzone) / (127.0f - deadzone);
-
-    return MikuPan_FirstPersonClampFloat(value * sign, -1.0f, 1.0f);
-}
-
-static float MikuPan_FirstPersonPadAxis(u_char value)
-{
-    return MikuPan_FirstPersonApplyDeadzone((float)value - 128.0f, 24.0f);
-}
-
 static void MikuPan_FirstPersonClampPitch(void)
 {
     if (plyr_wrk.frot_x > DEG2RAD(60.0f))
@@ -201,8 +180,8 @@ static void MikuPan_FirstPersonUpdateLook(void)
 
     if (pad[0].id == 0x79)
     {
-        yaw = MikuPan_FirstPersonPadAxis(pad[0].analog[0]);
-        pitch = MikuPan_FirstPersonPadAxis(pad[0].analog[1]);
+        yaw = MikuPan_StickAxis(pad[0].analog[0]);
+        pitch = MikuPan_StickAxis(pad[0].analog[1]);
 
         if (yaw != 0.0f)
         {
@@ -323,8 +302,8 @@ static int MikuPan_FirstPersonReadMoveAxes(float* out_right, float* out_forward)
 
     if (right == 0.0f && forward == 0.0f && pad[0].id == 0x79)
     {
-        right = MikuPan_FirstPersonPadAxis(pad[0].analog[2]);
-        forward = -MikuPan_FirstPersonPadAxis(pad[0].analog[3]);
+        right = MikuPan_StickAxis(pad[0].analog[2]);
+        forward = -MikuPan_StickAxis(pad[0].analog[3]);
     }
 
     len = sqrtf(right * right + forward * forward);

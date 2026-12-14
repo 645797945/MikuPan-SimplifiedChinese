@@ -71,6 +71,11 @@ static void MikuPan_RecomputeAndUploadDerived(void)
     MikuPan_SetUniformMatrix3fvToAllShaders((float*)viewNormalMatrix3, "viewNormalMatrix");
 }
 
+const float* MikuPan_CurrentModelMatrix()
+{
+    return g_has_cached_model ? &g_cached_model_matrix[0][0] : nullptr;
+}
+
 void MikuPan_SetModelTransformMatrix(sceVu0FVECTOR *m)
 {
     if (g_has_cached_model && memcmp(g_cached_model_matrix, m, sizeof(g_cached_model_matrix)) == 0)

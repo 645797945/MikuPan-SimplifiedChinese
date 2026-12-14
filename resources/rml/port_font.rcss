@@ -103,7 +103,6 @@ body.font-wenkai .title-bottom-text,
 body.font-wenkai .title-menu-button,
 body.font-wenkai #title-exit-message,
 body.font-wenkai #title-exit-buttons .title-exit-button,
-body.font-wenkai #title-build-info,
 body.font-wenkai #title-copyright
 {
     font-family: MikuPanRmlWenKai;

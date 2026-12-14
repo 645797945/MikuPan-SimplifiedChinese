@@ -193,6 +193,8 @@ typedef struct
 {
     int selected_gamepad_index;
     int rumble_enabled;
+    int move_deadzone_percent;
+    int aim_deadzone_percent;
     MikuPan_ConfigFinderGyro finder_gyro;
 
     /* Saved controller / keyboard bindings. Sizes mirror
@@ -260,6 +262,12 @@ typedef struct
     int event_camera;
     float look_speed;
     float smoothing;
+    float yaw_speed_deg;
+    float pitch_speed_deg;
+    float rest_pitch_deg;
+    float turn_speed_deg;
+    int quick_turn;
+    int l3_run;
 } MikuPan_ConfigThirdPersonCamera;
 
 typedef struct
