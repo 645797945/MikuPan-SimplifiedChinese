@@ -373,8 +373,9 @@ static void CameraThirdPersonFollowCtrl(const CameraPose* finder_exit)
         state.event_no = -1;
         state.guide_ticks = 0;
     }
-    const bool controlling = plyr_wrk.mode == PMODE_NORMAL && ingame_wrk.mode == INGAME_MODE_NOMAL
-        && MikuPan_GameplayInputAvailable();
+    const bool input_available = MikuPan_GameplayInputAvailable();
+    const bool controlling = input_available && plyr_wrk.mode == PMODE_NORMAL
+        && ingame_wrk.mode == INGAME_MODE_NOMAL;
     // CameraMain precedes the player update. Menus can skip the latter entirely.
     if (reset || finder_exit || !controlling || !state.sampled)
         CameraThirdPersonResetInput();
@@ -428,16 +429,12 @@ static void CameraThirdPersonFollowCtrl(const CameraPose* finder_exit)
     }
 
     const bool manual = yaw_delta != 0.0f || pitch_delta != 0.0f;
-    float guide_yaw, guide_pitch;
-    if (state.guide_ticks > 0)
-    {
-        // Keep the original script target as the boom contracts or recovers near walls.
-        if (settings.event_camera != MIKUPAN_SHOULDER_EVENT_GUIDED
-            || !ShoulderGuideAngles(player.pos, state.guide_target, guide_yaw, guide_pitch))
-            state.guide_ticks = 0;
-        else
-            state.recentering = false;
-    }
+    float guide_yaw = 0.0f, guide_pitch = 0.0f;
+    // Keep the original script target as the boom contracts or recovers near walls.
+    if (state.guide_ticks > 0 && (settings.event_camera != MIKUPAN_SHOULDER_EVENT_GUIDED
+        || !ShoulderGuideAngles(player.pos, state.guide_target, guide_yaw, guide_pitch)))
+        state.guide_ticks = 0;
+    if (state.guide_ticks > 0) state.recentering = false;
     if (manual) state.recentering = false;
     else if (controlling && R3_PRESSED() == 1 && !L3_PRESSED()) state.recentering = true;
     const bool steering = state.recentering || manual;
@@ -473,7 +470,7 @@ static void CameraThirdPersonFollowCtrl(const CameraPose* finder_exit)
         state.pitch = std::lerp(state.pitch, rest_pitch, 0.2f);
         state.idle_ticks = 0;
     }
-    else if (state.guide_ticks > 0)
+    else if (input_available && state.guide_ticks > 0)
     {
         --state.guide_ticks;
         state.idle_ticks = 0;
