@@ -1699,6 +1699,14 @@ Page ControlsPage(void)
         "Controller Rumble", Fixed("Let the controller shake when the game calls for it."),
         [] { return MikuPan_ControllerRumbleEnabled() != 0; },
         [](bool on) { MikuPan_SetControllerRumbleEnabled(on ? 1 : 0); }));
+    const auto trigger = [](const char* label, int MikuPan_ConfigInput::*field) {
+        return When(Slider(label, Fixed("Requires a controller with trigger rumble."), 0.0f, 100.0f, 1.0f,
+            [field] { return static_cast<float>(mikupan_configuration.input.*field); },
+            [field](float value) { mikupan_configuration.input.*field = static_cast<int>(value + 0.5f); },
+            Format("%.0f%%")), [] { return MikuPan_ControllerRumbleEnabled() != 0; });
+    };
+    rows.push_back(trigger("Left Trigger Rumble", &MikuPan_ConfigInput::left_trigger_percent));
+    rows.push_back(trigger("Right Trigger Rumble", &MikuPan_ConfigInput::right_trigger_percent));
     static const char* const kInvertLabels[MIKUPAN_STICK_COUNT] = {
         "Invert Move X", "Invert Move Y", "Invert Aim X", "Invert Aim Y",
     };
@@ -3212,6 +3220,7 @@ void OpenInternal(bool in_game, bool interactive)
         return;
     }
     ResetForOpen(in_game);
+    if (interactive) MikuPan_ClearGameplayInput();
     g_opt.open = interactive;
     g_opt.visible = true;
     g_opt.input_block_until = SDL_GetTicks() + kOpenInputBlockMs;
@@ -3230,6 +3239,7 @@ void OpenInternal(bool in_game, bool interactive)
 
 void CloseInternal(void)
 {
+    if (g_opt.open) MikuPan_ClearGameplayInput();
     if (CaptureActive())
     {
         g_opt.capture = Capture();

@@ -193,6 +193,8 @@ typedef struct
 {
     int selected_gamepad_index;
     int rumble_enabled;
+    int left_trigger_percent;
+    int right_trigger_percent;
     int move_deadzone_percent;
     int aim_deadzone_percent;
     MikuPan_ConfigFinderGyro finder_gyro;

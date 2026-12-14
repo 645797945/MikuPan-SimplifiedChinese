@@ -323,6 +323,7 @@ void MikuPan_UiHandleShortcuts(void)
         || MikuPan_UiGamepadMenuShortcutPressed())
     {
         show_menu_bar = !show_menu_bar;
+        MikuPan_ClearGameplayInput();
     }
 
     if (igIsKeyPressed_Bool(ImGuiKey_F2, 0))

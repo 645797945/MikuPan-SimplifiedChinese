@@ -8,6 +8,8 @@
 #include "mikupan/gameplay/mikupan_item_icon_hud.h"
 #include "mikupan/rendering/mikupan_renderer.h"
 #include "main/glob.h"
+#include "ingame/camera/camera.h"
+#include "ingame/menu/pause.h"
 #include "os/key_cnf.h"
 #include "enums.h"
 #include <SDL3/SDL_keyboard.h>
@@ -44,9 +46,14 @@ static SDL_MouseButtonFlags mouse_button_edges;
 static int mikupan_preferred_gamepad_index = MIKUPAN_CONTROLLER_AUTO_INDEX;
 static unsigned short mikupan_rumble_low = 0;
 static unsigned short mikupan_rumble_high = 0;
+static bool trigger_rumble_active = false;
+static bool input_focused = true;
 
 static void MikuPan_ControllerStopRumble(void)
 {
+    if (mikupan_gamepad && trigger_rumble_active)
+        SDL_RumbleGamepadTriggers(mikupan_gamepad, 0, 0, 0);
+    trigger_rumble_active = false;
     if (mikupan_gamepad != NULL && (mikupan_rumble_low != 0 || mikupan_rumble_high != 0))
     {
         SDL_RumbleGamepad(mikupan_gamepad, 0, 0, 0);
@@ -180,6 +187,14 @@ MikuPan_ControllerBindings mikupan_controller_map[MIKUPAN_CONTROLLER_LOGICAL_COU
 /// rdata-byte slot for each logical stick axis (LX/LY/RX/RY).
 static const int mikupan_stick_rdata_byte[MIKUPAN_STICK_COUNT] = {6, 7, 4, 5};
 
+static float StickScale(int x, int y, int deadzone_percent)
+{
+    const float radius = std::hypot(float(x), float(y));
+    const float dead = 32767.0f * deadzone_percent / 100.0f;
+    return radius <= dead ? 0.0f :
+        std::min(1.0f, (radius - dead) / (32767.0f - dead)) * 32767.0f / radius;
+}
+
 static void ReadMappedStick(int first, int deadzone_percent, int* axes)
 {
     for (int i = first; i < first + 2; ++i)
@@ -191,12 +206,28 @@ static void ReadMappedStick(int first, int deadzone_percent, int* axes)
             axes[i] = binding.invert ? -raw : raw;
         }
     }
-    const float radius = std::hypot(float(axes[first]), float(axes[first + 1]));
-    const float dead = 32767.0f * deadzone_percent / 100.0f;
-    const float scale = radius <= dead ? 0.0f :
-        std::min(1.0f, (radius - dead) / (32767.0f - dead)) * 32767.0f / radius;
+    const float scale = StickScale(axes[first], axes[first + 1], deadzone_percent);
     axes[first] = std::lround(axes[first] * scale);
     axes[first + 1] = std::lround(axes[first + 1] * scale);
+}
+
+static int ReadButtonAxis(int code, const int* axes, bool aim_left)
+{
+    if (code < 0 || code >= SDL_GAMEPAD_AXIS_COUNT) return 0;
+    const auto axis = static_cast<SDL_GamepadAxis>(code);
+    if (code >= SDL_GAMEPAD_AXIS_LEFT_TRIGGER)
+        return std::abs(int(SDL_GetGamepadAxis(mikupan_gamepad, axis)));
+
+    for (int i = 0; i < MIKUPAN_STICK_COUNT; ++i)
+        if (mikupan_stick_controller_map[i].axis == code) return std::abs(axes[i]);
+
+    // An axis can still be a button after it was unbound from movement and look.
+    const auto& input = mikupan_configuration.input;
+    const bool aim = (code < SDL_GAMEPAD_AXIS_RIGHTX) == aim_left;
+    const int value = SDL_GetGamepadAxis(mikupan_gamepad, axis);
+    const int other = SDL_GetGamepadAxis(mikupan_gamepad, static_cast<SDL_GamepadAxis>(code ^ 1));
+    return std::lround(std::abs(value) * StickScale(value, other,
+        aim ? input.aim_deadzone_percent : input.move_deadzone_percent));
 }
 
 int mikupan_keyboard_map[MIKUPAN_CONTROLLER_LOGICAL_COUNT] = {
@@ -294,18 +325,16 @@ u_short mikupan_controller_game_bitmask[MIKUPAN_CONTROLLER_LOGICAL_COUNT] = {
 
 static void MikuPan_CloseCurrentGamepad(void)
 {
+    MikuPan_ClearGameplayInput();
+    MikuPan_ControllerStopRumble();
     if (mikupan_gamepad != NULL)
     {
-        SDL_RumbleGamepad(mikupan_gamepad, 0, 0, 0);
         MikuPan_FinderGyroSetGamepad(NULL);
         SDL_CloseGamepad(mikupan_gamepad);
         mikupan_gamepad = NULL;
     }
 
-    mikupan_rumble_low = 0;
-    mikupan_rumble_high = 0;
     gamepad_prompts = false;
-    gamepad_button_edges.reset();
 }
 
 void MikuPan_ControllerSetPreferredGamepadIndex(int index)
@@ -370,12 +399,29 @@ static void MikuPan_OnControllerInputDetected(void)
     }
 }
 
-static bool MikuPan_GameplayButtonEdgesEnabled(void)
+void MikuPan_ClearGameplayInput(void)
 {
-    return sys_wrk.game_mode == GAME_MODE_INGAME
-        && ingame_wrk.mode == INGAME_MODE_NOMAL
+    gamepad_button_edges.reset();
+    keyboard_button_edges.reset();
+    mouse_button_edges = 0;
+    runtime_wheel_steps = 0;
+    camera_toggle_press_pending = 0;
+    special_film_swap_direction = 0;
+    CameraThirdPersonResetInput();
+}
+
+bool MikuPan_GameplayInputAvailable(void)
+{
+    return input_focused && !in_pause && pause_wrk.mode == PAUSE_MODE_NO_REQ
+        && !MikuPan_UiIsMenuOpen() && !MikuPan_ShowControllerRemapWindow()
         && !MikuPan_RmlOptionsIsOpen() && !MikuPan_RmlSaveLoadIsOpen()
         && !MikuPan_RmlSavePointInputEnabled();
+}
+
+static bool MikuPan_GameplayButtonEdgesEnabled(void)
+{
+    return sys_wrk.game_mode == GAME_MODE_INGAME && ingame_wrk.mode == INGAME_MODE_NOMAL
+        && MikuPan_GameplayInputAvailable();
 }
 
 void MikuPan_ControllerProcessEvent(const SDL_Event *event)
@@ -386,6 +432,21 @@ void MikuPan_ControllerProcessEvent(const SDL_Event *event)
     }
 
     MikuPan_FinderGyroProcessEvent(event);
+
+    if (event->type == SDL_EVENT_WINDOW_FOCUS_LOST || event->type == SDL_EVENT_WINDOW_FOCUS_GAINED)
+    {
+        input_focused = event->type == SDL_EVENT_WINDOW_FOCUS_GAINED;
+        MikuPan_ClearGameplayInput();
+        if (!input_focused) MikuPan_ControllerStopRumble();
+        return;
+    }
+    if ((event->type == SDL_EVENT_GAMEPAD_REMAPPED || event->type == SDL_EVENT_GAMEPAD_REMOVED)
+        && mikupan_gamepad && event->gdevice.which == SDL_GetGamepadID(mikupan_gamepad))
+    {
+        MikuPan_ClearGameplayInput();
+        MikuPan_ControllerStopRumble();
+    }
+    if (!input_focused) return;
 
     if (event->type == SDL_EVENT_MOUSE_MOTION)
     {
@@ -459,7 +520,7 @@ void MikuPan_ControllerProcessEvent(const SDL_Event *event)
     {
         gamepad_prompts = false;
         const int direction = event->wheel.y > 0.0f ? 1 : -1;
-        runtime_wheel_steps += direction;
+        if (MikuPan_GameplayButtonEdgesEnabled()) runtime_wheel_steps += direction;
         if (runtime_wheel_steps > 8)
         {
             runtime_wheel_steps = 8;
@@ -473,13 +534,7 @@ void MikuPan_ControllerProcessEvent(const SDL_Event *event)
         pending_capture_binding_valid = 1;
     }
 
-    if (event->type == SDL_EVENT_WINDOW_FOCUS_LOST)
-    {
-        gamepad_button_edges.reset();
-        keyboard_button_edges.reset();
-        mouse_button_edges = 0;
-    }
-    else if (event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN)
+    if (event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN)
     {
         if (mikupan_gamepad && event->gbutton.which == SDL_GetGamepadID(mikupan_gamepad))
         {
@@ -647,6 +702,7 @@ void MikuPan_QueueLegacyControllerButton(int logical_button)
 
 void MikuPan_InputBindingCaptureReset(void)
 {
+    MikuPan_ClearGameplayInput();
     pending_capture_binding = {};
     pending_capture_binding_valid = 0;
     runtime_wheel_steps = 0;
@@ -921,6 +977,8 @@ void MikuPan_ResetControlOptions(void)
     finder_mouse_enabled = 1;
     finder_mouse_sensitivity = 1.0f;
     MikuPan_FinderGyroResetSettings();
+    mikupan_configuration.input.left_trigger_percent = 0;
+    mikupan_configuration.input.right_trigger_percent = 0;
     MikuPan_SetControllerRumbleEnabled(1);
     MikuPan_SetFinderDpadFilmSwapEnabled(0);
     MikuPan_ResetCustomActionProfile();
@@ -999,6 +1057,7 @@ void MikuPan_ControllerStoreBindingsToConfig(void)
 
 void MikuPan_ControllerLoadBindingsFromConfig(void)
 {
+    MikuPan_ClearGameplayInput();
     const MikuPan_ConfigInput *cfg = &mikupan_configuration.input;
 
     MikuPan_SetControllerRumbleEnabled(cfg->rumble_enabled);
@@ -1215,10 +1274,7 @@ static int MikuPan_SpecialActionsEnabled(void)
 {
     if (sys_wrk.game_mode != GAME_MODE_INGAME
         || ingame_wrk.mode != INGAME_MODE_NOMAL
-        || MikuPan_UiIsMenuOpen()
-        || MikuPan_RmlOptionsIsOpen()
-        || MikuPan_RmlSaveLoadIsOpen()
-        || MikuPan_RmlSavePointInputEnabled()
+        || !MikuPan_GameplayInputAvailable()
         || (ingame_wrk.stts & 0x20) != 0
         || legacy_mouse_claimed_previous
         || legacy_mouse_claimed)
@@ -1474,6 +1530,18 @@ int MikuPan_ReadController(unsigned char *rdata)
     keyboard_button_edges.reset();
     mouse_button_edges = 0;
     const bool deliver_edges = MikuPan_GameplayButtonEdgesEnabled();
+    if (!deliver_edges) CameraThirdPersonResetInput();
+
+    // FinderModePadChk aims with the left stick in the original layout.
+    int axes[MIKUPAN_STICK_COUNT] = {};
+    const bool aim_left = sys_wrk.game_mode == GAME_MODE_INGAME
+        && MikuPan_IsFinderInputMode() && !MikuPan_KeyProfileSwapsFinderSticks();
+    if (mikupan_gamepad)
+    {
+        const auto& input = mikupan_configuration.input;
+        ReadMappedStick(aim_left ? MIKUPAN_STICK_RX : MIKUPAN_STICK_LX, input.move_deadzone_percent, axes);
+        ReadMappedStick(aim_left ? MIKUPAN_STICK_LX : MIKUPAN_STICK_RX, input.aim_deadzone_percent, axes);
+    }
 
     /* Buttons: OR the two sources per logical button, then flip the bit once.
      * XOR-ing per source would cancel out when both press the same button. */
@@ -1500,9 +1568,7 @@ int MikuPan_ReadController(unsigned char *rdata)
                 }
                 case MIKUPAN_CONTROLLER_BIND_AXIS:
                 {
-                    int value = SDL_GetGamepadAxis(mikupan_gamepad,
-                        (SDL_GamepadAxis)mikupan_controller_map[i].code);
-                    if (value < 0) value = -value;
+                    const int value = ReadButtonAxis(mikupan_controller_map[i].code, axes, aim_left);
                     pressed = value != 0;
                     strength = value >= 32767 ? 255 : value * 255 / 32767;
                     break;
@@ -1573,16 +1639,6 @@ int MikuPan_ReadController(unsigned char *rdata)
 
     /* Sticks: combine both sources per axis, keeping whichever is deflected
      * further from centre so either device can take over at any time. */
-    int axes[MIKUPAN_STICK_COUNT] = {};
-    if (mikupan_gamepad)
-    {
-        // FinderModePadChk aims with the left stick in the original layout.
-        const bool aim_left = sys_wrk.game_mode == GAME_MODE_INGAME
-            && MikuPan_IsFinderInputMode() && !MikuPan_KeyProfileSwapsFinderSticks();
-        const auto& input = mikupan_configuration.input;
-        ReadMappedStick(aim_left ? MIKUPAN_STICK_RX : MIKUPAN_STICK_LX, input.move_deadzone_percent, axes);
-        ReadMappedStick(aim_left ? MIKUPAN_STICK_LX : MIKUPAN_STICK_RX, input.aim_deadzone_percent, axes);
-    }
     for (int i = 0; i < MIKUPAN_STICK_COUNT; i++)
     {
         const int gamepad_value = MikuPan_GamePadAxisToPS2(axes[i], 0);
@@ -2119,7 +2175,7 @@ int MikuPan_ControllerRumble(const unsigned char *data)
         return 0;
     }
 
-    if (!MikuPan_ControllerRumbleEnabled())
+    if (!input_focused || !MikuPan_ControllerRumbleEnabled())
     {
         MikuPan_ControllerStopRumble();
         return 1;
@@ -2137,15 +2193,25 @@ int MikuPan_ControllerRumble(const unsigned char *data)
     unsigned short low = (unsigned short)((unsigned int)data[1] * 257u);
     unsigned short high = data[0] != 0 ? 0xffffu : 0u;
 
-    if (low == 0 && high == 0 && mikupan_rumble_low == 0 && mikupan_rumble_high == 0)
+    if (low == 0 && high == 0)
     {
+        MikuPan_ControllerStopRumble();
         return 1;
     }
 
-    if (!SDL_RumbleGamepad(mikupan_gamepad, low, high, 120))
+    const auto& input = mikupan_configuration.input;
+    if (trigger_rumble_active || ((input.left_trigger_percent || input.right_trigger_percent)
+        && SDL_GetBooleanProperty(SDL_GetGamepadProperties(mikupan_gamepad),
+                                  SDL_PROP_GAMEPAD_CAP_TRIGGER_RUMBLE_BOOLEAN, false)))
     {
-        return 0;
+        const Uint16 left = low * input.left_trigger_percent / 100;
+        const Uint16 right = high * input.right_trigger_percent / 100;
+        if (SDL_RumbleGamepadTriggers(mikupan_gamepad, left, right, (left || right) ? 120 : 0))
+            trigger_rumble_active = left || right;
     }
+
+    if (!SDL_RumbleGamepad(mikupan_gamepad, low, high, 120))
+        return trigger_rumble_active ? 1 : 0;
 
     mikupan_rumble_low = low;
     mikupan_rumble_high = high;
