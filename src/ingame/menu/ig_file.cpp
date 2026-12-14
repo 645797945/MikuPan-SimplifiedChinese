@@ -2199,12 +2199,11 @@ static char TateizFreeSpace()
 
     RelDspComment();
 
-    // Untextured chart shapes bypass depth testing. Draw the entire prompt panel
-    // after the chart and let only the overlapping part of the detail sheet cover it.
-    DrawRelationshipControls();
-
+    // The detail sheet only partially covers the fixed keyboard / controller panel.
     if (rel_csr.attribute & 0x1)
         RelationDispMsg(rel_csr.now_dat);
+    else
+        DrawRelationshipControls();
 
     if (ret_num == 1)
     {
@@ -2959,30 +2958,40 @@ void RelDspPrtFla(RELATION_PRT *r_prt)
 
 void RelDspPrt(RELATION_PRT *r_prt)
 {
-    int i;
-    float temp_x1;
-    float temp_y1;
-    float temp_x4;
-    float temp_y4;
-
-    if (r_prt->attribute == 1)
-    {
+    if (r_prt->attribute == 1 || (r_prt->mission_no > ingame_wrk.msn_no && ingame_wrk.clear_count == 0))
         return;
-    }
 
-    if (r_prt->mission_no <= ingame_wrk.msn_no || ingame_wrk.clear_count != 0)
+    // A later file can replace the entry at st_index. Check the visible versions
+    // drawn by RelationDispDat, including replacements elsewhere in the table.
+    const bool has_people = std::any_of(std::begin(rel_dat), std::end(rel_dat),
+        [r_prt](const RELATION_DAT& person) {
+            return person.parent_p == r_prt && person.attribute == 0;
+        });
+    if (has_people && r_prt == rel_csr.now_prt)
+        return;
+
+    for (const auto& rect : r_prt->wk_pos)
     {
-        for (i = 0; i < 2U; i++)
+        if (rect[0] == rect[2])
+            continue;
+
+        const float left = rect[0] - 320;
+        const float top = rect[1] + rel_csr.offy - 224;
+        const float right = rect[2] - 320;
+        const float bottom = rect[3] + rel_csr.offy - 224;
+        if (!has_people)
         {
-            if (r_prt->wk_pos[i][0] != r_prt->wk_pos[i][2])
-            {
-                temp_x1 = (r_prt->wk_pos[i][0] + -0x140);
-                temp_y1 = (r_prt->wk_pos[i][1] + rel_csr.offy + -0xe0);
-                temp_x4 = (r_prt->wk_pos[i][2] + -0x140);
-                temp_y4 = (r_prt->wk_pos[i][3] + rel_csr.offy + -0xe0);
-                SetSquareS(0x25000, temp_x1, temp_y1, temp_x4, temp_y4, 0, 0, 0, 0x7f);
-            }
+            SetSquareS(0x25000, left, top, right, bottom, 0, 0, 0, 0x7f);
+            continue;
         }
+
+        // The GS masked out a four-pixel inset with a higher Z value. PC solid
+        // rectangles bypass depth testing, so draw only the exposed edges.
+        constexpr float edge = 4.0f;
+        SetSquareS(0x25000, left, top, right, top + edge, 0, 0, 0, 0x7f);
+        SetSquareS(0x25000, left, bottom - edge, right, bottom, 0, 0, 0, 0x7f);
+        SetSquareS(0x25000, left, top + edge, left + edge, bottom - edge, 0, 0, 0, 0x7f);
+        SetSquareS(0x25000, right - edge, top + edge, right, bottom - edge, 0, 0, 0, 0x7f);
     }
 }
 
@@ -3110,10 +3119,7 @@ void RelDspBackGrd()
     PutSpriteYW(MAP_BACK_MASK1, MAP_BACK_MASK4, 0.0f, 0.0f, 0.0f, 0x808080, 80.0f, 2.6890757f, 2.698795f, 1, 0xff, 1, 0, 0);
 
     for (auto& group : rel_prt)
-    {
-        if (&group != rel_csr.now_prt)
-            RelDspPrt(&group);
-    }
+        RelDspPrt(&group);
 
     SetSprFile(MikuPan_GetHostAddress(SPRT_ADDRESS));
     DrawRelationshipLabel(ssd_sakka, rel_csr.offy);
