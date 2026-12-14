@@ -2145,6 +2145,8 @@ static void RelationshipMouseInput()
     }
 }
 
+static void DrawRelationshipControls();
+
 static char TateizFreeSpace()
 {
     u_int i;
@@ -2183,17 +2185,7 @@ static char TateizFreeSpace()
 
     RelDspBackGrd();
 
-    for (i = 0; i < 5; i++)
-    {
-        if (rel_csr.now_prt != &rel_prt[i])
-        {
-            RelDspPrt(&rel_prt[i]);
-        }
-        else
-        {
-            RelDspPrtFla(&rel_prt[i]);
-        }
-    }
+    RelDspPrtFla(rel_csr.now_prt);
 
     for (i = 0; i < 32; i++)
     {
@@ -2206,6 +2198,10 @@ static char TateizFreeSpace()
     }
 
     RelDspComment();
+
+    // Untextured chart shapes bypass depth testing. Draw the entire prompt panel
+    // after the chart and let only the overlapping part of the detail sheet cover it.
+    DrawRelationshipControls();
 
     if (rel_csr.attribute & 0x1)
         RelationDispMsg(rel_csr.now_dat);
@@ -2984,36 +2980,30 @@ void RelDspPrt(RELATION_PRT *r_prt)
                 temp_y1 = (r_prt->wk_pos[i][1] + rel_csr.offy + -0xe0);
                 temp_x4 = (r_prt->wk_pos[i][2] + -0x140);
                 temp_y4 = (r_prt->wk_pos[i][3] + rel_csr.offy + -0xe0);
-                // SetSquareS draws without the GS depth mask that kept the interior clear.
-                constexpr float border = 4.0f;
-                SetSquareS(0x25000, temp_x1, temp_y1, temp_x4, temp_y1 + border, 0, 0, 0, 0x7f);
-                SetSquareS(0x25000, temp_x1, temp_y4 - border, temp_x4, temp_y4, 0, 0, 0, 0x7f);
-                SetSquareS(0x25000, temp_x1, temp_y1 + border, temp_x1 + border, temp_y4 - border, 0, 0, 0, 0x7f);
-                SetSquareS(0x25000, temp_x4 - border, temp_y1 + border, temp_x4, temp_y4 - border, 0, 0, 0, 0x7f);
+                SetSquareS(0x25000, temp_x1, temp_y1, temp_x4, temp_y4, 0, 0, 0, 0x7f);
             }
         }
     }
 }
 
+static void DrawRelationshipLabel(SPRT_DAT sprite, int offset_y, float scale = 1.0f)
+{
+    DISP_SPRT ds;
+    sprite.y += offset_y;
+    CopySprDToSpr(&ds, &sprite);
+    ds.scw = ds.sch = scale;
+    ds.csx = ds.x;
+    ds.csy = ds.y;
+    ds.tex1 = SCE_GS_SET_TEX1_1(1, 0, SCE_GS_LINEAR, SCE_GS_LINEAR_MIPMAP_LINEAR, 0, 0, 0);
+    DispRelationshipLabel(ds);
+}
+
 void RelDspBackGrd()
 {
     const bool japanese = MikuPan_IsJapaneseGameData();
-    const bool show_controls = !japanese || !(rel_csr.attribute & 0x1);
-    const int control_priority = japanese ? 0x12000 : 0x14000;
     int i;
     int j;
     SPRT_DAT ssd;
-    SPRT_DAT ssd_fnt = {
-        .tex0 = SCE_GS_SET_TEX0_1(0x2944, 4, SCE_GS_PSMT4, 8, 7, 1, SCE_GS_MODULATE, 0x2984, SCE_GS_PSMCT32, 0, 0, 1),
-        .u = 1,
-        .v = 1,
-        .w = 126,
-        .h = 95,
-        .x = 490,
-        .y = 122,
-        .pri = 0x1e000,
-        .alpha = 0x80,
-    };
     SPRT_DAT ssd_sakka = {
         .tex0 = SCE_GS_SET_TEX0_1(0x2781, 4, SCE_GS_PSMT4, 8, 7, 1, SCE_GS_MODULATE, 0x27c1, SCE_GS_PSMCT32, 0, 0, 1),
        .u = 1,
@@ -3059,19 +3049,13 @@ void RelDspBackGrd()
        .alpha = 0x80,
     };
     DISP_SPRT ds;
-    int alpha; // not in STAB
-
-    alpha = 0x64;
-
     if (japanese)
     {
         constexpr auto heading = SCE_GS_SET_TEX0_1(0x29a9, 4, SCE_GS_PSMT4, 8, 6, 1, SCE_GS_MODULATE, 0x29c9, SCE_GS_PSMCT32, 0, 0, 1);
-        constexpr auto instructions = SCE_GS_SET_TEX0_1(0x2680, 2, SCE_GS_PSMT4, 7, 7, 1, SCE_GS_MODULATE, 0x26a0, SCE_GS_PSMCT32, 0, 0, 1);
         constexpr auto group_names = SCE_GS_SET_TEX0_1(0x2722, 2, SCE_GS_PSMT4, 7, 7, 1, SCE_GS_MODULATE, 0x2742, SCE_GS_PSMCT32, 0, 0, 1);
         ssd = {heading, 1, 11, 246, 50, 190, 32 + rel_csr.offy, 0x1e000, 0x80};
         CopySprDToSpr(&ds, &ssd);
         DispRelationshipLabel(ds);
-        ssd_fnt = {instructions, 1, 1, 126, 95, 536, 7, control_priority, 0x80};
         ssd_sakka = {group_names, 1, 1, 87, 25, 25, 97, 0x1e000, 0x80};
         ssd_himuro = {group_names, 1, 26, 87, 25, 26, 337, 0x1e000, 0x80};
         ssd_hina = {group_names, 1, 51, 87, 25, 512, 375, 0x1e000, 0x80};
@@ -3125,72 +3109,68 @@ void RelDspBackGrd()
 
     PutSpriteYW(MAP_BACK_MASK1, MAP_BACK_MASK4, 0.0f, 0.0f, 0.0f, 0x808080, 80.0f, 2.6890757f, 2.698795f, 1, 0xff, 1, 0, 0);
 
-    const auto label = [&](SPRT_DAT sprite, int offset_y, float scale = 1.0f) {
-        sprite.y += offset_y;
-        CopySprDToSpr(&ds, &sprite);
-        ds.scw = ds.sch = scale;
-        ds.csx = ds.x;
-        ds.csy = ds.y;
-        ds.tex1 = SCE_GS_SET_TEX1_1(1, 0, SCE_GS_LINEAR, SCE_GS_LINEAR_MIPMAP_LINEAR, 0, 0, 0);
-        DispRelationshipLabel(ds);
-    };
-    label(ssd_sakka, rel_csr.offy);
-    if (ingame_wrk.msn_no > 1 || (japanese && ingame_wrk.clear_count != 0))
-        label(ssd_muna, rel_csr.offy);
-    label(ssd_himuro, rel_csr.offy);
-    label(ssd_hina, rel_csr.offy);
-
-    if (show_controls)
+    for (auto& group : rel_prt)
     {
-        if (japanese)
-        {
-            const auto& panel = japanese_relationship_controls;
-            SetSquareS(0x13000, panel.x - 320, panel.y - 224,
-                       panel.x + panel.width - 320, panel.y + panel.height - 224,
-                       0x40, 0x40, 0x40, 0x60);
-        }
-        else
-        {
-#ifdef BUILD_EU_VERSION
-            SetSquareS(0x1e000, 100.0f, rel_csr.offy - 0x80, 310.0f, rel_csr.offy - 13, 0x40, 0x40, 0x40, 0x40);
-#else
-            SetSquareS(0x1e000, 100.0f, rel_csr.offy - 0x80, 300.0f, rel_csr.offy - 13, 0x40, 0x40, 0x40, 0x40);
-#endif
-        }
-
-        SetSprFile(MikuPan_GetHostAddress(SPRT_ADDRESS));
-        if (!japanese)
-        {
-            ssd_fnt.w += 30;
-            ssd_fnt.x -= 18;
-        }
-        label(ssd_fnt, japanese ? 0 : rel_csr.offy, japanese ? 0.75f : 1.0f);
-        SetSprFile(MikuPan_GetHostAddress(SPRT_ADDRESS_2));
-
-        const auto& directions = spr_dat[MAP_DIRECTION];
-        const auto group_keys = RelationshipGroupKeyArea(japanese);
-        DrawButtonTex(control_priority, 3, japanese ? 476 : directions.x - 45,
-                      japanese ? 6 : directions.y + rel_csr.offy + 69, 0x64);
-        DrawBoundDirections(control_priority, japanese ? 436 : directions.x - 85,
-                            japanese ? 31 : directions.y + rel_csr.offy + 97, 0x64);
-        DrawBoundButton(control_priority, MIKUPAN_CONTROLLER_L1, group_keys.x, group_keys.y, 0x64);
-        DrawBoundButton(control_priority, MIKUPAN_CONTROLLER_R1,
-                        group_keys.x + group_keys.width * 0.5f, group_keys.y, 0x64);
-
-        if (!japanese)
-        {
-            DrawButtonTex(0x14000, 1, spr_dat[MAP_DIRECTION].x - 45, spr_dat[MAP_DIRECTION].y + rel_csr.offy + 43, 0x64);
-            ssd = spr_dat[MNU_GRB_CAP_EXIT];
-            ssd.pri = 0x14000;
-            ssd.alpha = alpha;
-            ssd.x = 474;
-            ssd.y = 96;
-            label(ssd, rel_csr.offy);
-        }
+        if (&group != rel_csr.now_prt)
+            RelDspPrt(&group);
     }
 
-    DspMenuTitle(yw2d.io_x[1], yw2d.io_y[1] + rel_csr.offy - 22.0f, 128.0f, 30, 4);
+    SetSprFile(MikuPan_GetHostAddress(SPRT_ADDRESS));
+    DrawRelationshipLabel(ssd_sakka, rel_csr.offy);
+    if (ingame_wrk.msn_no > 1 || (japanese && ingame_wrk.clear_count != 0))
+        DrawRelationshipLabel(ssd_muna, rel_csr.offy);
+    DrawRelationshipLabel(ssd_himuro, rel_csr.offy);
+    DrawRelationshipLabel(ssd_hina, rel_csr.offy);
 
+    SetSprFile(MikuPan_GetHostAddress(SPRT_ADDRESS_2));
+    DspMenuTitle(yw2d.io_x[1], yw2d.io_y[1] + rel_csr.offy - 22.0f, 128.0f, 30, 4);
+    SetSprFile(MikuPan_GetHostAddress(SPRT_ADDRESS));
+}
+
+static void DrawRelationshipControls()
+{
+    const bool japanese = MikuPan_IsJapaneseGameData();
+    const int control_priority = japanese ? 0x12000 : 0x14000;
+    if (japanese)
+    {
+        const auto& panel = japanese_relationship_controls;
+        SetSquareS(0x13000, panel.x - 320, panel.y - 224,
+                   panel.x + panel.width - 320, panel.y + panel.height - 224,
+                   0x40, 0x40, 0x40, 0x60);
+        constexpr auto instructions = SCE_GS_SET_TEX0_1(0x2680, 2, SCE_GS_PSMT4, 7, 7, 1, SCE_GS_MODULATE, 0x26a0, SCE_GS_PSMCT32, 0, 0, 1);
+        DrawRelationshipLabel({instructions, 1, 1, 126, 95, 536, 7, control_priority, 0x80}, 0, 0.75f);
+    }
+    else
+    {
+#ifdef BUILD_EU_VERSION
+        SetSquareS(0x1e000, 100.0f, rel_csr.offy - 0x80, 310.0f, rel_csr.offy - 13, 0x40, 0x40, 0x40, 0x40);
+#else
+        SetSquareS(0x1e000, 100.0f, rel_csr.offy - 0x80, 300.0f, rel_csr.offy - 13, 0x40, 0x40, 0x40, 0x40);
+#endif
+        constexpr auto instructions = SCE_GS_SET_TEX0_1(0x2944, 4, SCE_GS_PSMT4, 8, 7, 1, SCE_GS_MODULATE, 0x2984, SCE_GS_PSMCT32, 0, 0, 1);
+        DrawRelationshipLabel({instructions, 1, 1, 156, 95, 472, 122, 0x1e000, 0x80}, rel_csr.offy);
+    }
+
+    SetSprFile(MikuPan_GetHostAddress(SPRT_ADDRESS_2));
+    const auto& directions = spr_dat[MAP_DIRECTION];
+    const auto group_keys = RelationshipGroupKeyArea(japanese);
+    DrawButtonTex(control_priority, 3, japanese ? 476 : directions.x - 45,
+                  japanese ? 6 : directions.y + rel_csr.offy + 69, 0x64);
+    DrawBoundDirections(control_priority, japanese ? 436 : directions.x - 85,
+                        japanese ? 31 : directions.y + rel_csr.offy + 97, 0x64);
+    DrawBoundButton(control_priority, MIKUPAN_CONTROLLER_L1, group_keys.x, group_keys.y, 0x64);
+    DrawBoundButton(control_priority, MIKUPAN_CONTROLLER_R1,
+                    group_keys.x + group_keys.width * 0.5f, group_keys.y, 0x64);
+    if (!japanese)
+    {
+        DrawButtonTex(0x14000, 1, directions.x - 45, directions.y + rel_csr.offy + 43, 0x64);
+        auto exit_label = spr_dat[MNU_GRB_CAP_EXIT];
+        exit_label.pri = 0x14000;
+        exit_label.alpha = 0x64;
+        exit_label.x = 474;
+        exit_label.y = 96;
+        DrawRelationshipLabel(exit_label, rel_csr.offy);
+    }
     SetSprFile(MikuPan_GetHostAddress(SPRT_ADDRESS));
 }
 
