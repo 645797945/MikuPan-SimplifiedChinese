@@ -1,6 +1,7 @@
 #include "mikupan/ui/mikupan_rml_save_load.h"
 #include "mikupan/ui/mikupan_rmlui.h"
 #include "mikupan/save/mikupan_save_paths.h"
+#include "mikupan/save/mikupan_save_file.h"
 
 #include "common.h"
 #include "enums.h"
@@ -19,6 +20,7 @@
 #include "mikupan/mikupan_utils.h"
 #include "mikupan/mikupan_screenshot.h"
 #include "mikupan/io/mikupan_file.h"
+#include "mikupan/io/mikupan_controller.h"
 #include "mikupan/rendering/mikupan_font_textures.h"
 #ifdef _WIN32
 #include "mikupan/xbox/mikupan_xbox_ending.h"
@@ -38,7 +40,6 @@
 #include <ctime>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <limits>
 #include <memory>
 #include <string>
@@ -82,6 +83,7 @@ struct MikuPanSaveLoadFilmHeaderRequest
 struct MikuPanSaveEntry
 {
     std::filesystem::path path;
+    MikuPanSave::FileVersion version{};
     std::filesystem::path thumbnail_path;
     std::string night_name;
     std::string room_name;
@@ -249,12 +251,10 @@ enum MikuPanSaveLoadString
     kSaveLoadStrSelectToContinue,
     kSaveLoadStrSaveNotReady,
     kSaveLoadStrCouldNotCreateFolder,
-    kSaveLoadStrCouldNotOpenSave,
-    kSaveLoadStrCouldNotWriteSave,
+    kSaveLoadStrSaveFailed,
     kSaveLoadStrSaveDataUpdated,
     kSaveLoadStrLoadNotReady,
-    kSaveLoadStrInvalidSize,
-    kSaveLoadStrCouldNotReadSave,
+    kSaveLoadStrChanged,
     kSaveLoadStrCorrupt,
     kSaveLoadStrXboxMediaRequired,
     kSaveLoadStrIntro,
@@ -292,10 +292,10 @@ static const char* MikuPan_RmlSaveLoadTr(MikuPanSaveLoadString id)
         "Create a new save or select an existing save to replace.",
         "No save files were found.", "Select a save to continue.",
         "Save system is not ready.", "Could not create the save folder.",
-        "Could not open the save file.", "Could not write the save file.",
+        "Save failed. Reopen the list and check the file before retrying.",
         "Save data updated.", "Load system is not ready.",
-        "This save file has an invalid size.",
-        "Could not read the save file.", "The save file is corrupt.",
+        "Save changed or unavailable. Reopen the list and select it again.",
+        "The save file is corrupt.",
         "This FATAL save requires the Japanese Xbox ISO or game files in the binary folder.",
         "Intro", "1st Night", "2nd Night", "3rd Night", "4th Night",
         "Clear Data", "Prologue", "Night", "Room",
@@ -411,37 +411,11 @@ static int MikuPan_RmlSaveLoadFileNumber(
         MikuPan_RmlSaveLoadLegacyPrefix(directory));
 }
 
-static bool MikuPan_RmlSaveLoadReadHeader(const std::filesystem::path& path,
-                                          MC_GAME_HEADER& header)
-{
-    std::ifstream input(path, std::ios::binary);
-    if (!input)
-    {
-        return false;
-    }
-
-    input.seekg(16, std::ios::beg);
-    input.read(reinterpret_cast<char*>(&header), sizeof(header));
-    return input.good() && header.map_flg == 1;
-}
-
 static bool MikuPan_RmlSaveLoadReadGameplayData(
-    const std::filesystem::path& path,
+    std::span<const char> payload,
     MikuPanSaveGameplayData& gameplay)
 {
     gameplay = MikuPanSaveGameplayData();
-
-    std::ifstream input(path, std::ios::binary);
-    if (!input)
-    {
-        return false;
-    }
-
-    input.seekg(16, std::ios::beg);
-    if (!input)
-    {
-        return false;
-    }
 
     bool found_ingame = false;
     bool found_camera = false;
@@ -450,7 +424,7 @@ static bool MikuPan_RmlSaveLoadReadGameplayData(
     for (u_long index = 0; index < mc_gamedata_str_num; index++)
     {
         const MC_DATA_STR& section = mc_gamedata_str[index];
-        if (section.size < 0)
+        if (section.size < 0 || static_cast<size_t>(section.size) > payload.size())
         {
             return false;
         }
@@ -476,29 +450,13 @@ static bool MikuPan_RmlSaveLoadReadGameplayData(
             found_items = true;
         }
 
-        if (destination == nullptr)
-        {
-            input.seekg(section.size, std::ios::cur);
-        }
-        else
+        if (destination != nullptr)
         {
             const size_t copy_size = std::min(
                 static_cast<size_t>(section.size), destination_size);
-            input.read(static_cast<char*>(destination),
-                       static_cast<std::streamsize>(copy_size));
-            if (static_cast<size_t>(section.size) > copy_size)
-            {
-                input.seekg(
-                    static_cast<std::streamoff>(
-                        static_cast<size_t>(section.size) - copy_size),
-                    std::ios::cur);
-            }
+            std::memcpy(destination, payload.data(), copy_size);
         }
-
-        if (!input)
-        {
-            return false;
-        }
+        payload = payload.subspan(section.size);
 
         if (found_ingame && found_camera && found_items)
         {
@@ -1711,6 +1669,7 @@ static void MikuPan_RmlSaveLoadScan(void)
     MikuPan_RmlSaveLoadRequestAllChapterCards(directory);
     MikuPan_RmlSaveLoadRequestFilmHeader(directory);
 
+    std::vector<char> buffer(mc_game_size);
     std::filesystem::directory_iterator iterator(directory, error);
     std::filesystem::directory_iterator end;
     for (; !error && iterator != end; iterator.increment(error))
@@ -1725,13 +1684,16 @@ static void MikuPan_RmlSaveLoadScan(void)
         }
 
         MikuPanSaveEntry entry;
-        if (!MikuPan_RmlSaveLoadReadHeader(directory_entry.path(), entry.header))
+        if (!MikuPanSave::ReadVersion(directory_entry.path(), buffer, entry.version)
+            || entry.version.size < 16 + sizeof(entry.header))
         {
             continue;
         }
+        std::memcpy(&entry.header, buffer.data() + 16, sizeof(entry.header));
+        if (entry.header.map_flg != 1) continue;
 
         entry.path = directory_entry.path();
-        MikuPan_RmlSaveLoadReadGameplayData(entry.path, entry.gameplay);
+        MikuPan_RmlSaveLoadReadGameplayData({buffer.data() + 16, entry.version.size - 16}, entry.gameplay);
         entry.mikupan_save = MikuPan_RmlSaveLoadIsMikuPanSaveFilename(
             entry.path);
         entry.file_number = MikuPan_RmlSaveLoadFileNumber(directory, entry.path);
@@ -2397,6 +2359,7 @@ static void MikuPan_RmlSaveLoadCloseInternal(void)
         return;
     }
 
+    MikuPan_ClearGameplayInput();
     g_save_load.open = false;
     g_save_load.dialog_mode = MikuPanSaveLoadDialogMode::None;
     g_save_load.confirm_entry = -1;
@@ -2417,7 +2380,8 @@ static void MikuPan_RmlSaveLoadCloseInternal(void)
     }
 }
 
-static bool MikuPan_RmlSaveLoadWrite(const std::filesystem::path& path)
+static bool MikuPan_RmlSaveLoadWrite(const std::filesystem::path& path,
+                                     const MikuPanSave::FileVersion* selected = nullptr)
 {
     if (!g_save_load.mc_active || mc_ctrl.work_addr == nullptr
         || mc_game_size == 0)
@@ -2437,18 +2401,10 @@ static bool MikuPan_RmlSaveLoadWrite(const std::filesystem::path& path)
     mcMakeHeaderFile();
     mcMakeSaveFile(mc_ctrl.work_addr, MC_FILE_GAMEDATA1);
 
-    std::ofstream output(path, std::ios::binary | std::ios::trunc);
-    if (!output)
+    const std::span bytes(reinterpret_cast<const char*>(mc_ctrl.work_addr), size_t(mc_game_size));
+    if (!MikuPanSave::PublishSave(path, bytes, selected))
     {
-        MikuPan_RmlSaveLoadSetStatus(MikuPan_RmlSaveLoadTr(kSaveLoadStrCouldNotOpenSave), true);
-        return false;
-    }
-
-    output.write(reinterpret_cast<const char*>(mc_ctrl.work_addr), mc_game_size);
-    output.close();
-    if (!output)
-    {
-        MikuPan_RmlSaveLoadSetStatus(MikuPan_RmlSaveLoadTr(kSaveLoadStrCouldNotWriteSave), true);
+        MikuPan_RmlSaveLoadSetStatus(MikuPan_RmlSaveLoadTr(kSaveLoadStrSaveFailed), true);
         return false;
     }
 
@@ -2518,32 +2474,17 @@ static bool MikuPan_RmlSaveLoadRead(const MikuPanSaveEntry& entry)
         return false;
     }
 
-    std::error_code error;
-    const uintmax_t size = std::filesystem::file_size(entry.path, error);
-    if (error || size == 0 || size > mc_game_size)
-    {
-        MikuPan_RmlSaveLoadSetStatus(MikuPan_RmlSaveLoadTr(kSaveLoadStrInvalidSize), true);
-        return false;
-    }
-
     std::memset(mc_ctrl.work_addr, 0, mc_game_size);
-    std::ifstream input(entry.path, std::ios::binary);
-    if (!input)
+    MikuPanSave::FileVersion current{};
+    std::span buffer(reinterpret_cast<char*>(mc_ctrl.work_addr), size_t(mc_game_size));
+    if (!MikuPanSave::ReadVersion(entry.path, buffer, current) || current != entry.version)
     {
-        MikuPan_RmlSaveLoadSetStatus(MikuPan_RmlSaveLoadTr(kSaveLoadStrCouldNotOpenSave), true);
-        return false;
-    }
-
-    input.read(reinterpret_cast<char*>(mc_ctrl.work_addr),
-               static_cast<std::streamsize>(size));
-    if (!input)
-    {
-        MikuPan_RmlSaveLoadSetStatus(MikuPan_RmlSaveLoadTr(kSaveLoadStrCouldNotReadSave), true);
+        MikuPan_RmlSaveLoadSetStatus(MikuPan_RmlSaveLoadTr(kSaveLoadStrChanged), true);
         return false;
     }
 
     mc_ctrl.rw.header_flg = 0;
-    mc_ctrl.rw.size = static_cast<int>(size);
+    mc_ctrl.rw.size = static_cast<int>(current.size);
     const auto load_result = mcSetLoadFile(mc_ctrl.work_addr, MC_FILE_GAMEDATA1);
     if (load_result != MC_LOAD_FILE_OK)
     {
@@ -2777,6 +2718,7 @@ void MikuPan_RmlSaveLoadOpenSave(int mission_flag)
     MikuPan_RmlUiRequestItemIcons();
     g_save_load.detail_icons_ready = MikuPan_RmlUiItemIconsReady() != 0;
     g_save_load.save_mode = true;
+    MikuPan_ClearGameplayInput();
     g_save_load.open = true;
     g_save_load.selected = 0;
     g_save_load.confirm_entry = -1;
@@ -2818,6 +2760,7 @@ void MikuPan_RmlSaveLoadOpenLoad(void)
     MikuPan_RmlUiRequestItemIcons();
     g_save_load.detail_icons_ready = MikuPan_RmlUiItemIconsReady() != 0;
     g_save_load.save_mode = false;
+    MikuPan_ClearGameplayInput();
     g_save_load.open = true;
     g_save_load.selected = 0;
     g_save_load.confirm_entry = -1;
@@ -2981,7 +2924,8 @@ int MikuPan_RmlSaveLoadActivate(void)
 
         if (g_save_load.save_mode)
         {
-            MikuPan_RmlSaveLoadWrite(g_save_load.entries[entry_index].path);
+            const auto& entry = g_save_load.entries[entry_index];
+            MikuPan_RmlSaveLoadWrite(entry.path, &entry.version);
         }
         else
         {

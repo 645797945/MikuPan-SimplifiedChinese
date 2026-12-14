@@ -295,6 +295,38 @@ bool TryLoadConfigurationFile(const std::filesystem::path& path)
                mikupan_configuration.third_person_camera.look_speed);
     ApplyValue(ini, "third_person_camera", "smoothing",
                mikupan_configuration.third_person_camera.smoothing);
+    auto& shoulder = mikupan_configuration.third_person_camera;
+    const auto& section = ini.sections["third_person_camera"];
+    if (!section.count("rest_pitch_deg") && section.count("distance"))
+    {
+        // Upgrade only the complete 0.1.2 framing preset. Custom framing already
+        // gets its downward angle from the difference between the two heights.
+        if (shoulder.distance == 900 && shoulder.height == 650 && shoulder.side == 120
+            && shoulder.look_ahead == 1100 && shoulder.interest_height == 360
+            && shoulder.fov_deg == 51 && shoulder.smoothing == 0.25f)
+        {
+            const auto& defaults = mikupan_default_configuration.third_person_camera;
+            shoulder.distance = defaults.distance;
+            shoulder.height = defaults.height;
+            shoulder.side = defaults.side;
+            shoulder.look_ahead = defaults.look_ahead;
+            shoulder.interest_height = defaults.interest_height;
+            shoulder.fov_deg = defaults.fov_deg;
+            shoulder.smoothing = defaults.smoothing;
+        }
+        else
+        {
+            shoulder.rest_pitch_deg = 0.0f;
+        }
+    }
+    ApplyValue(ini, "third_person_camera", "yaw_speed_deg", shoulder.yaw_speed_deg);
+    ApplyValue(ini, "third_person_camera", "pitch_speed_deg", shoulder.pitch_speed_deg);
+    ApplyValue(ini, "third_person_camera", "rest_pitch_deg", shoulder.rest_pitch_deg);
+    ApplyValue(ini, "third_person_camera", "turn_speed_deg", shoulder.turn_speed_deg);
+    ApplyValue(ini, "third_person_camera", "quick_turn", shoulder.quick_turn);
+    ApplyValue(ini, "third_person_camera", "l3_run", shoulder.l3_run);
+    ApplyValue(ini, "input", "move_deadzone_percent", mikupan_configuration.input.move_deadzone_percent);
+    ApplyValue(ini, "input", "aim_deadzone_percent", mikupan_configuration.input.aim_deadzone_percent);
     ApplyValue(ini, "first_person_camera", "enabled",
                mikupan_configuration.first_person_camera.enabled);
     ApplyValue(ini, "first_person_camera", "r3_toggle_enabled",
@@ -317,6 +349,8 @@ bool TryLoadConfigurationFile(const std::filesystem::path& path)
                mikupan_configuration.input.selected_gamepad_index);
     ApplyValue(ini, "input", "rumble_enabled",
                mikupan_configuration.input.rumble_enabled);
+    ApplyValue(ini, "input", "left_trigger_percent", mikupan_configuration.input.left_trigger_percent);
+    ApplyValue(ini, "input", "right_trigger_percent", mikupan_configuration.input.right_trigger_percent);
     ApplyValue(ini, "input", "finder_gyro_enabled",
                mikupan_configuration.input.finder_gyro.enabled);
     ApplyValue(ini, "input", "finder_gyro_sensitivity",
@@ -533,6 +567,15 @@ bool TrySaveConfigurationFile(const std::filesystem::path& path)
              mikupan_configuration.third_person_camera.look_speed);
     SetValue(ini, "third_person_camera", "smoothing",
              mikupan_configuration.third_person_camera.smoothing);
+    const auto& shoulder = mikupan_configuration.third_person_camera;
+    SetValue(ini, "third_person_camera", "yaw_speed_deg", shoulder.yaw_speed_deg);
+    SetValue(ini, "third_person_camera", "pitch_speed_deg", shoulder.pitch_speed_deg);
+    SetValue(ini, "third_person_camera", "rest_pitch_deg", shoulder.rest_pitch_deg);
+    SetValue(ini, "third_person_camera", "turn_speed_deg", shoulder.turn_speed_deg);
+    SetValue(ini, "third_person_camera", "quick_turn", shoulder.quick_turn);
+    SetValue(ini, "third_person_camera", "l3_run", shoulder.l3_run);
+    SetValue(ini, "input", "move_deadzone_percent", mikupan_configuration.input.move_deadzone_percent);
+    SetValue(ini, "input", "aim_deadzone_percent", mikupan_configuration.input.aim_deadzone_percent);
     SetValue(ini, "first_person_camera", "enabled",
              mikupan_configuration.first_person_camera.enabled);
     SetValue(ini, "first_person_camera", "r3_toggle_enabled",
@@ -555,6 +598,8 @@ bool TrySaveConfigurationFile(const std::filesystem::path& path)
              mikupan_configuration.input.selected_gamepad_index);
     SetValue(ini, "input", "rumble_enabled",
              mikupan_configuration.input.rumble_enabled);
+    SetValue(ini, "input", "left_trigger_percent", mikupan_configuration.input.left_trigger_percent);
+    SetValue(ini, "input", "right_trigger_percent", mikupan_configuration.input.right_trigger_percent);
     SetValue(ini, "input", "finder_gyro_enabled",
              mikupan_configuration.input.finder_gyro.enabled);
     SetValue(ini, "input", "finder_gyro_sensitivity",

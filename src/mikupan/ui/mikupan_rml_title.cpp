@@ -5,8 +5,6 @@
 #include "mikupan/mikupan_i18n.h"
 #include "mikupan/mikupan_utils.h"
 
-#include "mikupan_version.h"
-
 #include "RmlUi/Core.h"
 #include "RmlUi/Core/ElementDocument.h"
 #include "RmlUi/Core/EventListener.h"
@@ -17,7 +15,6 @@
 #include <cmath>
 #include <cstdio>
 #include <memory>
-#include <string>
 #include <vector>
 
 class MikuPanTitleButtonListener final : public Rml::EventListener
@@ -68,7 +65,6 @@ struct MikuPanRmlTitleState
     Rml::Element* exit_message = nullptr;
     Rml::Element* exit_yes_button = nullptr;
     Rml::Element* exit_no_button = nullptr;
-    Rml::Element* build_info = nullptr;
     Rml::Element* settings_button = nullptr;
     Rml::Element* exit_button = nullptr;
     std::array<Rml::Element*, 5> menu_buttons{};
@@ -202,22 +198,6 @@ static Rml::Element* MikuPan_RmlTitleGetElement(const char* id)
                                       : nullptr;
 }
 
-static void MikuPan_RmlTitleUpdateBuildInfo(void)
-{
-    if (g_title.build_info == nullptr)
-    {
-        return;
-    }
-
-    char version[128];
-    char author[192];
-    std::snprintf(version, sizeof(version), MikuPan_Translate("Version: %s"), MIKUPAN_DISPLAY_VERSION);
-    std::snprintf(author, sizeof(author), MikuPan_Translate("Author: %s"), MIKUPAN_AUTHOR);
-    const std::string buffer = std::string(MIKUPAN_PROJECT_NAME) + "<br/>" + version
-        + "<br/>" + author + "<br/>" MIKUPAN_REPOSITORY_URL;
-    g_title.build_info->SetInnerRML(buffer);
-}
-
 static void MikuPan_RmlTitleRequestVisible(void)
 {
     g_title.shown_last_frame = true;
@@ -227,7 +207,6 @@ static void MikuPan_RmlTitleRequestVisible(void)
     }
 
     g_title.root->SetClass("hidden", false);
-    g_title.root->SetClass("original-disc", MikuPan_IsJapaneseGameData());
     if (!g_title.visible)
     {
         g_title.document->Show(Rml::ModalFlag::None, Rml::FocusFlag::None);
@@ -397,7 +376,6 @@ static bool MikuPan_RmlTitleLoadDocument(void)
     g_title.exit_message = MikuPan_RmlTitleGetElement("title-exit-message");
     g_title.exit_yes_button = MikuPan_RmlTitleGetElement("title-exit-yes");
     g_title.exit_no_button = MikuPan_RmlTitleGetElement("title-exit-no");
-    g_title.build_info = MikuPan_RmlTitleGetElement("title-build-info");
     g_title.settings_button = MikuPan_RmlTitleGetElement("title-menu-settings");
     g_title.exit_button = MikuPan_RmlTitleGetElement("title-menu-exit");
 
@@ -453,7 +431,6 @@ static bool MikuPan_RmlTitleLoadDocument(void)
             1, MIKUPAN_RML_TITLE_COMMAND_EXIT_NO));
 
     MikuPan_RmlTitleApplyLayout();
-    MikuPan_RmlTitleUpdateBuildInfo();
     g_title_layout_initialized = 1;
     MikuPan_RmlTitleSetElementHidden(g_title.root, true);
     MikuPan_RmlTitleSetElementHidden(g_title.menu_panel, true);

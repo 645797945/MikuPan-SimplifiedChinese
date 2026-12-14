@@ -4226,7 +4226,10 @@ void PlyrMovePad(MOVE_BOX *mb, sceVu0FVECTOR tv)
     const bool shoulder_move = CameraThirdPersonMoveYaw(&move_yaw);
     r = GetMovePad(0);
 
+    const bool stick_run = shoulder_move && CameraThirdPersonMovement(r, &move_yaw);
     run_chk = PlyrMoveStaChk(r);
+    if (stick_run && !plyr_wrk.dwalk_tm && !(plyr_wrk.mvsta & 0x30fff0))
+        plyr_wrk.mvsta = (plyr_wrk.mvsta & ~0xf) | 1;
     PlyrCollisionSetInputState(r, run_chk, pad[0].an_dir[0]);
 
     GetMoveSpeed(tv);
@@ -4375,17 +4378,19 @@ void PlyrMovePad(MOVE_BOX *mb, sceVu0FVECTOR tv)
 
         RotLimitChk(&r);
 
+        const float turn_step = shoulder_move
+            ? DEG2RAD(mikupan_configuration.third_person_camera.turn_speed_deg) : DEG2RAD(5.0f);
         if (r > 0.0f)
         {
-            rcng = DEG2RAD(5.0f);
+            rcng = turn_step;
         }
         else
         {
             r = __builtin_fabsf(r);
-            rcng = -DEG2RAD(5.0f);
+            rcng = -turn_step;
         }
 
-        if (r > DEG2RAD(120.0f) && no_rot_cng2 == 0)
+        if (!shoulder_move && r > DEG2RAD(120.0f) && no_rot_cng2 == 0)
         {
             CngPlyrRotRapid(mb, fr[1]);
 
@@ -4406,7 +4411,7 @@ void PlyrMovePad(MOVE_BOX *mb, sceVu0FVECTOR tv)
         {
             plyr_wrk.mvsta &= ~(0x1000000 | 0x800000);
         }
-        else if (r > DEG2RAD(5.0f))
+        else if (r > turn_step)
         {
             mb->rot[1] += rcng;
 
@@ -4869,7 +4874,7 @@ u_int PlyrLeverInputChk()
         {
             result = 2;
         }
-        else if (chkx >= 50)
+        else if (pad[0].an_dir[0] != 0xff)
         {
             result = 1;
         }

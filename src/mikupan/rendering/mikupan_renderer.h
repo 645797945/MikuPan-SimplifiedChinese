@@ -392,6 +392,7 @@ void MikuPan_Setup3D();
 void MikuPan_Shutdown();
 void MikuPan_EndFrame(bool wait_for_swapchain = true);
 void MikuPan_SetModelTransformMatrix(sceVu0FVECTOR* m);
+const float* MikuPan_CurrentModelMatrix();
 void MikuPan_RenderMeshType0x32(SGDPROCUNITHEADER *pVUVN, SGDPROCUNITHEADER *pPUHead);
 void MikuPan_RenderMeshType0x82(unsigned int* pVUVN, unsigned int *pPUHead);
 void MikuPan_RenderShadowSilhouettePrepared(unsigned int* pVUVN, unsigned int *pPUHead,

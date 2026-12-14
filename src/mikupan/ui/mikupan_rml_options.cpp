@@ -1699,6 +1699,14 @@ Page ControlsPage(void)
         "Controller Rumble", Fixed("Let the controller shake when the game calls for it."),
         [] { return MikuPan_ControllerRumbleEnabled() != 0; },
         [](bool on) { MikuPan_SetControllerRumbleEnabled(on ? 1 : 0); }));
+    const auto trigger = [](const char* label, int MikuPan_ConfigInput::*field) {
+        return When(Slider(label, Fixed("Requires a controller with trigger rumble."), 0.0f, 100.0f, 1.0f,
+            [field] { return static_cast<float>(mikupan_configuration.input.*field); },
+            [field](float value) { mikupan_configuration.input.*field = static_cast<int>(value + 0.5f); },
+            Format("%.0f%%")), [] { return MikuPan_ControllerRumbleEnabled() != 0; });
+    };
+    rows.push_back(trigger("Left Trigger Rumble", &MikuPan_ConfigInput::left_trigger_percent));
+    rows.push_back(trigger("Right Trigger Rumble", &MikuPan_ConfigInput::right_trigger_percent));
     static const char* const kInvertLabels[MIKUPAN_STICK_COUNT] = {
         "Invert Move X", "Invert Move Y", "Invert Aim X", "Invert Aim Y",
     };
@@ -1825,19 +1833,26 @@ Page CameraPage(void)
                           }));
     rows.push_back(choice("Shoulder", {"Right", "Left"}, &Settings::left_shoulder));
     rows.push_back(choice("Camera Collision", {"Off", "On"}, &Settings::collision));
-    rows.push_back(choice("Event Camera", {"Guided", "Original", "Off"},
+    rows.push_back(choice("Scare Camera", {"Guided", "Original", "Off"},
                           &Settings::event_camera));
     rows.push_back(choice("Follow Behind", {"Off", "On"}, &Settings::auto_follow));
     rows.push_back(choice("Vertical Look", {"Normal", "Inverted"}, &Settings::invert_y));
+    rows.push_back(choice("180 Degree Turn", {"Off", "On"}, &Settings::quick_turn));
+    rows.back().help = Fixed("Hold back, then press Run to turn around.");
+    rows.push_back(choice("L3 Run", {"Off", "Hold", "Toggle"}, &Settings::l3_run));
+    rows.push_back(slider("Character Turn Speed", 1.0f, 30.0f, 1.0f, &Settings::turn_speed_deg, "%.0f°"));
 
     rows.push_back(Heading("Framing"));
-    rows.push_back(slider("Camera Distance", 100.0f, 2500.0f, 25.0f, &Settings::distance, "%.0f"));
-    rows.push_back(slider("Camera Height", 0.0f, 1400.0f, 25.0f, &Settings::height, "%.0f"));
+    rows.push_back(slider("Camera Distance", 100.0f, 2500.0f, 10.0f, &Settings::distance, "%.0f"));
+    rows.push_back(slider("Camera Height", 0.0f, 1400.0f, 10.0f, &Settings::height, "%.0f"));
     rows.push_back(slider("Shoulder Offset", 0.0f, 600.0f, 10.0f, &Settings::side, "%.0f"));
     rows.push_back(slider("Look Ahead", 100.0f, 2500.0f, 25.0f, &Settings::look_ahead, "%.0f"));
-    rows.push_back(slider("Target Height", -400.0f, 1200.0f, 25.0f, &Settings::interest_height, "%.0f"));
+    rows.push_back(slider("Target Height", -400.0f, 1200.0f, 10.0f, &Settings::interest_height, "%.0f"));
+    rows.push_back(slider("Default Pitch", -40.0f, 35.0f, 1.0f, &Settings::rest_pitch_deg, "%.0f°"));
     rows.push_back(slider("Field of View", 20.0f, 90.0f, 1.0f, &Settings::fov_deg, "%.0f°"));
     rows.push_back(slider("Look Speed", 0.25f, 3.0f, 0.05f, &Settings::look_speed, "%.2fx"));
+    rows.push_back(slider("Stick Yaw Speed", 0.1f, 10.0f, 0.1f, &Settings::yaw_speed_deg, "%.1f°"));
+    rows.push_back(slider("Stick Pitch Speed", 0.1f, 10.0f, 0.1f, &Settings::pitch_speed_deg, "%.1f°"));
     rows.push_back(slider("Camera Smoothing", 0.0f, 0.8f, 0.05f, &Settings::smoothing, "%.2f"));
     rows.push_back(RestorePageDefaults([] {
         MikuPan_FirstPersonSetEnabled(0);
@@ -1939,6 +1954,14 @@ Page ControllerPage(void)
     }
 
     rows.push_back(Heading("Sticks"));
+    const auto deadzone = [](const char* label, int MikuPan_ConfigInput::*field) {
+        return Slider(label, {}, 0.0f, 80.0f, 1.0f,
+            [field] { return static_cast<float>(mikupan_configuration.input.*field); },
+            [field](float value) { mikupan_configuration.input.*field = static_cast<int>(value + 0.5f); },
+            Format("%.0f%%"));
+    };
+    rows.push_back(deadzone("Move Stick Deadzone", &MikuPan_ConfigInput::move_deadzone_percent));
+    rows.push_back(deadzone("Aim Stick Deadzone", &MikuPan_ConfigInput::aim_deadzone_percent));
     static const char* const kStickLabels[MIKUPAN_STICK_COUNT] = {
         "Move X", "Move Y", "Aim X", "Aim Y",
     };
@@ -1958,6 +1981,8 @@ Page ControllerPage(void)
     }
     rows.push_back(RestorePageDefaults([] {
         MikuPan_ResetGamepadMappings();
+        mikupan_configuration.input.move_deadzone_percent = mikupan_default_configuration.input.move_deadzone_percent;
+        mikupan_configuration.input.aim_deadzone_percent = mikupan_default_configuration.input.aim_deadzone_percent;
         MarkDirty();
     }));
     return page;
@@ -3195,6 +3220,7 @@ void OpenInternal(bool in_game, bool interactive)
         return;
     }
     ResetForOpen(in_game);
+    if (interactive) MikuPan_ClearGameplayInput();
     g_opt.open = interactive;
     g_opt.visible = true;
     g_opt.input_block_until = SDL_GetTicks() + kOpenInputBlockMs;
@@ -3213,6 +3239,7 @@ void OpenInternal(bool in_game, bool interactive)
 
 void CloseInternal(void)
 {
+    if (g_opt.open) MikuPan_ClearGameplayInput();
     if (CaptureActive())
     {
         g_opt.capture = Capture();
