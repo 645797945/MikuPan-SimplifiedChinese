@@ -200,7 +200,7 @@ static void ReadMappedStick(int first, int deadzone_percent, int* axes)
     for (int i = first; i < first + 2; ++i)
     {
         const auto binding = mikupan_stick_controller_map[i];
-        if (binding.axis >= 0)
+        if (binding.axis >= 0 && binding.axis < SDL_GAMEPAD_AXIS_COUNT)
         {
             const int raw = SDL_GetGamepadAxis(mikupan_gamepad, static_cast<SDL_GamepadAxis>(binding.axis));
             axes[i] = binding.invert ? -raw : raw;
@@ -326,6 +326,8 @@ u_short mikupan_controller_game_bitmask[MIKUPAN_CONTROLLER_LOGICAL_COUNT] = {
 static void MikuPan_CloseCurrentGamepad(void)
 {
     MikuPan_ClearGameplayInput();
+    remap_target = -1;
+    remap_stick_target = -1;
     MikuPan_ControllerStopRumble();
     if (mikupan_gamepad != NULL)
     {
@@ -421,6 +423,7 @@ bool MikuPan_GameplayInputAvailable(void)
 static bool MikuPan_GameplayButtonEdgesEnabled(void)
 {
     return sys_wrk.game_mode == GAME_MODE_INGAME && ingame_wrk.mode == INGAME_MODE_NOMAL
+        && !(ingame_wrk.stts & (INGAME_STTS_GAMEPLAY_LOCK | INGAME_STTS_UPDATE_PAUSE))
         && MikuPan_GameplayInputAvailable();
 }
 
@@ -437,6 +440,13 @@ void MikuPan_ControllerProcessEvent(const SDL_Event *event)
     {
         input_focused = event->type == SDL_EVENT_WINDOW_FOCUS_GAINED;
         MikuPan_ClearGameplayInput();
+        pending_capture_binding_valid = 0;
+        legacy_mouse_pending_left_pressed = 0;
+        legacy_mouse_pending_left_released = 0;
+        legacy_mouse_pending_right_pressed = 0;
+        legacy_mouse_pending_middle_pressed = 0;
+        legacy_mouse_pending_wheel = 0;
+        std::fill_n(legacy_mouse_queued_buttons, MIKUPAN_CONTROLLER_LOGICAL_COUNT, 0);
         if (!input_focused) MikuPan_ControllerStopRumble();
         return;
     }
@@ -1519,18 +1529,24 @@ int MikuPan_ReadController(unsigned char *rdata)
      * 127 is the shared neutral (MikuPan_GamePadAxisToPS2(0, 0) == 127, the same
      * value the keyboard path rests at). */
     const int stick_center = 127;
+    if (!input_focused)
+    {
+        std::fill_n(rdata + 4, 4, stick_center);
+        std::fill_n(rdata + 8, 12, 0);
+        return 1;
+    }
     const bool *key_states = SDL_GetKeyboardState(NULL);
     int pressed_buttons[MIKUPAN_CONTROLLER_LOGICAL_COUNT] = {};
     unsigned char pressure[MIKUPAN_CONTROLLER_LOGICAL_COUNT] = {};
     int physical_down[MIKUPAN_CONTROLLER_LOGICAL_COUNT] = {};
+    // The game can pause between SDL event collection and the native pad read.
+    if (!MikuPan_GameplayButtonEdgesEnabled()) MikuPan_ClearGameplayInput();
     const auto digital_edges = gamepad_button_edges;
     const auto key_edges = keyboard_button_edges;
     const auto mouse_edges = mouse_button_edges;
     gamepad_button_edges.reset();
     keyboard_button_edges.reset();
     mouse_button_edges = 0;
-    const bool deliver_edges = MikuPan_GameplayButtonEdgesEnabled();
-    if (!deliver_edges) CameraThirdPersonResetInput();
 
     // FinderModePadChk aims with the left stick in the original layout.
     int axes[MIKUPAN_STICK_COUNT] = {};
@@ -1559,9 +1575,9 @@ int MikuPan_ReadController(unsigned char *rdata)
                     const int button = mikupan_controller_map[i].code;
                     if (button >= 0 && button < SDL_GAMEPAD_BUTTON_COUNT)
                     {
-                        // A complete tap can arrive between two native pad reads.
+                        // A tap belongs to one native sample, even when the action is on cooldown.
                         pressed = SDL_GetGamepadButton(mikupan_gamepad, static_cast<SDL_GamepadButton>(button))
-                            || (deliver_edges && digital_edges.test(button));
+                            || digital_edges.test(button);
                     }
                     strength = pressed ? 255 : 0;
                     break;
@@ -1583,7 +1599,7 @@ int MikuPan_ReadController(unsigned char *rdata)
             int sc = mikupan_keyboard_map[i];
             if (sc >= 0 && sc < SDL_SCANCODE_COUNT
                 && !MikuPan_ScancodeBoundToSpecialAction(sc)
-                && (key_states[sc] || (deliver_edges && key_edges.test(sc))))
+                && (key_states[sc] || key_edges.test(sc)))
             {
                 pressed = 1;
                 strength = 255;
@@ -2200,6 +2216,7 @@ int MikuPan_ControllerRumble(const unsigned char *data)
     }
 
     const auto& input = mikupan_configuration.input;
+    bool trigger_sent = false;
     if (trigger_rumble_active || ((input.left_trigger_percent || input.right_trigger_percent)
         && SDL_GetBooleanProperty(SDL_GetGamepadProperties(mikupan_gamepad),
                                   SDL_PROP_GAMEPAD_CAP_TRIGGER_RUMBLE_BOOLEAN, false)))
@@ -2207,11 +2224,14 @@ int MikuPan_ControllerRumble(const unsigned char *data)
         const Uint16 left = low * input.left_trigger_percent / 100;
         const Uint16 right = high * input.right_trigger_percent / 100;
         if (SDL_RumbleGamepadTriggers(mikupan_gamepad, left, right, (left || right) ? 120 : 0))
+        {
             trigger_rumble_active = left || right;
+            trigger_sent = trigger_rumble_active;
+        }
     }
 
     if (!SDL_RumbleGamepad(mikupan_gamepad, low, high, 120))
-        return trigger_rumble_active ? 1 : 0;
+        return trigger_sent ? 1 : 0;
 
     mikupan_rumble_low = low;
     mikupan_rumble_high = high;
@@ -2256,7 +2276,7 @@ void MikuPan_FinderMouseUpdate(void)
 {
     ImGuiIO* io = igGetIO_Nil();
     int ui_blocks_mouse =
-        MikuPan_UiIsMenuOpen()
+        !MikuPan_GameplayInputAvailable()
         || (io != NULL && (io->WantCaptureMouse || io->WantTextInput));
 
     int want = finder_mouse_requested && finder_mouse_enabled && !ui_blocks_mouse;
@@ -2290,7 +2310,7 @@ int MikuPan_FinderMouseConsume(float *dx, float *dy)
     float mx = 0.0f;
     float my = 0.0f;
 
-    if (finder_mouse_active)
+    if (finder_mouse_active && MikuPan_GameplayInputAvailable())
     {
         SDL_GetRelativeMouseState(&mx, &my);
     }
@@ -3240,11 +3260,10 @@ void MikuPan_ControllerDrawRemapWindow(void)
     igSetNextWindowSize(ImVec2{560.0f, 600.0f}, ImGuiCond_FirstUseEver);
     igBegin(MikuPan_Translate("Controller Mapping"), NULL, 0);
 
-    SDL_Gamepad *gp = MikuPan_GetController();
-
     /* Device selector and reset stay above the tabs: the selector decides which
      * device the Bindings tab edits, and reset applies to everything. */
     MikuPan_ControllerDrawDeviceSelectorUi();
+    SDL_Gamepad *gp = MikuPan_GetController();
 
     if (gp != NULL)
     {
