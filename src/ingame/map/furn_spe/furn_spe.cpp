@@ -1210,7 +1210,10 @@ void FActExecOccur(FURN_ACT_WRK *fawp, void *point)
         case ACT_ADPCM:
             if (fawp->furn_id == M1_FRN_YOKAN6)
             {
-                AdpcmPlayFurn(pointer[1], special_furn_pos[2], 0x3fff, 40);
+                // The Japanese night-two record player uses the hiss and Yaeko
+                // voice entry. Preserve that authored route even if the
+                // imported action byte is the PC default voice entry.
+                AdpcmPlayFurn(FSPE_AE_OKYO, special_furn_pos[2], 0x3fff, 40);
             }
             else if (fawp->furn_id == M1_FRN_323)
             {

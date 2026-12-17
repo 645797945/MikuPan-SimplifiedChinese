@@ -7,6 +7,7 @@
 #include "mikupan/bake/mikupan_bake_format.h"
 #include "mikupan/io/mikupan_file.h"
 #include "mikupan/mikupan_config.h"
+#include "mikupan/save/mikupan_save_paths.h"
 #include "mikupan_gl_compat.h"
 #include "mikupan_gpu.h"
 #include "mikupan_pipeline.h"
@@ -82,17 +83,17 @@ void SetError(const std::string& error)
     g_error = error;
 }
 
-std::string PackPath()
+fs::path PackPath()
 {
     char path[1024];
 
     const char* filename = MikuPan_IsJapaneseGameData() ? "IMG_TEX_JP.BIN" : kPackFileName;
     if (!MikuPan_ResolveUserPath(filename, path, sizeof(path)))
     {
-        return std::string();
+        return {};
     }
 
-    return path;
+    return fs::u8path(path);
 }
 
 bool ReadAt(std::ifstream& file, uint64_t offset, void* dst, size_t size)
@@ -114,7 +115,7 @@ bool ReadDataFile(const char* name, std::vector<uint8_t>* out)
 /// is about to load. `why` says what is missing or stale.
 std::unique_ptr<Pack> OpenPack(std::string* why)
 {
-    const std::string path = PackPath();
+    const fs::path path = PackPath();
     std::error_code ec;
     const uint64_t file_size = path.empty() ? 0 : fs::file_size(path, ec);
 
@@ -343,8 +344,9 @@ std::unique_ptr<Pack> OpenPack(std::string* why)
 /// interrupted bake never leaves a pack that looks valid.
 void BakeThread()
 {
-    const std::string path = PackPath();
-    const std::string temp = path + ".part";
+    const fs::path path = PackPath();
+    fs::path temp = path;
+    temp += ".part";
     std::string error;
 
     Source source;
@@ -376,7 +378,7 @@ void BakeThread()
                            | std::ios::trunc);
         if (!out)
         {
-            error = "cannot write " + temp;
+            error = "cannot write " + MikuPanSave::PathUtf8(temp);
         }
     }
 

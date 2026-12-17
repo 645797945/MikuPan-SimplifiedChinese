@@ -17,7 +17,9 @@
 #include <set>
 #include <system_error>
 #ifdef _WIN32
+#include <fcntl.h>
 #include <io.h>
+#include <sys/stat.h>
 #else
 #include <fcntl.h>
 #include <unistd.h>
@@ -69,7 +71,23 @@ Bytes Read(const fs::path& p, size_t limit = 1024 * 1024)
 void Write(const fs::path& p, const Bytes& bytes, bool exclusive = false)
 {
 #ifdef _WIN32
-    FILE* f = _wfopen(p.c_str(), exclusive ? L"wbx" : L"wb");
+    FILE* f = nullptr;
+    if (exclusive)
+    {
+        const int fd = _wopen(p.c_str(), _O_WRONLY | _O_BINARY | _O_CREAT
+                                           | _O_EXCL,
+                              _S_IREAD | _S_IWRITE);
+        if (fd >= 0)
+        {
+            f = _fdopen(fd, "wb");
+            if (!f)
+                _close(fd);
+        }
+    }
+    else
+    {
+        f = _wfopen(p.c_str(), L"wb");
+    }
 #else
     FILE* f = std::fopen(p.c_str(), exclusive ? "wbx" : "wb");
 #endif
@@ -82,14 +100,10 @@ void Write(const fs::path& p, const Bytes& bytes, bool exclusive = false)
               && std::fflush(f) == 0;
 #ifdef _WIN32
     if (ok)
-    {
         ok = _commit(_fileno(f)) == 0;
-    }
 #else
     if (ok)
-    {
         ok = fsync(fileno(f)) == 0;
-    }
 #endif
     if (std::fclose(f) != 0)
     {
