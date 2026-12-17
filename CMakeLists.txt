@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(MikuPan-SimplifiedChinese VERSION 1.1.0 LANGUAGES C CXX)
+project(MikuPan-SimplifiedChinese VERSION 1.2.0 LANGUAGES C CXX)
 
 set(MIKUPAN_DISPLAY_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 set(MIKUPAN_REPOSITORY_URL "https://github.com/kasumi-ko/mikupan-simplifiedchinese")

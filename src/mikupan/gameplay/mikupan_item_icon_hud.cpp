@@ -861,5 +861,4 @@ void MikuPan_ResetItemIconHud(void)
     mikupan_finder_healing_icon_timer = 0;
     mikupan_finder_healing_counter_snap = 0;
     mikupan_healing_item_index_no = 0;
-    mikupan_mirror_stone_hud_enabled = 0;
 }

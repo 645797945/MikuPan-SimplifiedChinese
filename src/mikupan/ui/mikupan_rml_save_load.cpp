@@ -28,6 +28,8 @@
 #endif
 #include "os/eeiop/cdvd/eecdvd.h"
 
+#include <SDL3/SDL_time.h>
+#include <SDL3/SDL_timer.h>
 #include "RmlUi/Core.h"
 #include "RmlUi/Core/ElementDocument.h"
 #include "RmlUi/Core/EventListener.h"
@@ -356,28 +358,25 @@ static std::time_t MikuPan_RmlSaveLoadToTimeT(
 
 static std::string MikuPan_RmlSaveLoadFormatDate(std::time_t time)
 {
-    std::tm local{};
-#if defined(_WIN32)
-    localtime_s(&local, &time);
-#else
-    localtime_r(&time, &local);
-#endif
+    SDL_DateTime local{};
+    SDL_TimeToDateTime(SDL_SECONDS_TO_NS(static_cast<SDL_Time>(time)),
+                       &local, true);
     char buffer[64];
     std::snprintf(buffer,
                   sizeof(buffer),
                   "%04d/%02d/%02d %02d:%02d",
-                  local.tm_year + 1900,
-                  local.tm_mon + 1,
-                  local.tm_mday,
-                  local.tm_hour,
-                  local.tm_min);
+                  local.year,
+                  local.month,
+                  local.day,
+                  local.hour,
+                  local.minute);
     return buffer;
 }
 
 static std::filesystem::path MikuPan_RmlSaveLoadDirectory(void)
 {
     mcSetPathDir(0);
-    return std::filesystem::path(MikuPan_GetRelativePath(mc_ctrl.rw.path));
+    return std::filesystem::u8path(MikuPan_GetRelativePath(mc_ctrl.rw.path));
 }
 
 static bool MikuPan_RmlSaveLoadIsMikuPanSaveFilename(
@@ -389,7 +388,7 @@ static bool MikuPan_RmlSaveLoadIsMikuPanSaveFilename(
 static std::string MikuPan_RmlSaveLoadLegacyPrefix(
     const std::filesystem::path& directory)
 {
-    std::string prefix = directory.filename().string();
+    std::string prefix = MikuPanSave::PathUtf8(directory.filename());
     if (!prefix.empty() && prefix.back() == '0')
         prefix.pop_back();
     return prefix;
@@ -935,7 +934,7 @@ static bool MikuPan_RmlSaveLoadWriteFilmHeader(
     }
 
     return MikuPan_ScreenshotWritePngRgba(
-        request.cache_path.string().c_str(),
+        MikuPanSave::PathUtf8(request.cache_path).c_str(),
         pixels.data(),
         width,
         height) != 0;
@@ -950,7 +949,7 @@ static void MikuPan_RmlSaveLoadApplyFilmHeader(void)
     }
 
     std::string source = "mikupan-save-preview://"
-        + g_film_header_request.cache_path.generic_string()
+        + MikuPanSave::PathGenericUtf8(g_film_header_request.cache_path)
         + "?v=film-header-full";
     g_save_load.film_strip->SetAttribute("src", source);
     MikuPan_RmlSaveLoadSetHidden(g_save_load.film_strip, false);
@@ -1057,7 +1056,8 @@ const char* MikuPan_RmlFilmHeaderSource(void)
             request.failed = true;
             return "";
         }
-        MikuPan_RmlSaveLoadStartFilmHeader(request, path);
+        MikuPan_RmlSaveLoadStartFilmHeader(
+            request, std::filesystem::u8path(path));
     }
     (void) MikuPan_RmlSaveLoadPollFilmHeader(request);
     if (!request.complete)
@@ -1065,7 +1065,7 @@ const char* MikuPan_RmlFilmHeaderSource(void)
         return "";
     }
 
-    source = "mikupan-save-preview://" + request.cache_path.generic_string()
+    source = "mikupan-save-preview://" + MikuPanSave::PathGenericUtf8(request.cache_path)
              + "?v=film-header-full";
     return source.c_str();
 }
@@ -1312,7 +1312,7 @@ static bool MikuPan_RmlSaveLoadWriteChapterCard(
         return false;
     }
 
-    return MikuPan_ScreenshotWritePng(request.cache_path.string().c_str(),
+    return MikuPan_ScreenshotWritePng(MikuPanSave::PathUtf8(request.cache_path).c_str(),
                                       preview.data(),
                                       kPreviewWidth,
                                       kPreviewHeight) != 0;
@@ -1629,7 +1629,7 @@ static bool MikuPan_RmlSaveLoadWriteOriginalPreview(const std::filesystem::path&
         return false;
     }
 
-    return MikuPan_ScreenshotWritePng(path.string().c_str(),
+    return MikuPan_ScreenshotWritePng(MikuPanSave::PathUtf8(path).c_str(),
                                       pixels.data(),
                                       kPreviewWidth,
                                       kPreviewHeight) != 0;
@@ -1926,7 +1926,8 @@ static std::string MikuPan_RmlSaveLoadThumbnailSource(
     const std::filesystem::path absolute = std::filesystem::absolute(
         entry.thumbnail_path, absolute_error);
     std::string source = "mikupan-save-preview://"
-        + (absolute_error ? entry.thumbnail_path : absolute).generic_string();
+        + MikuPanSave::PathGenericUtf8(
+            absolute_error ? entry.thumbnail_path : absolute);
     const auto modified = std::filesystem::last_write_time(entry.thumbnail_path,
                                                             error);
     if (!error)
@@ -2421,14 +2422,15 @@ static bool MikuPan_RmlSaveLoadWrite(const std::filesystem::path& path,
         if (!pixels.empty())
         {
             thumbnail_written = MikuPan_ScreenshotWritePng(
-                thumbnail.string().c_str(), pixels.data(), kPreviewWidth, kPreviewHeight) != 0;
+                MikuPanSave::PathUtf8(thumbnail).c_str(), pixels.data(),
+                kPreviewWidth, kPreviewHeight) != 0;
         }
     }
 #endif
     if (!fatal_clear && MikuPan_RmlSaveLoadPreviewUsable(g_save_load.preview_pixels))
     {
         thumbnail_written = MikuPan_ScreenshotWritePng(
-            thumbnail.string().c_str(),
+            MikuPanSave::PathUtf8(thumbnail).c_str(),
             g_save_load.preview_pixels.data(),
             kPreviewWidth,
             kPreviewHeight) != 0;
