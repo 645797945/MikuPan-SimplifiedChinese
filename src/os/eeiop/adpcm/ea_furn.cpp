@@ -113,6 +113,7 @@ void AdpcmPlayFurn(int file_no, float *pos, u_short vol, int fade_flm)
     case FSPE_AE_KOTO:
         adpcm_map.furn.para.file_no = AE002_KOTO_STR;
     break;
+    case FSPE_AE_CHIKUON_JP:
     case FSPE_AE_CHIKUON:
         adpcm_map.furn.para.file_no = AE003_CHIKUONKI_STR;
     break;

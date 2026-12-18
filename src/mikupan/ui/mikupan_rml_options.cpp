@@ -6,6 +6,7 @@
 #include "mikupan/ui/mikupan_ui.h"
 #include "mikupan/mikupan_config.h"
 #include "mikupan/rendering/mikupan_renderer.h"
+#include "mikupan/rendering/mikupan_flashlight_dust.h"
 #include "mikupan/mikupan_utils.h"
 #include "mikupan/io/mikupan_file.h"
 #include "mikupan/io/mikupan_controller.h"
@@ -1410,6 +1411,78 @@ Page GraphicsPage(void)
         [] { return MikuPan_GetSelectedDitherModeOption(); },
         [](int index) { (void) MikuPan_SelectDitherModeOption(index); }));
 
+    rows.push_back(Heading("Atmosphere Test"));
+    rows.push_back(Toggle(
+        "Dust Particles (Test)",
+        Fixed("Show the test dust-particle effect in rooms and during door disturbances."),
+        [] { return MikuPan_GetFlashlightDustSettings()->enabled != 0; },
+        [](bool on) { MikuPan_GetFlashlightDustSettings()->enabled = on ? 1 : 0; }));
+    rows.push_back(When(
+        Choice(
+            "Dust Level", Fixed("Choose the test particle density and brightness."),
+            {"Low", "Normal", "High"},
+            [] { return MikuPan_GetFlashlightDustSettings()->level; },
+            [](int level) { MikuPan_GetFlashlightDustSettings()->level = level; }),
+        [] { return MikuPan_GetFlashlightDustSettings()->enabled != 0; }));
+    rows.push_back(When(
+        Toggle(
+            "Room Dust", Fixed("Show ambient dust particles in supported rooms."),
+            [] { return MikuPan_GetFlashlightDustSettings()->ambient_enabled != 0; },
+            [](bool on) {
+                MikuPan_GetFlashlightDustSettings()->ambient_enabled = on ? 1 : 0;
+            }),
+        [] { return MikuPan_GetFlashlightDustSettings()->enabled != 0; }));
+    rows.push_back(When(
+        Toggle(
+            "Dusty Rooms Only", Fixed("Limit room dust to rooms with configured dust density."),
+            [] { return MikuPan_GetFlashlightDustSettings()->room_filter_enabled != 0; },
+            [](bool on) {
+                MikuPan_GetFlashlightDustSettings()->room_filter_enabled = on ? 1 : 0;
+            }),
+        [] {
+            const MikuPan_FlashlightDustSettings* dust =
+                MikuPan_GetFlashlightDustSettings();
+            return dust->enabled != 0 && dust->ambient_enabled != 0;
+        }));
+    rows.push_back(When(
+        Toggle(
+            "Door Disturbance", Fixed("Show dust bursts when doors are disturbed."),
+            [] {
+                return MikuPan_GetFlashlightDustSettings()->door_disturbance_enabled != 0;
+            },
+            [](bool on) {
+                MikuPan_GetFlashlightDustSettings()->door_disturbance_enabled = on ? 1 : 0;
+            }),
+        [] { return MikuPan_GetFlashlightDustSettings()->enabled != 0; }));
+    rows.push_back(When(
+        Slider(
+            "Door Dust Strength", Fixed("Adjust the density of door disturbance particles."),
+            0.25f, 3.0f, 0.05f,
+            [] { return MikuPan_GetFlashlightDustSettings()->door_disturbance_strength; },
+            [](float value) {
+                MikuPan_GetFlashlightDustSettings()->door_disturbance_strength = value;
+            },
+            Format("%.2fx")),
+        [] {
+            const MikuPan_FlashlightDustSettings* dust =
+                MikuPan_GetFlashlightDustSettings();
+            return dust->enabled != 0 && dust->door_disturbance_enabled != 0;
+        }));
+    rows.push_back(When(
+        Slider(
+            "Door Dust Lifetime", Fixed("Adjust how long door disturbance particles remain visible."),
+            2.0f, 12.0f, 0.1f,
+            [] { return MikuPan_GetFlashlightDustSettings()->door_disturbance_duration; },
+            [](float value) {
+                MikuPan_GetFlashlightDustSettings()->door_disturbance_duration = value;
+            },
+            Format("%.1f sec")),
+        [] {
+            const MikuPan_FlashlightDustSettings* dust =
+                MikuPan_GetFlashlightDustSettings();
+            return dust->enabled != 0 && dust->door_disturbance_enabled != 0;
+        }));
+
     rows.push_back(Heading("Camera Obscura"));
     rows.push_back(Choice(
         "Finder Surround", Fixed("Choose the area outside the Camera Obscura frame."),
@@ -1452,6 +1525,8 @@ Page GraphicsPage(void)
             MikuPan_SetLightingMode(d.lighting_mode);
             MikuPan_SelectDitherModeOption(d.dither_mode);
             mikupan_configuration.renderer.finder_viewport_mask_mode = d.finder_viewport_mask_mode;
+            mikupan_configuration.flashlight_dust =
+                mikupan_default_configuration.flashlight_dust;
             MikuPan_ResetCrtSettings();
             MarkDirty();
         };

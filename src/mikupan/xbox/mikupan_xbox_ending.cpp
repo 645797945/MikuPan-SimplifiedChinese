@@ -550,8 +550,6 @@ void PrepareEndingAssets(const fs::path& binary)
     {
         // A CG-only replacement must not disable the rest of the Xbox
         // content. Import the four exact gameplay/credits assets separately.
-        // The substituted movie remains unavailable to the Xbox movie path,
-        // so the existing PS2 ending fallback is used for that one scene.
         const auto core_imported = PrepareVerifiedComponentFiles(
             binary, cache, kEndingCoreSource, kXboxExecutableSize, kXboxExecutableSha256);
         if (core_imported == ComponentImportResult::Cached ||
@@ -570,7 +568,22 @@ void PrepareEndingAssets(const fs::path& binary)
             }
         }
     }
-    PrepareFatalResult(binary, cache);
+    // Earlier installations may only have the original verified cache left.
+    if (ending_directory.empty())
+    {
+        const auto previous = binary / ".mikupan-xbox/ending-source-v1";
+        const bool complete = std::ranges::all_of(kEndingSource, [&](const auto& file) {
+            return ReadVerifiedComponentSource(binary, previous, kEndingSource,
+                                               file.relative_path).has_value();
+        });
+        if (complete)
+        {
+            ending_directory = previous;
+            ending_binary = binary;
+            ending_movie = Utf8Path(previous / fs::path(kEndingSource[0].relative_path));
+        }
+    }
+    PrepareFatalResult(binary, ending_directory.empty() ? cache : ending_directory);
 }
 
 const char* ThirdEndingMoviePath()

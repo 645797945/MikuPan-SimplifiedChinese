@@ -9,6 +9,7 @@
 #include "mikupan/rendering/mikupan_pipeline.h"
 #include "mikupan/rendering/mikupan_renderer.h"
 #include "mikupan/rendering/mikupan_renderer_internal.h"
+#include "mikupan/mikupan_config.h"
 #include "sce/libvu0.h"
 
 #include <math.h>
@@ -79,15 +80,8 @@ static const MikuPan_FlashlightDustRoomInfo g_dust_rooms[] = {
     {41, "R041 Hikae", 1.00f},
 };
 
-static MikuPan_FlashlightDustSettings g_dust_settings = {
-    0,
-    1,
-    1,
-    1,
-    1,
-    1.0f,
-    6.0f,
-};
+static MikuPan_FlashlightDustSettings& g_dust_settings =
+    mikupan_configuration.flashlight_dust;
 static MikuPan_FlashlightDustDebugInfo g_dust_debug = {0};
 static MikuPan_DoorDustBurst g_door_bursts[MIKUPAN_DUST_MAX_DOOR_BURSTS] = {0};
 static float g_dust_vertices[MIKUPAN_DUST_MAX_VERTICES][MIKUPAN_DUST_VERT_STRIDE];

@@ -4,6 +4,7 @@
 #include "main/glob.h"
 #include "mikupan/debug/mikupan_logging.h"
 #include "mikupan/io/mikupan_file.h"
+#include "mikupan/save/mikupan_save_paths.h"
 #include "mikupan_config.h"
 #include "mikupan/rendering/mikupan_font_identity.h"
 
@@ -40,7 +41,7 @@ bool IsItalian(int lang)
 
 std::filesystem::path GameTextModsDirectory(int lang)
 {
-    return std::filesystem::path(MikuPan_GetBaseDirectory()) / "resources"
+    return std::filesystem::u8path(MikuPan_GetBaseDirectory()) / "resources"
         / "mods" / "text" / kLanguageCode[ClampLanguage(lang)];
 }
 
@@ -676,7 +677,7 @@ void ExtractLanguage(int lang)
     if (ec)
     {
         info_log("MikuPan_GameText: could not create %s (%s)",
-                 out_dir.generic_string().c_str(), ec.message().c_str());
+                 MikuPanSave::PathGenericUtf8(out_dir).c_str(), ec.message().c_str());
         return;
     }
 
@@ -685,13 +686,13 @@ void ExtractLanguage(int lang)
     if (!file.is_open())
     {
         info_log("MikuPan_GameText: could not open %s for writing",
-                 out_path.generic_string().c_str());
+                 MikuPanSave::PathGenericUtf8(out_path).c_str());
         return;
     }
 
     file << contents;
     info_log("MikuPan_GameText: wrote %d entries to %s", extracted,
-             out_path.generic_string().c_str());
+             MikuPanSave::PathGenericUtf8(out_path).c_str());
 }
 
 bool ParsePoQuotedSegment(const std::string &line, size_t quote_pos, std::string &out)
@@ -986,7 +987,7 @@ const CategoryBuffer *BuiltinEnglishSubtitles(int lang)
             return result;
         }
         std::unordered_map<std::string, std::unordered_map<int, std::string>> entries;
-        const auto path = std::filesystem::path(MikuPan_GetBaseDirectory()) /
+        const auto path = std::filesystem::u8path(MikuPan_GetBaseDirectory()) /
             "resources" / "text" / "english_subtitles.po";
         if (!LoadPoFile(path, entries) || entries["ig_msg#53"].size() != kEnglishSubtitleCount)
         {
@@ -1062,7 +1063,7 @@ LanguagePack &GetPack(int lang)
         }
         info_log("MikuPan_TextMods: loaded %zu override(s) across %zu "
                  "categor(y/ies) from %s", total, pack.overrides.size(),
-                 path.generic_string().c_str());
+                 MikuPanSave::PathGenericUtf8(path).c_str());
     }
 
     return pack;

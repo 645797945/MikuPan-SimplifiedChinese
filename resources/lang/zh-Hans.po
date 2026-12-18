@@ -2683,6 +2683,9 @@ msgstr "环境效果测试"
 msgid "Dust Particles (Test)"
 msgstr "尘埃粒子（测试）"
 
+msgid "Show the test dust-particle effect in rooms and during door disturbances."
+msgstr "在房间和开门扬尘时显示测试用的尘埃粒子效果。"
+
 msgid "Room Dust"
 msgstr "房间尘埃"
 
@@ -3120,6 +3123,24 @@ msgstr "高"
 
 msgid "Dust Level"
 msgstr "灰尘密度"
+
+msgid "Choose the test particle density and brightness."
+msgstr "选择测试粒子的密度和亮度。"
+
+msgid "Show ambient dust particles in supported rooms."
+msgstr "在支持的房间中显示环境尘埃粒子。"
+
+msgid "Limit room dust to rooms with configured dust density."
+msgstr "仅在已配置尘埃密度的房间中显示房间尘埃。"
+
+msgid "Show dust bursts when doors are disturbed."
+msgstr "门受到扰动时显示扬尘爆发效果。"
+
+msgid "Adjust the density of door disturbance particles."
+msgstr "调整开门扰动粒子的密度。"
+
+msgid "Adjust how long door disturbance particles remain visible."
+msgstr "调整开门扰动粒子的可见时长。"
 
 msgid "Native"
 msgstr "原版"

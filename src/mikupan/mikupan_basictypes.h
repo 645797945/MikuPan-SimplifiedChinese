@@ -179,6 +179,17 @@ typedef struct
     float master;
 } MikuPan_ConfigAudio;
 
+typedef struct
+{
+    int enabled;
+    int ambient_enabled;
+    int room_filter_enabled;
+    int level;
+    int door_disturbance_enabled;
+    float door_disturbance_strength;
+    float door_disturbance_duration;
+} MikuPan_ConfigFlashlightDust;
+
 /* Gyro aiming in the finder; see mikupan_finder_gyro.h. */
 typedef struct
 {
@@ -309,6 +320,7 @@ typedef struct
     int album_photo_png_export_enabled;
     char ui_language[16];
     int cheat_unlock_all_costumes;
+    MikuPan_ConfigFlashlightDust flashlight_dust;
 } MikuPan_Config;
 
 enum MikuPan_PipelineType

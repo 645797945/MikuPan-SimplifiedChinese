@@ -1,4 +1,7 @@
 #include "mikupan_save_codec.h"
+#include "enums.h"
+#include "graphics/motion/mdldat.h"
+#include "ingame/map/map_ctrl.h"
 #include "ingame/event/wan_soul.h"
 #include "ingame/map/map_area.h"
 #include "main/glob.h"
@@ -68,6 +71,27 @@ size_t Offset(unsigned b, bool native, bool legacy = false)
     return o;
 }
 size_t Align(size_t n) { return (n + 3) & ~size_t(3); }
+
+// Check indices before the room and animation loaders use the restored table.
+bool ValidResumeData(const uint8_t *head, const uint8_t *requests, uint8_t floor)
+{
+    if (floor >= 4 || Get(head + 4) > 5 || head[28] > 1)
+        return false;
+    if (head[28] == 1 || Get(head + 4) == 5)
+        return true;
+    if (Get(head + 8) >= std::size(room_pass))
+        return false;
+    for (unsigned i = 0; i < 40; ++i, requests += 8)
+    {
+        if (Get(requests, 2) == 0xffff)
+            continue;
+        const auto type = requests[2];
+        if ((type == FILE_TYPE_BENE_MOT || type == FILE_TYPE_ENE_MOT)
+            && requests[3] >= MANMDL_ACTOR_COUNT)
+            return false;
+    }
+    return true;
+}
 struct Span
 {
     size_t ps2, host, size;
@@ -198,6 +222,13 @@ bool IsSupportedNativeSize(size_t size)
     const size_t classic = NativeSize() - MikuPanXbox::SaveExtensionSize;
     return size == NativeSize() || size == classic || size == classic - 160;
 }
+bool CanResume(const uint8_t *data, size_t size)
+{
+    if (!IsSupportedNativeSize(size))
+        return false;
+    return ValidResumeData(data + 16, data + Offset(3, true),
+                           data[Offset(7, true) + offsetof(MAP_WRK, floor)]);
+}
 bool Empty(const Bytes &d) { return d.size() >= 48 && Get(d.data() + 16) == 0; }
 bool Checksum(const Bytes &d)
 {
@@ -253,8 +284,8 @@ bool Validate(const Bytes &d, std::string &error)
         if (Size(b, true) == 0)
             return Fail(error, "Save layout is not ready.");
     const auto *map = d.data() + Offset(7, n, old_native);
-    if (map[n ? offsetof(MAP_WRK, floor) : 4] >= 4)
-        return Fail(error, "Invalid saved map floor.");
+    if (!ValidResumeData(head, d.data() + Offset(3, n), map[n ? offsetof(MAP_WRK, floor) : 4]))
+        return Fail(error, "Invalid saved room, floor or animation model.");
     const auto *player = d.data() + Offset(5, n, old_native);
     for (size_t field : {offsetof(PLYR_WRK, move_box) + offsetof(MOVE_BOX, pos),
                          offsetof(PLYR_WRK, move_box) + offsetof(MOVE_BOX, rot)})

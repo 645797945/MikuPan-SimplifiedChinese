@@ -132,7 +132,16 @@ constexpr MikuPan_Config mikupan_default_configuration = {
     "",
     1,
     "zh-Hans",
-    0
+    0,
+    {
+        0,
+        1,
+        1,
+        1,
+        1,
+        1.0f,
+        6.0f,
+    }
 };
 
 MikuPan_Config mikupan_configuration = mikupan_default_configuration;
@@ -311,6 +320,20 @@ static void MikuPan_ConfigurationValidateAudio(MikuPan_ConfigAudio* audio)
     audio->master = MikuPan_ClampFloat(audio->master, 0.0f, 1.0f);
 }
 
+static void MikuPan_ConfigurationValidateFlashlightDust(
+    MikuPan_ConfigFlashlightDust* dust)
+{
+    dust->enabled = dust->enabled ? 1 : 0;
+    dust->ambient_enabled = dust->ambient_enabled ? 1 : 0;
+    dust->room_filter_enabled = dust->room_filter_enabled ? 1 : 0;
+    dust->level = std::clamp(dust->level, 0, 2);
+    dust->door_disturbance_enabled = dust->door_disturbance_enabled ? 1 : 0;
+    dust->door_disturbance_strength =
+        MikuPan_ClampFloat(dust->door_disturbance_strength, 0.25f, 3.0f);
+    dust->door_disturbance_duration =
+        MikuPan_ClampFloat(dust->door_disturbance_duration, 1.0f, 15.0f);
+}
+
 static void MikuPan_ConfigurationValidateThirdPersonCamera(
     MikuPan_ConfigThirdPersonCamera* tps)
 {
@@ -444,6 +467,8 @@ void MikuPan_ConfigurationValidate(void)
     MikuPan_ConfigurationValidateRenderer(&mikupan_configuration.renderer);
     MikuPan_ConfigurationValidateCrt(&mikupan_configuration.crt);
     MikuPan_ConfigurationValidateAudio(&mikupan_configuration.audio);
+    MikuPan_ConfigurationValidateFlashlightDust(
+        &mikupan_configuration.flashlight_dust);
     MikuPan_ConfigurationValidateThirdPersonCamera(
         &mikupan_configuration.third_person_camera);
     MikuPan_ConfigurationValidateFirstPersonCamera(

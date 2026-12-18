@@ -10,7 +10,9 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <fcntl.h>
 #include <io.h>
+#include <sys/stat.h>
 #else
 #include <fcntl.h>
 #include <sys/file.h>
@@ -57,7 +59,21 @@ bool PublishSave(const fs::path& path, std::span<const char> bytes, const FileVe
     temp += ".mikupan-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".tmp";
     std::error_code ec;
 #ifdef _WIN32
-    FILE* out = _wfopen(temp.c_str(), L"wbx");
+    // The Microsoft C runtime does not accept the non-standard "x" mode
+    // reliably with _wfopen. Create the UTF-16 path exclusively first, then
+    // wrap the descriptor as a binary stream.
+    const int fd = _wopen(temp.c_str(), _O_WRONLY | _O_BINARY | _O_CREAT
+                                      | _O_EXCL,
+                          _S_IREAD | _S_IWRITE);
+    FILE* out = nullptr;
+    if (fd >= 0)
+    {
+        out = _fdopen(fd, "wb");
+        if (out == nullptr)
+        {
+            _close(fd);
+        }
+    }
 #else
     FILE* out = std::fopen(temp.c_str(), "wbx");
 #endif

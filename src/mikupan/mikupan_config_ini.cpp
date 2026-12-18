@@ -2,6 +2,7 @@
 
 #include "debug/mikupan_logging.h"
 #include "mikupan/io/mikupan_file.h"
+#include "mikupan/save/mikupan_save_paths.h"
 
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_stdinc.h>
@@ -32,7 +33,7 @@ bool PathExistsNoThrow(const std::filesystem::path& path, const char *context)
     {
         info_log("Failed to check %s %s: %s",
                  context,
-                 path.generic_string().c_str(),
+                 MikuPanSave::PathGenericUtf8(path).c_str(),
                  error.message().c_str());
         return false;
     }
@@ -49,7 +50,7 @@ bool CreateDirectoriesNoThrow(const std::filesystem::path& path,
     {
         info_log("Failed to create %s %s: %s",
                  context,
-                 path.generic_string().c_str(),
+                 MikuPanSave::PathGenericUtf8(path).c_str(),
                  error.message().c_str());
         return false;
     }
@@ -73,7 +74,9 @@ std::filesystem::path GetDefaultConfigurationPath()
     char *base = SDL_GetPrefPath("Mikompilation", "MikuPan");
     if (base != nullptr && base[0] != '\0')
     {
-        std::filesystem::path path(base);
+        // SDL names the folder in UTF-8; a path made from a plain char string
+        // would be read in the ANSI code page by MSVC.
+        const std::filesystem::path path = std::filesystem::u8path(base);
         SDL_free(base);
         return path / "mikupan.ini";
     }
@@ -163,7 +166,7 @@ bool TryLoadConfigurationFile(const std::filesystem::path& path)
     if (!stream.is_open())
     {
         info_log("Failed to open configuration file %s",
-                 path.generic_string().c_str());
+                 MikuPanSave::PathGenericUtf8(path).c_str());
         return false;
     }
 
@@ -178,7 +181,7 @@ bool TryLoadConfigurationFile(const std::filesystem::path& path)
         for (const auto& line : ini.errors)
         {
             info_log("Configuration parse error in %s: %s",
-                     path.generic_string().c_str(), line.c_str());
+                     MikuPanSave::PathGenericUtf8(path).c_str(), line.c_str());
         }
     }
 
@@ -233,6 +236,20 @@ bool TryLoadConfigurationFile(const std::filesystem::path& path)
     ApplyValue(ini, "crt", "flicker_strength", mikupan_configuration.crt.flicker_strength);
     ApplyValue(ini, "crt", "glow_strength", mikupan_configuration.crt.glow_strength);
     ApplyValue(ini, "audio", "master", mikupan_configuration.audio.master);
+    ApplyValue(ini, "flashlight_dust", "enabled",
+               mikupan_configuration.flashlight_dust.enabled);
+    ApplyValue(ini, "flashlight_dust", "ambient_enabled",
+               mikupan_configuration.flashlight_dust.ambient_enabled);
+    ApplyValue(ini, "flashlight_dust", "room_filter_enabled",
+               mikupan_configuration.flashlight_dust.room_filter_enabled);
+    ApplyValue(ini, "flashlight_dust", "level",
+               mikupan_configuration.flashlight_dust.level);
+    ApplyValue(ini, "flashlight_dust", "door_disturbance_enabled",
+               mikupan_configuration.flashlight_dust.door_disturbance_enabled);
+    ApplyValue(ini, "flashlight_dust", "door_disturbance_strength",
+               mikupan_configuration.flashlight_dust.door_disturbance_strength);
+    ApplyValue(ini, "flashlight_dust", "door_disturbance_duration",
+               mikupan_configuration.flashlight_dust.door_disturbance_duration);
     ApplyValue(ini, "ui", "selected_theme", mikupan_configuration.selected_theme);
     ApplyValue(ini, "ui", "selected_font", mikupan_configuration.selected_font);
     ApplyValue(ini, "ui", "font_scale", mikupan_configuration.font_scale);
@@ -440,7 +457,7 @@ bool TryLoadConfigurationFile(const std::filesystem::path& path)
     ApplyString(ini, "paths", "data_folder", mikupan_configuration.data_folder,
                 sizeof(mikupan_configuration.data_folder));
 
-    info_log("Loaded configuration from %s", path.generic_string().c_str());
+    info_log("Loaded configuration from %s", MikuPanSave::PathGenericUtf8(path).c_str());
     return true;
 }
 
@@ -461,7 +478,7 @@ bool TrySaveConfigurationFile(const std::filesystem::path& path)
     if (!stream.is_open())
     {
         info_log("Failed to open configuration file for writing %s",
-                 path.generic_string().c_str());
+                 MikuPanSave::PathGenericUtf8(path).c_str());
         return false;
     }
 
@@ -516,6 +533,20 @@ bool TrySaveConfigurationFile(const std::filesystem::path& path)
     SetValue(ini, "crt", "flicker_strength", mikupan_configuration.crt.flicker_strength);
     SetValue(ini, "crt", "glow_strength", mikupan_configuration.crt.glow_strength);
     SetValue(ini, "audio", "master", mikupan_configuration.audio.master);
+    SetValue(ini, "flashlight_dust", "enabled",
+             mikupan_configuration.flashlight_dust.enabled);
+    SetValue(ini, "flashlight_dust", "ambient_enabled",
+             mikupan_configuration.flashlight_dust.ambient_enabled);
+    SetValue(ini, "flashlight_dust", "room_filter_enabled",
+             mikupan_configuration.flashlight_dust.room_filter_enabled);
+    SetValue(ini, "flashlight_dust", "level",
+             mikupan_configuration.flashlight_dust.level);
+    SetValue(ini, "flashlight_dust", "door_disturbance_enabled",
+             mikupan_configuration.flashlight_dust.door_disturbance_enabled);
+    SetValue(ini, "flashlight_dust", "door_disturbance_strength",
+             mikupan_configuration.flashlight_dust.door_disturbance_strength);
+    SetValue(ini, "flashlight_dust", "door_disturbance_duration",
+             mikupan_configuration.flashlight_dust.door_disturbance_duration);
     SetValue(ini, "ui", "selected_theme", mikupan_configuration.selected_theme);
     SetValue(ini, "ui", "selected_font", mikupan_configuration.selected_font);
     SetValue(ini, "ui", "font_scale", mikupan_configuration.font_scale);
@@ -694,7 +725,7 @@ bool TrySaveConfigurationFile(const std::filesystem::path& path)
     ini.generate(stream);
     if (!stream.good())
     {
-        info_log("Failed to write configuration file %s", path.generic_string().c_str());
+        info_log("Failed to write configuration file %s", MikuPanSave::PathGenericUtf8(path).c_str());
         return false;
     }
 
@@ -702,23 +733,23 @@ bool TrySaveConfigurationFile(const std::filesystem::path& path)
 
     if (!stream.good())
     {
-        info_log("Failed to write configuration file %s", path.generic_string().c_str());
+        info_log("Failed to write configuration file %s", MikuPanSave::PathGenericUtf8(path).c_str());
         return false;
     }
 
-    info_log("Saved configuration to %s", path.generic_string().c_str());
+    info_log("Saved configuration to %s", MikuPanSave::PathGenericUtf8(path).c_str());
     return true;
     }
     catch (const std::exception& error)
     {
         info_log("Failed to save configuration file %s: %s",
-                 path.generic_string().c_str(), error.what());
+                 MikuPanSave::PathGenericUtf8(path).c_str(), error.what());
         return false;
     }
     catch (...)
     {
         info_log("Failed to save configuration file %s",
-                 path.generic_string().c_str());
+                 MikuPanSave::PathGenericUtf8(path).c_str());
         return false;
     }
 }
@@ -728,13 +759,13 @@ extern "C" void MikuPan_LoadConfiguration(const char *filename)
 {
     if (filename != nullptr && filename[0] != '\0')
     {
-        TryLoadConfigurationFile(filename);
+        TryLoadConfigurationFile(std::filesystem::u8path(filename));
     }
     else
     {
         const std::filesystem::path default_path = GetDefaultConfigurationPath();
         info_log("Default configuration path: %s",
-                 default_path.generic_string().c_str());
+                 MikuPanSave::PathGenericUtf8(default_path).c_str());
         if (!TryLoadConfigurationFile(default_path))
         {
             TryLoadConfigurationFile("mikupan.ini");
@@ -772,12 +803,12 @@ extern "C" int MikuPan_SaveConfiguration(const char *filename)
 
     if (filename != nullptr && filename[0] != '\0')
     {
-        return TrySaveConfigurationFile(filename) ? 1 : 0;
+        return TrySaveConfigurationFile(std::filesystem::u8path(filename)) ? 1 : 0;
     }
 
     const std::filesystem::path default_path = GetDefaultConfigurationPath();
     info_log("Default configuration path: %s",
-             default_path.generic_string().c_str());
+             MikuPanSave::PathGenericUtf8(default_path).c_str());
     return TrySaveConfigurationFile(default_path) ? 1 : 0;
 }
 
@@ -790,7 +821,7 @@ extern "C" int MikuPan_ResolveUserPath(const char *path, char *buffer,
     }
 
     std::filesystem::path relative_path;
-    for (const auto& part : std::filesystem::path(path).relative_path())
+    for (const auto& part : std::filesystem::u8path(path).relative_path())
     {
         if (part.empty() || part == "." || part == "..")
         {
@@ -811,7 +842,7 @@ extern "C" int MikuPan_ResolveUserPath(const char *path, char *buffer,
         }
     }
 
-    const std::string resolved = resolved_path.generic_string();
+    const std::string resolved = MikuPanSave::PathGenericUtf8(resolved_path);
 
     if (resolved.size() + 1 > buffer_size)
     {

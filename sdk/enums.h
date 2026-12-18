@@ -6276,6 +6276,7 @@ enum
     FSPE_FLG_PERCENT = 4,
     FSPE_AE_TAPE = 0,
     FSPE_AE_KOTO = 1,
+    FSPE_AE_CHIKUON_JP = 2,
     FSPE_AE_OKYO = 3,
     FSPE_AE_OKYO_L = 4,
     FSPE_AE_DOKO = 5,

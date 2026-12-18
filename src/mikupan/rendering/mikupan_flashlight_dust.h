@@ -1,20 +1,13 @@
 #ifndef MIKUPAN_FLASHLIGHT_DUST_H
 #define MIKUPAN_FLASHLIGHT_DUST_H
 
+#include "mikupan/mikupan_basictypes.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-typedef struct MikuPan_FlashlightDustSettings
-{
-    int enabled;
-    int ambient_enabled;
-    int room_filter_enabled;
-    int level;
-    int door_disturbance_enabled;
-    float door_disturbance_strength;
-    float door_disturbance_duration;
-} MikuPan_FlashlightDustSettings;
+typedef MikuPan_ConfigFlashlightDust MikuPan_FlashlightDustSettings;
 
 typedef struct MikuPan_FlashlightDustDebugInfo
 {

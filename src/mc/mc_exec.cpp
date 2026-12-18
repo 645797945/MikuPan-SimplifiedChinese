@@ -10,6 +10,7 @@
 #include "mc/mc_icon.h"
 #include "mc/mc_main.h"
 #include "mikupan/mikupan_memory.h"
+#include "mikupan/save/mikupan_save_codec.h"
 #include "mikupan/xbox/mikupan_xbox_import.h"
 #include "mikupan/xbox/mikupan_xbox_save.h"
 #include "outgame/btl_mode/btl_mode.h"
@@ -774,7 +775,8 @@ McLoadFileResult mcSetLoadFile(u_int *work_addr, u_char file_id)
 
     if (mc_ctrl.rw.header_flg == 0)
     {
-        if (mcCompareCheckSum(addr0, size) != 0)
+        if (mcCompareCheckSum(addr0, size) != 0 ||
+            (data_str == mc_gamedata_str && !MikuPanSave::CanResume(addr0, size)))
         {
             return MC_LOAD_FILE_INVALID;
         }
