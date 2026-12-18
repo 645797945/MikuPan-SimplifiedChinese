@@ -5,6 +5,7 @@
 #include "mikupan/save/mikupan_save_paths.h"
 
 #include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_messagebox.h>
 #include <SDL3/SDL_stdinc.h>
 #ifdef __ANDROID__
 #include <SDL3/SDL_system.h>
@@ -14,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <mutex>
 #include <sstream>
 #include <string>
 #include <system_error>
@@ -24,6 +26,7 @@
 namespace
 {
 using Ini = inipp::Ini<char>;
+void MigrateLegacyProfile(const std::filesystem::path& new_profile);
 
 bool PathExistsNoThrow(const std::filesystem::path& path, const char *context)
 {
@@ -71,13 +74,14 @@ std::filesystem::path GetDefaultConfigurationPath()
         }
     }
 
-    char *base = SDL_GetPrefPath("Mikompilation", "MikuPan");
+    char *base = SDL_GetPrefPath("Mikompilation", "MikuPan-CHS");
     if (base != nullptr && base[0] != '\0')
     {
         // SDL names the folder in UTF-8; a path made from a plain char string
         // would be read in the ANSI code page by MSVC.
         const std::filesystem::path path = std::filesystem::u8path(base);
         SDL_free(base);
+        MigrateLegacyProfile(path);
         return path / "mikupan.ini";
     }
 
@@ -86,7 +90,167 @@ std::filesystem::path GetDefaultConfigurationPath()
         SDL_free(base);
     }
 
-    return std::filesystem::path("MikuPan") / "mikupan.ini";
+    return std::filesystem::path("MikuPan-CHS") / "mikupan.ini";
+}
+
+bool HasRegularFile(const std::filesystem::path& directory, const char *name)
+{
+    std::error_code error;
+    return std::filesystem::is_regular_file(directory / name, error) && !error;
+}
+
+bool HasDirectoryEntries(const std::filesystem::path& directory)
+{
+    std::error_code error;
+    std::filesystem::directory_iterator iterator(directory, error);
+    return error || iterator != std::filesystem::directory_iterator();
+}
+
+bool HasSimplifiedChineseConfiguration(const std::filesystem::path& directory)
+{
+    std::ifstream stream(directory / "mikupan.ini");
+    if (!stream.is_open())
+    {
+        return false;
+    }
+
+    Ini ini;
+    ini.parse(stream);
+    const auto section = ini.sections.find("ui");
+    if (section == ini.sections.end())
+    {
+        return false;
+    }
+
+    const auto language = section->second.find("language");
+    return language != section->second.end()
+           && language->second == "zh-Hans";
+}
+
+void ShowProfileNotice(const char *message)
+{
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "MikuPan-SC",
+                             message, nullptr);
+}
+
+void WriteProfileMarker(const std::filesystem::path& directory)
+{
+    std::ofstream marker(directory / ".mikupan-profile", std::ios::binary);
+    if (marker.is_open())
+    {
+        marker << "MikuPan-SC\n";
+    }
+}
+
+enum class LegacyProfileKind
+{
+    MikuPanSc,
+    UpstreamMikuPan,
+    Mixed,
+    Unknown
+};
+
+LegacyProfileKind InspectLegacyProfile(
+    const std::filesystem::path& directory)
+{
+    const bool has_chinese_ini =
+        HasSimplifiedChineseConfiguration(directory);
+    const bool has_japanese_cache =
+        HasRegularFile(directory, "IMG_TEX_JP.BIN");
+    const bool has_upstream_cache =
+        HasRegularFile(directory, "IMG_TEX.BIN");
+
+    if (has_chinese_ini && has_japanese_cache && !has_upstream_cache)
+    {
+        return LegacyProfileKind::MikuPanSc;
+    }
+    if (has_upstream_cache && !has_chinese_ini && !has_japanese_cache)
+    {
+        return LegacyProfileKind::UpstreamMikuPan;
+    }
+    if (has_upstream_cache && (has_chinese_ini || has_japanese_cache))
+    {
+        return LegacyProfileKind::Mixed;
+    }
+    return LegacyProfileKind::Unknown;
+}
+
+void MigrateLegacyProfile(const std::filesystem::path& new_profile)
+{
+    static std::once_flag checked;
+    std::call_once(checked, [&]() {
+        if (HasRegularFile(new_profile, ".mikupan-profile"))
+        {
+            return;
+        }
+
+        const std::filesystem::path legacy_profile =
+            new_profile.parent_path() / "MikuPan";
+        std::error_code error;
+        if (!std::filesystem::is_directory(legacy_profile, error) || error
+            || !HasDirectoryEntries(legacy_profile))
+        {
+            WriteProfileMarker(new_profile);
+            return;
+        }
+
+        const LegacyProfileKind kind = InspectLegacyProfile(legacy_profile);
+        if (HasDirectoryEntries(new_profile))
+        {
+            info_log("Preserved the legacy profile because MikuPan-CHS already contains data: %s",
+                     MikuPanSave::PathGenericUtf8(legacy_profile).c_str());
+            WriteProfileMarker(new_profile);
+            ShowProfileNotice("检测到新旧用户目录都已有数据。原目录已保留，本次使用 MikuPan-CHS，不会覆盖或合并存档。");
+            return;
+        }
+
+        if (kind == LegacyProfileKind::MikuPanSc)
+        {
+            std::filesystem::remove(new_profile, error);
+            if (!error)
+            {
+                std::filesystem::rename(legacy_profile, new_profile, error);
+            }
+
+            if (!error)
+            {
+                info_log("Migrated the legacy MikuPan-SC profile to %s",
+                         MikuPanSave::PathGenericUtf8(new_profile).c_str());
+                WriteProfileMarker(new_profile);
+                ShowProfileNotice("已将旧版 MikuPan-SC 的配置、存档和缓存迁移到 MikuPan-CHS。");
+                return;
+            }
+
+            info_log("Could not migrate the legacy MikuPan-SC profile: %s",
+                     error.message().c_str());
+            std::error_code create_error;
+            std::filesystem::create_directories(new_profile, create_error);
+            WriteProfileMarker(new_profile);
+            ShowProfileNotice("旧版存档迁移失败。原目录已保留，MikuPan-CHS 将作为新用户目录使用。");
+            return;
+        }
+
+        std::filesystem::create_directories(new_profile, error);
+        WriteProfileMarker(new_profile);
+        if (kind == LegacyProfileKind::Mixed)
+        {
+            info_log("Legacy profile contains both MikuPan-SC and upstream cache evidence. It was preserved: %s",
+                     MikuPanSave::PathGenericUtf8(legacy_profile).c_str());
+            ShowProfileNotice("旧目录同时包含简中版和上游缓存，无法安全迁移。旧目录已保留，简中版将在 MikuPan-CHS 建立独立档案。");
+        }
+        else if (kind == LegacyProfileKind::UpstreamMikuPan)
+        {
+            info_log("Preserved the upstream MikuPan profile at %s",
+                     MikuPanSave::PathGenericUtf8(legacy_profile).c_str());
+            ShowProfileNotice("检测到原版 MikuPan 用户目录，已保留。简中版将在 MikuPan-CHS 使用独立档案。");
+        }
+        else
+        {
+            info_log("Legacy MikuPan profile ownership is ambiguous. It was preserved: %s",
+                     MikuPanSave::PathGenericUtf8(legacy_profile).c_str());
+            ShowProfileNotice("无法确认旧用户目录的版本归属。旧目录已保留，简中版将在 MikuPan-CHS 使用独立档案。");
+        }
+    });
 }
 
 std::filesystem::path GetDefaultConfigurationDirectory()
