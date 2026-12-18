@@ -27,6 +27,7 @@ jobs:
     runs-on: windows-latest
     outputs:
       sha: ${{ steps.built.outputs.sha }}
+      day: ${{ steps.built.outputs.day }}
 
     steps:
       # Scheduled runs have no inputs, so the fallback keeps them on main.
@@ -40,7 +41,9 @@ jobs:
       - name: Resolve commit
         id: built
         shell: bash
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "day=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
 
       - name: Set up MSYS2 (Windows)
         uses: msys2/setup-msys2@v2
@@ -66,7 +69,7 @@ jobs:
       - name: Upload compiled shaders
         uses: actions/upload-artifact@v4
         with:
-          name: compiled-shaders
+          name: MikuPan_SC_shaders_nightly_${{ steps.built.outputs.day }}
           if-no-files-found: error
           path: |
             resources/shaders/dxil
@@ -77,7 +80,7 @@ jobs:
     needs: shaders
     if: ${{ github.repository == 'kasumi-ko/MikuPan-SimplifiedChinese' }}
     runs-on: ${{ matrix.sys.os }}
-    # Empty for Windows and macOS, which run on the host.
+    # macOS runs directly on the host.
     container: ${{ matrix.sys.container }}
     strategy:
       fail-fast: false
@@ -104,7 +107,7 @@ jobs:
       - name: Download compiled shaders
         uses: actions/download-artifact@v4
         with:
-          name: compiled-shaders
+          name: MikuPan_SC_shaders_nightly_${{ needs.shaders.outputs.day }}
           path: resources/shaders
 
       # The SDK already carries CMake, Ninja and every SDL development package.
@@ -137,20 +140,20 @@ jobs:
         if: ${{ matrix.sys.os == 'macos-latest' }}
         working-directory: build
         run: |
-          zip -r MikuPan_NTSC-J_${{ matrix.sys.name }}_nightly.zip MikuPan/*
+          zip -r MikuPan_SC_${{ matrix.sys.name }}_nightly_${{ needs.shaders.outputs.day }}.zip MikuPan/*
 
       - name: Zip Ubuntu App
         if: ${{ matrix.sys.os == 'ubuntu-latest' }}
         working-directory: build
         run: |
-          zip -r MikuPan_NTSC-J_${{ matrix.sys.name }}_nightly.zip MikuPan/*
+          zip -r MikuPan_SC_${{ matrix.sys.name }}_nightly_${{ needs.shaders.outputs.day }}.zip MikuPan/*
 
       - name: Upload nightly zip
         uses: actions/upload-artifact@v4
         with:
-          name: nightly-NTSC-J-${{ matrix.sys.name }}
+          name: MikuPan_SC_${{ matrix.sys.name }}_nightly_${{ needs.shaders.outputs.day }}
           if-no-files-found: error
-          path: build/MikuPan_NTSC-J_${{ matrix.sys.name }}_nightly.zip
+          path: build/MikuPan_SC_${{ matrix.sys.name }}_nightly_${{ needs.shaders.outputs.day }}.zip
 
   publish:
     needs: [shaders, build]
@@ -162,12 +165,14 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       BUILD_SHA: ${{ needs.shaders.outputs.sha }}
+      NIGHTLY_TITLE: MikuPan Simplified Chinese (Linux, macOS version) Nightly Pre-release
+      BUILD_DAY: ${{ needs.shaders.outputs.day }}
       BUILD_RUN: ${{ github.run_id }}
     steps:
       - name: Download nightly archives
         uses: actions/download-artifact@v4
         with:
-          pattern: nightly-NTSC-J-*
+          pattern: 'MikuPan_SC_{linux,macos}_nightly_${{ needs.shaders.outputs.day }}'
           merge-multiple: true
           path: dist
 
@@ -175,15 +180,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          shader="MikuPan_SC_shaders_nightly_$BUILD_DAY"
           shader_id=$(gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN/artifacts" \
-            --jq '.artifacts[] | select(.name == "compiled-shaders") | .id')
+            | jq -r --arg name "$shader" '.artifacts[] | select(.name == $name) | .id')
           [[ "$shader_id" =~ ^[0-9]+$ ]]
-          gh api "repos/$GH_REPO/actions/artifacts/$shader_id/zip" > compiled-shaders.zip
-          for archive in dist/MikuPan_NTSC-J_linux_nightly.zip dist/MikuPan_NTSC-J_macos_nightly.zip compiled-shaders.zip; do
+          gh api "repos/$GH_REPO/actions/artifacts/$shader_id/zip" > "dist/$shader.zip"
+          for archive in dist/MikuPan_SC_{linux,macos,shaders}_nightly_"$BUILD_DAY".zip; do
             unzip -tq "$archive"
           done
 
-      - name: Update nightly pre release
+      - name: Publish nightly pre-release
         shell: bash
         run: |
           set -euo pipefail
@@ -196,18 +202,81 @@ jobs:
           release=$(gh api "$repo/releases?per_page=100" --jq '.[] | select(.tag_name == "nightly")')
           if [[ -z "$release" ]]; then
             release=$(gh api --method POST "$repo/releases" -f tag_name=nightly \
-              -f target_commitish="$BUILD_SHA" -f name='nightly pre release' -F draft=true -F prerelease=true)
+              -f target_commitish="$BUILD_SHA" -f name="$NIGHTLY_TITLE" -F draft=true -F prerelease=true)
           fi
           jq -e '.prerelease and .tag_name == "nightly"' <<< "$release" > /dev/null
           release_id=$(jq -r .id <<< "$release")
-          previous=$(gh api "$repo/releases/latest" --jq .tag_name)
-          notes=$(gh api --method POST "$repo/releases/generate-notes" -f tag_name=nightly \
-            -f previous_tag_name="$previous" -f target_commitish="$BUILD_SHA" --jq .body)
-          timestamp=$(date -u '+%Y-%m-%d %H:%M:%S UTC')
-          printf 'Built on %s by [GitHub Actions](%s/actions/runs/%s).\n\n%s\n' \
-            "$timestamp" "$GITHUB_SERVER_URL/$GH_REPO" "$BUILD_RUN" "$notes" > notes.md
+          archives=(dist/MikuPan_SC_{linux,macos,shaders}_nightly_"$BUILD_DAY".zip)
+          printf '%s\n' "$release" > release.json
+          BASE_TAG=$(gh api "$repo/releases/latest" --jq .tag_name)
+          BUILD_TIME=$(date -u '+%Y-%m-%d %H:%M:%S UTC')
+          export BASE_TAG BUILD_TIME
+          gh api --method POST "$repo/releases/generate-notes" -f tag_name="nightly-$BUILD_SHA" \
+            -f previous_tag_name="$BASE_TAG" -f target_commitish="$BUILD_SHA" > generated.json
+          gh api "$repo/compare/$BASE_TAG...$BUILD_SHA" > comparison.json
+          python3 - "${archives[@]}" > notes.md <<'PY'
+          import json
+          import os
+          import re
+          import sys
+          from pathlib import Path
 
-          archives=(dist/MikuPan_NTSC-J_linux_nightly.zip dist/MikuPan_NTSC-J_macos_nightly.zip compiled-shaders.zip)
+          repo = os.environ['GITHUB_SERVER_URL'] + '/' + os.environ['GH_REPO']
+          sha = os.environ['BUILD_SHA']
+          run = os.environ['BUILD_RUN']
+          latest = os.environ['BASE_TAG']
+          release = json.loads(Path('release.json').read_text())
+          notes = json.loads(Path('generated.json').read_text())['body']
+          # The rolling tag may still point to yesterday's build. Pin the comparison to this SHA.
+          notes = notes.replace('...nightly-' + sha, '...' + sha).strip()
+          print(f"Built on {os.environ['BUILD_TIME']} by [GitHub Actions]({repo}/actions/runs/{run})")
+          print(f"\nCommit [`{sha[:7]}`]({repo}/commit/{sha}) · Changes since [{latest}]({repo}/releases/tag/{latest})\n")
+
+          # Direct pushes can leave GitHub's generated notes with only a comparison link.
+          if "## What's Changed" not in notes:
+              comparison = json.loads(Path('comparison.json').read_text())
+              print("## What's Changed\n")
+              if not comparison['commits']:
+                  print(f"This build contains the same changes as {latest}.")
+              for commit in comparison['commits'][-30:]:
+                  subject = commit['commit']['message'].split('\n', 1)[0]
+                  commit_sha = commit['sha']
+                  print(f"* {subject} ([`{commit_sha[:7]}`]({repo}/commit/{commit_sha}))")
+              if comparison['total_commits'] > 30:
+                  print("\nSee the full changelog for earlier commits.")
+              print()
+          print(notes)
+          if '**Full Changelog**' not in notes:
+              print(f"\n**Full Changelog**: {repo}/compare/{latest}...{sha}")
+
+          # GitHub resets download_count on replacement. Carry only the archives we replace.
+          marker = re.search(r'<!-- nightly-downloads: (.*?) -->', release['body'] or '')
+          previous = json.loads(marker[1]) if marker else {}
+          names = [Path(archive).name for archive in sys.argv[1:]]
+          counts = dict.fromkeys(names, 0)
+          # Match by component so counts survive the daily filename change.
+          def current_name(name):
+              return re.sub(r'_\d{8}\.zip$', '_' + os.environ['BUILD_DAY'] + '.zip', name)
+
+          for name, downloads in previous.items():
+              current = current_name(name)
+              if current in counts:
+                  counts[current] += downloads
+          with open('superseded.txt', 'w') as superseded:
+              for asset in release['assets']:
+                  current = current_name(asset['name'])
+                  if current in counts:
+                      counts[current] += asset['download_count']
+                      if current != asset['name']:
+                          print(asset['id'], file=superseded)
+          print(f"\n**Downloads of previous nightlies:** {sum(counts.values())}\n")
+          print('| Asset | Downloads |')
+          print('| --- | ---: |')
+          for name, count in counts.items():
+              print(f'| [{name}]({repo}/releases/download/nightly/{name}) | {count} |')
+          print(f'\n<!-- nightly-downloads: {json.dumps(counts)} -->')
+          PY
+
           for archive in "${archives[@]}"; do
             filename=${archive##*/}
             existing=$(jq -r --arg name "$filename" '.assets[] | select(.name == $name) | .id' <<< "$release")
@@ -228,6 +297,11 @@ jobs:
           if [[ $(gh api "$repo/git/matching-refs/tags/nightly" --jq '.[] | select(.ref == "refs/tags/nightly") | .ref') ]]; then
             gh api --method PATCH "$repo/git/refs/tags/nightly" -f sha="$BUILD_SHA" -F force=false --silent
           fi
-          gh api --method PATCH "$repo/releases/$release_id" -f name='nightly pre release' \
+          gh api --method PATCH "$repo/releases/$release_id" -f name="$NIGHTLY_TITLE" \
             -f target_commitish="$BUILD_SHA" -F body=@notes.md -F draft=false \
             -F prerelease=true -f make_latest=false --silent
+
+          # Retire earlier dated archives only after the new links are live.
+          while read -r old_id; do
+            gh api --method DELETE "$repo/releases/assets/$old_id" --silent
+          done < superseded.txt
