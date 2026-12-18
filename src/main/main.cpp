@@ -219,6 +219,12 @@ void PrepareXboxStartupMedia(const fs::path& binary)
     SetCachePreparationCallback([] { startup_media.show_preparation = true; });
     ClearJustKillSprites();
     PrepareEndingAssets(binary);
+    if (ThirdEndingMoviePath() == nullptr)
+    {
+        SDL_Log("Xbox import stopped: no valid third ending and credits were found.");
+        return;
+    }
+
     PrepareArmoredDamageSource(binary);
     std::string armored_action_error;
     const auto armored_action = PrepareArmoredActionSource(binary, &armored_action_error);
@@ -396,7 +402,12 @@ void DrawStartupMediaUi()
 
     const char* title = "Game Data Ready";
     const char* message = "Japanese PS2 data is ready. You can add the Xbox disc or game files later.";
-    if (xbox_ready)
+    if (startup_media.xbox_candidate && MikuPan::Xbox::ThirdEndingMoviePath() == nullptr)
+    {
+        title = "Xbox Data Import Failed";
+        message = "Check the Japanese Xbox game files and restart the game. You can still play the PS2 version.";
+    }
+    else if (xbox_ready)
         message = "Japanese PS2 and Xbox game data are ready.";
     else if (MikuPan::Xbox::GalleryAssetsReady() || MikuPan::Xbox::FatalStoryAssetsReady())
         message = "The PS2 game is ready. Available Xbox features can be used.";

@@ -33,10 +33,13 @@ using ComponentFileContents = std::vector<std::vector<std::uint8_t>>;
 void SetCachePreparationCallback(void (*callback)());
 void NotifyCachePreparationStarted();
 
+using CacheFileValidator = bool (*)(const std::filesystem::path&);
+
 bool WritePreparedComponentCacheFile(const std::filesystem::path& binary,
                                      const std::filesystem::path& destination,
                                      std::span<const std::uint8_t> bytes,
-                                     std::string* error = nullptr);
+                                     std::string* error = nullptr,
+                                     CacheFileValidator validate = nullptr);
 
 // Relative to the game binary folder. The Just Kill sheet cache is kept
 // separate from the character model and Gallery caches.

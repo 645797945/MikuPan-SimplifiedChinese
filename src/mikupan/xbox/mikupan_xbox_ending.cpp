@@ -200,15 +200,22 @@ bool IsThirdEndingMoviePlayable(const fs::path& path)
     return std::abs(duration - kThirdEndingMovieDuration) <= kThirdEndingMovieDurationTolerance;
 }
 
-std::optional<Bytes> ReadFlexibleThirdEndingMovie(const fs::path& binary)
+bool PrepareFlexibleThirdEndingMovie(const fs::path& binary, const fs::path& cache, bool retry)
 {
-    const fs::path loose_path = binary / fs::path(std::string(kEndingSource[0].relative_path));
+    const fs::path relative(kEndingSource[0].relative_path);
+    const auto destination = cache / relative;
     std::error_code error;
-    if (fs::is_regular_file(loose_path, error))
-    {
-        if (auto bytes = ReadMovieFile(loose_path))
-            return bytes;
-    }
+    const bool cached = fs::is_regular_file(destination, error) && IsThirdEndingMoviePlayable(destination);
+    if (cached && !retry)
+        return true;
+
+    // Check each candidate before atomically replacing a usable cache entry.
+    const auto accept = [&](const std::optional<Bytes>& bytes) {
+        return bytes && WritePreparedComponentCacheFile(binary, destination, *bytes, nullptr,
+                                                        IsThirdEndingMoviePlayable);
+    };
+    if (accept(ReadMovieFile(binary / relative)))
+        return true;
 
     for (fs::directory_iterator it(binary, error), end; !error && it != end; it.increment(error))
     {
@@ -217,34 +224,11 @@ std::optional<Bytes> ReadFlexibleThirdEndingMovie(const fs::path& binary)
             continue;
 
         Xdvdfs disc(it->path());
-        if (!disc.valid() ||
-            !MatchesXboxExecutable(disc.read("default.xbe", kXboxExecutableSize)))
-            continue;
-
-        if (auto bytes = disc.read(kEndingSource[0].relative_path, kThirdEndingMovieMaxSize))
-            return bytes;
+        if (disc.valid() && MatchesXboxExecutable(disc.read("default.xbe", kXboxExecutableSize)) &&
+            accept(disc.read(kEndingSource[0].relative_path, kThirdEndingMovieMaxSize)))
+            return true;
     }
-    return std::nullopt;
-}
-
-bool PrepareFlexibleThirdEndingMovie(const fs::path& binary, const fs::path& cache, bool retry)
-{
-    const fs::path destination = cache / fs::path(std::string(kEndingSource[0].relative_path));
-    std::error_code error;
-    const bool cached = fs::is_regular_file(destination, error) && IsThirdEndingMoviePlayable(destination);
-    if (cached && !retry)
-        return true;
-
-    auto source = ReadFlexibleThirdEndingMovie(binary);
-    if (!source)
-        return cached;
-    if (!WritePreparedComponentCacheFile(binary, destination, *source, nullptr))
-        return false;
-    if (IsThirdEndingMoviePlayable(destination))
-        return true;
-
-    fs::remove(destination, error);
-    return false;
+    return cached;
 }
 
 constexpr std::array<Sprite, 11> kCreditSprites{{
@@ -533,54 +517,33 @@ void PrepareEndingAssets(const fs::path& binary)
     ending_binary.clear();
     ending_movie.clear();
     const auto cache = binary / kEndingCache;
-    // Prefer the complete Japanese Xbox set. This preserves the native
-    // third-ending movie whenever its exact source is present.
-    const auto imported = PrepareVerifiedComponentFiles(
+    auto imported = PrepareVerifiedComponentFiles(
         binary, cache, kEndingSource, kXboxExecutableSize, kXboxExecutableSha256);
+    if (imported == ComponentImportResult::InvalidSource || imported == ComponentImportResult::NoSource)
+    {
+        // A re-encoded movie must pass validation before importing the credits.
+        if (PrepareFlexibleThirdEndingMovie(binary, cache, retry))
+            imported = PrepareVerifiedComponentFiles(
+                binary, cache, kEndingCoreSource, kXboxExecutableSize, kXboxExecutableSha256);
+    }
     if (imported == ComponentImportResult::Cached || imported == ComponentImportResult::Imported)
-    {
         ending_directory = cache;
-        ending_binary = binary;
-        ending_movie = Utf8Path(cache / fs::path(kEndingSource[0].relative_path));
-    }
-    else
-    {
-        // A CG-only replacement must not disable the rest of the Xbox
-        // content. Import the four exact gameplay/credits assets separately.
-        const auto core_imported = PrepareVerifiedComponentFiles(
-            binary, cache, kEndingCoreSource, kXboxExecutableSize, kXboxExecutableSha256);
-        if (core_imported == ComponentImportResult::Cached ||
-            core_imported == ComponentImportResult::Imported)
-        {
-            ending_directory = cache;
-            ending_binary = binary;
-            if (PrepareFlexibleThirdEndingMovie(binary, cache, retry))
-            {
-                ending_movie = Utf8Path(cache / fs::path(kEndingSource[0].relative_path));
-                SDL_Log("Accepted Xbox third-ending movie by path and duration validation.");
-            }
-            else
-            {
-                SDL_Log("Xbox third-ending movie is unavailable or failed path/duration validation.");
-            }
-        }
-    }
+
     // Earlier installations may only have the original verified cache left.
-    if (ending_movie.empty())
+    if (ending_directory.empty())
     {
         const auto previous = binary / ".mikupan-xbox/ending-source-v1";
         const bool complete = std::ranges::all_of(kEndingSource, [&](const auto& file) {
             return ReadVerifiedComponentSource(binary, previous, kEndingSource,
                                                file.relative_path).has_value();
         });
-        if (complete)
-        {
-            ending_directory = previous;
-            ending_binary = binary;
-            ending_movie = Utf8Path(previous / fs::path(kEndingSource[0].relative_path));
-        }
+        if (!complete)
+            return;
+        ending_directory = previous;
     }
-    PrepareFatalResult(binary, ending_directory.empty() ? cache : ending_directory);
+    ending_binary = binary;
+    ending_movie = Utf8Path(ending_directory / fs::path(kEndingSource[0].relative_path));
+    PrepareFatalResult(binary, ending_directory);
 }
 
 const char* ThirdEndingMoviePath()

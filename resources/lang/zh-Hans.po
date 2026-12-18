@@ -115,6 +115,12 @@ msgstr "PS2 游戏已就绪，已准备好的 Xbox 内容也可使用。"
 msgid "Could not prepare the Japanese Xbox data. The PS2 game can still start."
 msgstr "无法准备日版 Xbox 数据，仍可启动 PlayStation®2 版游戏。"
 
+msgid "Xbox Data Import Failed"
+msgstr "Xbox 数据导入失败"
+
+msgid "Check the Japanese Xbox game files and restart the game. You can still play the PS2 version."
+msgstr "请检查日版 Xbox 游戏数据后重新启动游戏。当前仍可游玩 PS2 版。"
+
 msgid "PS2 Disc Import Failed"
 msgstr "PS2 光盘导入失败"
 
@@ -257,7 +263,7 @@ msgid "Choose the game difficulty."
 msgstr "可以设置游戏难度。"
 
 msgid "FATAL requires the Japanese Xbox ISO or game files in the binary folder."
-msgstr "致命难度需要完整的日版 Xbox 数据（含第三结局 scene5030.wmv），请放入 binary 文件夹。"
+msgstr "请先导入完整的日版 Xbox 游戏数据，再选择致命难度。"
 
 msgid "Choose Miku's costume."
 msgstr "选择深红的服装。"
@@ -389,7 +395,7 @@ msgid "The save file is corrupt."
 msgstr "存档文件已损坏。"
 
 msgid "This FATAL save requires the Japanese Xbox ISO or game files in the binary folder."
-msgstr "读取致命难度存档需要完整的日版 Xbox 数据（含第三结局 scene5030.wmv），请放入 binary 文件夹。"
+msgstr "请先导入完整的日版 Xbox 游戏数据，再读取此存档。"
 
 msgid "Intro"
 msgstr "序章"
@@ -2779,8 +2785,8 @@ msgstr "请选择存放游戏数据的文件夹。所选路径会保存到设置
 msgid "Game data unavailable"
 msgstr "无法读取游戏数据"
 
-msgid "The Xbox ending could not be played. Restore the Japanese Xbox data including scene5030.wmv and retry. Returning to the title screen will discard unsaved progress."
-msgstr "无法播放 Xbox 第三结局。请补齐包含 scene5030.wmv 的日版 Xbox 数据后重试。返回标题画面将丢失未保存的进度。"
+msgid "The ending could not be played. Check the Japanese Xbox game files and try again. Returning to the title screen will discard unsaved progress."
+msgstr "无法播放结局动画。请检查日版 Xbox 游戏数据后重试。返回标题画面将丢失未保存的进度。"
 
 msgid "Place the extracted Japanese SLPS-25074 game files in the binary folder next to MikuPan.exe."
 msgstr "将解包后的日版 SLPS-25074 游戏文件放到 MikuPan.exe 同级的 binary 文件夹。"

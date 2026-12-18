@@ -1853,7 +1853,7 @@ static void RetryFatalEndingOrReturnToTitle()
     };
     const SDL_MessageBoxData dialog = {
         SDL_MESSAGEBOX_ERROR, nullptr, MikuPan_Translate("Game data unavailable"),
-        MikuPan_Translate("The Xbox ending could not be played. Restore the Japanese Xbox data including scene5030.wmv and retry. Returning to the title screen will discard unsaved progress."),
+        MikuPan_Translate("The ending could not be played. Check the Japanese Xbox game files and try again. Returning to the title screen will discard unsaved progress."),
         2, buttons, nullptr,
     };
     int choice = 0;
