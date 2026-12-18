@@ -21,13 +21,16 @@ GalleryImportResult PrepareGalleryAssets(const std::filesystem::path& binary,
                                           const std::filesystem::path& cache_directory);
 #ifdef _WIN32
 bool FatalStoryAssetsReady();
-#else
-inline bool FatalStoryAssetsReady() { return false; }
-#endif
-
 bool GalleryAssetsReady();
 bool GalleryScrollReady();
-std::string GalleryAssetFileName(std::size_t index);
 bool IsGalleryAssetFileName(std::string_view name);
+#else
+inline bool FatalStoryAssetsReady() { return false; }
+inline bool GalleryAssetsReady() { return false; }
+inline bool GalleryScrollReady() { return false; }
+inline bool IsGalleryAssetFileName(std::string_view) { return false; }
+#endif
+
+std::string GalleryAssetFileName(std::size_t index);
 
 } // namespace MikuPan::Xbox
