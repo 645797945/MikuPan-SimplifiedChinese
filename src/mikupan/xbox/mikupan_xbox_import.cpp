@@ -375,8 +375,7 @@ GalleryImportResult PrepareGalleryAssets(const fs::path& binary,
 
 bool FatalStoryAssetsReady()
 {
-    return ThirdEndingMoviePath() != nullptr
-        && RuntimeCharacterModelsAvailable()
+    return RuntimeCharacterModelsAvailable()
         && !ArmoredActionSourceBytes().empty()
         && !ArmoredDamageRgba().empty()
         && MikuPanXbox::GhostSourcesReady()

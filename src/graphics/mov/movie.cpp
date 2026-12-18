@@ -207,7 +207,7 @@ static char *videoDecStack = (char *) 0x006d4100;
 u_int scene_bg_color = 0;
 int isWithAudio = 1;
 char *commandname = NULL;
-char *VERSION = (char *)"1.2";
+char *VERSION = (char *)"1.2.1";
 
 static u_char *mpegWork;
 static u_long128 *viBufData;
