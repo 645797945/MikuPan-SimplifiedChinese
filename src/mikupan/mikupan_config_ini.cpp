@@ -106,6 +106,98 @@ bool HasDirectoryEntries(const std::filesystem::path& directory)
     return error || iterator != std::filesystem::directory_iterator();
 }
 
+bool IsGeneratedProfileFile(const std::filesystem::path& profile,
+                            const std::filesystem::path& file)
+{
+    std::error_code error;
+    const auto relative = std::filesystem::relative(file, profile, error);
+    if (error)
+    {
+        return false;
+    }
+
+    if (relative == ".mikupan-profile" || relative == "IMG_TEX_JP.BIN"
+        || relative == "BASLUS-20388zero0"
+        || relative == "memory-card-2")
+    {
+        return true;
+    }
+
+    for (const auto& component : relative)
+    {
+        if (component == "MikuPanPreviewCache")
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool HasProfileData(const std::filesystem::path& directory)
+{
+    std::error_code error;
+    const bool is_directory = std::filesystem::is_directory(directory, error);
+    if (error)
+    {
+        return true;
+    }
+    if (!is_directory)
+    {
+        return false;
+    }
+
+    std::filesystem::recursive_directory_iterator iterator(directory, error);
+    if (error)
+    {
+        return true;
+    }
+
+    const std::filesystem::recursive_directory_iterator end;
+    while (iterator != end)
+    {
+        const auto current = iterator->path();
+        if (iterator->is_symlink(error))
+        {
+            return true;
+        }
+        if (error)
+        {
+            return true;
+        }
+        if (iterator->is_directory(error))
+        {
+            if (error || !IsGeneratedProfileFile(directory, current))
+            {
+                return true;
+            }
+        }
+        else if (iterator->is_regular_file(error))
+        {
+            if (error)
+            {
+                return true;
+            }
+            if (!IsGeneratedProfileFile(directory, current))
+            {
+                return true;
+            }
+        }
+        else if (error)
+        {
+            return true;
+        }
+
+        iterator.increment(error);
+        if (error)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 bool HasSimplifiedChineseConfiguration(const std::filesystem::path& directory)
 {
     std::ifstream stream(directory / "mikupan.ini");
@@ -160,17 +252,17 @@ LegacyProfileKind InspectLegacyProfile(
     const bool has_upstream_cache =
         HasRegularFile(directory, "IMG_TEX.BIN");
 
-    if (has_chinese_ini && has_japanese_cache && !has_upstream_cache)
+    if (has_upstream_cache && (has_chinese_ini || has_japanese_cache))
+    {
+        return LegacyProfileKind::Mixed;
+    }
+    if (has_chinese_ini || has_japanese_cache)
     {
         return LegacyProfileKind::MikuPanSc;
     }
     if (has_upstream_cache && !has_chinese_ini && !has_japanese_cache)
     {
         return LegacyProfileKind::UpstreamMikuPan;
-    }
-    if (has_upstream_cache && (has_chinese_ini || has_japanese_cache))
-    {
-        return LegacyProfileKind::Mixed;
     }
     return LegacyProfileKind::Unknown;
 }
@@ -179,37 +271,100 @@ void MigrateLegacyProfile(const std::filesystem::path& new_profile)
 {
     static std::once_flag checked;
     std::call_once(checked, [&]() {
-        if (HasRegularFile(new_profile, ".mikupan-profile"))
-        {
-            return;
-        }
-
         const std::filesystem::path legacy_profile =
             new_profile.parent_path() / "MikuPan";
         std::error_code error;
-        if (!std::filesystem::is_directory(legacy_profile, error) || error
-            || !HasDirectoryEntries(legacy_profile))
+        const bool legacy_exists =
+            std::filesystem::is_directory(legacy_profile, error) && !error
+            && HasDirectoryEntries(legacy_profile);
+        if (!legacy_exists)
         {
-            WriteProfileMarker(new_profile);
+            if (!HasRegularFile(new_profile, ".mikupan-profile"))
+            {
+                CreateDirectoriesNoThrow(new_profile, "MikuPan-CHS profile");
+                WriteProfileMarker(new_profile);
+            }
             return;
         }
 
         const LegacyProfileKind kind = InspectLegacyProfile(legacy_profile);
-        if (HasDirectoryEntries(new_profile))
+        const bool new_profile_has_data = HasProfileData(new_profile);
+        if (new_profile_has_data)
         {
-            info_log("Preserved the legacy profile because MikuPan-CHS already contains data: %s",
-                     MikuPanSave::PathGenericUtf8(legacy_profile).c_str());
+            std::filesystem::create_directories(new_profile, error);
             WriteProfileMarker(new_profile);
-            ShowProfileNotice("检测到新旧用户目录都已有数据。原目录已保留，本次使用 MikuPan-CHS，不会覆盖或合并存档。");
+            if (kind == LegacyProfileKind::MikuPanSc)
+            {
+                info_log("Preserved both profiles because MikuPan-CHS already contains user data: %s",
+                         MikuPanSave::PathGenericUtf8(legacy_profile).c_str());
+                ShowProfileNotice("检测到旧版简中目录和已有内容的 MikuPan-CHS。未合并、未删除旧目录，请先确认两个目录后再处理。");
+            }
+            else if (kind == LegacyProfileKind::Mixed)
+            {
+                ShowProfileNotice("旧目录同时包含简中版和原版内容，且 MikuPan-CHS 已有内容。未合并、未删除任何目录。");
+            }
+            else if (kind == LegacyProfileKind::UpstreamMikuPan)
+            {
+                ShowProfileNotice("检测到原版 MikuPan 用户目录和已有内容的 MikuPan-CHS。原版目录已保留。");
+            }
+            else
+            {
+                ShowProfileNotice("无法确认旧用户目录的版本归属，且 MikuPan-CHS 已有内容。未合并、未删除任何目录。");
+            }
             return;
         }
 
         if (kind == LegacyProfileKind::MikuPanSc)
         {
-            std::filesystem::remove(new_profile, error);
+            std::filesystem::remove_all(new_profile, error);
             if (!error)
             {
                 std::filesystem::rename(legacy_profile, new_profile, error);
+            }
+
+            if (error)
+            {
+                error.clear();
+                std::filesystem::create_directories(new_profile, error);
+                if (!error)
+                {
+                    for (const auto& entry :
+                         std::filesystem::recursive_directory_iterator(legacy_profile, error))
+                    {
+                        if (error)
+                        {
+                            break;
+                        }
+
+                        const auto relative =
+                            std::filesystem::relative(entry.path(), legacy_profile, error);
+                        const auto destination = new_profile / relative;
+                        if (error)
+                        {
+                            break;
+                        }
+
+                        if (entry.is_directory(error))
+                        {
+                            std::filesystem::create_directories(destination, error);
+                        }
+                        else
+                        {
+                            std::filesystem::create_directories(destination.parent_path(), error);
+                            std::filesystem::copy_file(entry.path(), destination,
+                                                       std::filesystem::copy_options::overwrite_existing,
+                                                       error);
+                        }
+                        if (error)
+                        {
+                            break;
+                        }
+                    }
+                }
+                if (!error)
+                {
+                    std::filesystem::remove_all(legacy_profile, error);
+                }
             }
 
             if (!error)
