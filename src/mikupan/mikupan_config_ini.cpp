@@ -271,28 +271,41 @@ void MigrateLegacyProfile(const std::filesystem::path& new_profile)
 {
     static std::once_flag checked;
     std::call_once(checked, [&]() {
+        std::filesystem::path profile_directory = new_profile;
+        while (!profile_directory.empty()
+               && profile_directory.filename().empty())
+        {
+            const std::filesystem::path parent =
+                profile_directory.parent_path();
+            if (parent == profile_directory)
+            {
+                break;
+            }
+            profile_directory = parent;
+        }
+
         const std::filesystem::path legacy_profile =
-            new_profile.parent_path() / "MikuPan";
+            profile_directory.parent_path() / "MikuPan";
         std::error_code error;
         const bool legacy_exists =
             std::filesystem::is_directory(legacy_profile, error) && !error
             && HasDirectoryEntries(legacy_profile);
         if (!legacy_exists)
         {
-            if (!HasRegularFile(new_profile, ".mikupan-profile"))
+            if (!HasRegularFile(profile_directory, ".mikupan-profile"))
             {
-                CreateDirectoriesNoThrow(new_profile, "MikuPan-CHS profile");
-                WriteProfileMarker(new_profile);
+                CreateDirectoriesNoThrow(profile_directory, "MikuPan-CHS profile");
+                WriteProfileMarker(profile_directory);
             }
             return;
         }
 
         const LegacyProfileKind kind = InspectLegacyProfile(legacy_profile);
-        const bool new_profile_has_data = HasProfileData(new_profile);
+        const bool new_profile_has_data = HasProfileData(profile_directory);
         if (new_profile_has_data)
         {
-            std::filesystem::create_directories(new_profile, error);
-            WriteProfileMarker(new_profile);
+            std::filesystem::create_directories(profile_directory, error);
+            WriteProfileMarker(profile_directory);
             if (kind == LegacyProfileKind::MikuPanSc)
             {
                 info_log("Preserved both profiles because MikuPan-CHS already contains user data: %s",
@@ -316,16 +329,16 @@ void MigrateLegacyProfile(const std::filesystem::path& new_profile)
 
         if (kind == LegacyProfileKind::MikuPanSc)
         {
-            std::filesystem::remove_all(new_profile, error);
+            std::filesystem::remove_all(profile_directory, error);
             if (!error)
             {
-                std::filesystem::rename(legacy_profile, new_profile, error);
+                std::filesystem::rename(legacy_profile, profile_directory, error);
             }
 
             if (error)
             {
                 error.clear();
-                std::filesystem::create_directories(new_profile, error);
+                std::filesystem::create_directories(profile_directory, error);
                 if (!error)
                 {
                     for (const auto& entry :
@@ -338,7 +351,7 @@ void MigrateLegacyProfile(const std::filesystem::path& new_profile)
 
                         const auto relative =
                             std::filesystem::relative(entry.path(), legacy_profile, error);
-                        const auto destination = new_profile / relative;
+                        const auto destination = profile_directory / relative;
                         if (error)
                         {
                             break;
@@ -370,8 +383,8 @@ void MigrateLegacyProfile(const std::filesystem::path& new_profile)
             if (!error)
             {
                 info_log("Migrated the legacy MikuPan-SC profile to %s",
-                         MikuPanSave::PathGenericUtf8(new_profile).c_str());
-                WriteProfileMarker(new_profile);
+                         MikuPanSave::PathGenericUtf8(profile_directory).c_str());
+                WriteProfileMarker(profile_directory);
                 ShowProfileNotice("已将旧版 MikuPan-SC 的配置、存档和缓存迁移到 MikuPan-CHS。");
                 return;
             }
@@ -379,14 +392,14 @@ void MigrateLegacyProfile(const std::filesystem::path& new_profile)
             info_log("Could not migrate the legacy MikuPan-SC profile: %s",
                      error.message().c_str());
             std::error_code create_error;
-            std::filesystem::create_directories(new_profile, create_error);
-            WriteProfileMarker(new_profile);
+            std::filesystem::create_directories(profile_directory, create_error);
+            WriteProfileMarker(profile_directory);
             ShowProfileNotice("旧版存档迁移失败。原目录已保留，MikuPan-CHS 将作为新用户目录使用。");
             return;
         }
 
-        std::filesystem::create_directories(new_profile, error);
-        WriteProfileMarker(new_profile);
+        std::filesystem::create_directories(profile_directory, error);
+        WriteProfileMarker(profile_directory);
         if (kind == LegacyProfileKind::Mixed)
         {
             info_log("Legacy profile contains both MikuPan-SC and upstream cache evidence. It was preserved: %s",
