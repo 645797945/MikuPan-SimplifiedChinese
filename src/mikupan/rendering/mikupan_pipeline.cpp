@@ -102,8 +102,8 @@ void MikuPan_InitPipeline()
         &curr_pipeline->buffers[2].attributes[0], 3, 3,
         sizeof(float[3]), 0);
 
-    curr_pipeline->ibo = MikuPan_GPUCreateBuffer(
-        sizeof(u_int) * 1024 * 1024, MIKUPAN_GPU_BUFFER_INDEX);
+    curr_pipeline->ibo = MikuPan_GPUCreateStreamBuffer(
+        MIKUPAN_GPU_BUFFER_INDEX);
     MikuPan_FinalizePipeline(POSITION3_NORMAL3_UV2);
 
     ///////// MESH_0x12_SHADER (SoA - for mesh_type 0x32 only) /////////
@@ -130,8 +130,8 @@ void MikuPan_InitPipeline()
         &curr_pipeline->buffers[3].attributes[0], 3, 3,
         sizeof(float[3]), 0);
 
-    curr_pipeline->ibo = MikuPan_GPUCreateBuffer(
-        sizeof(u_int) * 1024 * 1024, MIKUPAN_GPU_BUFFER_INDEX);
+    curr_pipeline->ibo = MikuPan_GPUCreateStreamBuffer(
+        MIKUPAN_GPU_BUFFER_INDEX);
     MikuPan_FinalizePipeline(POSITION3_NORMAL3_UV2_SOA);
 
     ///////// MESH_0x2_SHADER /////////
@@ -153,8 +153,8 @@ void MikuPan_InitPipeline()
         &curr_pipeline->buffers[1].attributes[0], 2, 2,
         sizeof(float[2]), 0);
 
-    curr_pipeline->ibo = MikuPan_GPUCreateBuffer(
-        sizeof(u_int) * 1024 * 1024, MIKUPAN_GPU_BUFFER_INDEX);
+    curr_pipeline->ibo = MikuPan_GPUCreateStreamBuffer(
+        MIKUPAN_GPU_BUFFER_INDEX);
     MikuPan_FinalizePipeline(POSITION4_NORMAL4_UV2);
 
     ///////// GPU-SKINNED MESH 0x2 / 0xA /////////
@@ -190,8 +190,8 @@ void MikuPan_InitPipeline()
         &curr_pipeline->buffers[1].attributes[0], 2, 4,
         sizeof(float[2]), 0);
 
-    curr_pipeline->ibo = MikuPan_GPUCreateBuffer(
-        sizeof(u_int) * 1024 * 1024, MIKUPAN_GPU_BUFFER_INDEX);
+    curr_pipeline->ibo = MikuPan_GPUCreateStreamBuffer(
+        MIKUPAN_GPU_BUFFER_INDEX);
     MikuPan_FinalizePipeline(SKIN_POSITION4X2_NORMAL4X2_UV2);
 
     ///////// UNTEXTURED_COLOURED_SPRITE_SHADER /////////
@@ -226,8 +226,8 @@ void MikuPan_InitPipeline()
     MikuPan_SetVertexBufferAttributeInfo(
         &curr_pipeline->buffers[0].attributes[0], 4, 0,
         sizeof(float[4]), 0);
-    curr_pipeline->ibo = MikuPan_GPUCreateBuffer(
-        sizeof(u_int) * 1024 * 1024, MIKUPAN_GPU_BUFFER_INDEX);
+    curr_pipeline->ibo = MikuPan_GPUCreateStreamBuffer(
+        MIKUPAN_GPU_BUFFER_INDEX);
     MikuPan_FinalizePipeline(SHADOW_POSITION4);
 
     ///////// SPRITE SHADER /////////
@@ -300,8 +300,7 @@ void MikuPan_SetBufferObjectInfo(MikuPan_BufferObjectInfo *object_info,
                                  int buffer_length, u_int num_attributes)
 {
     object_info->id =
-        MikuPan_GPUCreateBuffer((unsigned int)buffer_length,
-                                MIKUPAN_GPU_BUFFER_VERTEX);
+        MikuPan_GPUCreateStreamBuffer(MIKUPAN_GPU_BUFFER_VERTEX);
     object_info->buffer_length = buffer_length;
     object_info->num_attributes = num_attributes;
     object_info->attributes =

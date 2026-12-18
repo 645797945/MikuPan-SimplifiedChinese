@@ -24,6 +24,7 @@
 #define SDL_MAIN_USE_CALLBACKS 1  /* use the callbacks instead of main() */
 #include "iop/adpcm/iopadpcm.h"
 #include "iop/iopmain.h"
+#include "mikupan/debug/mikupan_automation.h"
 #include "mikupan/io/mikupan_controller.h"
 #include "mikupan/io/mikupan_finder_gyro.h"
 #include "mikupan/io/mikupan_file_c.h"
@@ -585,6 +586,11 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event)
 
 SDL_AppResult SDL_AppIterate(void *appstate)
 {
+    if (!MikuPan_AutomationStep())
+    {
+        return SDL_APP_SUCCESS;
+    }
+
 #ifndef _WIN32
     MikuPan_ServiceMissingDataFolderDialog();
 #endif
@@ -704,6 +710,7 @@ void SDL_AppQuit(void *appstate, SDL_AppResult result)
     MikuPan::Xbox::ReleaseCharacterTextures();
 #endif
     MikuPan_BakedTexture_Shutdown();
+    MikuPan_AutomationShutdown();
     MikuPan_Shutdown();
 }
 

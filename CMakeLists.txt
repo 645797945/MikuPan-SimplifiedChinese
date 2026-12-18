@@ -357,6 +357,8 @@ set(MIKUPAN_SOURCES
         "src/mikupan/io/mikupan_controller.h"
         "src/mikupan/io/mikupan_finder_gyro.cpp"
         "src/mikupan/io/mikupan_finder_gyro.h"
+        src/mikupan/debug/mikupan_automation.cpp
+        src/mikupan/debug/mikupan_automation.h
         src/mikupan/mikupan_screenshot.cpp
         src/mikupan/mikupan_screenshot.h
         src/mikupan/mikupan_rng.cpp
