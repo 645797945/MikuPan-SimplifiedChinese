@@ -1227,7 +1227,17 @@ void FActExecOccur(FURN_ACT_WRK *fawp, void *point)
             pointer += 4;
         break;
         case ACT_ADPCM_ONCE:
-            AdpcmPlayHiso(pointer[1] + 8, 0);
+            if (fawp->furn_id == M1_FRN_YOKAN6)
+            {
+                // The Japanese night-two record player uses the same hiss and
+                // Yaeko voice entry on its one-shot action. The PC action
+                // parameter points at the nursery-rhyme voice table instead.
+                AdpcmPlayHiso(ADPCM_FURN_OKYO, 0);
+            }
+            else
+            {
+                AdpcmPlayHiso(pointer[1] + 8, 0);
+            }
 
             pointer += 2;
         break;

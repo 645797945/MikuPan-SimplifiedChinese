@@ -17,6 +17,9 @@ void AdpcmPlayHiso(int file_no, int fade_flm)
     case ADPCM_FURN_CHIKUONKI:
         call_no = AE003_CHIKUONKI_STR;
     break;
+    case ADPCM_FURN_OKYO:
+        call_no = AE004_AYASHII_STR;
+    break;
     case ADPCM_MC_DOKONIIKUNO:
         call_no = AVMC021_DOKONIIKUNO_STR;
     break;

@@ -141,6 +141,22 @@ static ZAN dmg_scr;
 static JET_SET jet1[25];
 static JET_SET jet2[25];
 static u_char znz[12][6];
+
+static int IsMirrorStoneHudVisible()
+{
+    if (ingame_wrk.mode == INGAME_MODE_GAME_OVER ||
+        efcnt[12].dat.uc8[0] != 0 ||
+        (ingame_wrk.game == 1 && isBattleModeGame() == 0) ||
+        ingame_wrk.mode == INGAME_MODE_SPD_OPT ||
+        plyr_wrk.mode == PMODE_MSG_DISP ||
+        eff_filament_off != 0)
+    {
+        return 0;
+    }
+
+    return 1;
+}
+
 #define PI 3.1415927f
 #define DEG2RAD(x) ((float)(x)*PI/180.0f)
 
@@ -209,6 +225,11 @@ void InformationDispMain()
             else
             {
                 new_inf.rmp_alp = 0;
+            }
+
+            if (IsMirrorStoneHudVisible() != 0)
+            {
+                MikuPan_DrawMirrorStoneHudIcon(230, 352, inf_dsp.fndr_fade_alp);
             }
         }
     }
@@ -1404,10 +1425,6 @@ static void EdogawaLamp(short int pos_x, short int pos_y, u_char out)
 
     PutSpriteYW(FND_RMP_GRS, FND_RMP_GRS, pos_x, pos_y, 0.0f, 0x808080, (int)(cmn_alp / 2), 1.0f, 1.0f, 0, 0xff, 1, 1, 1);
 
-    if (out != 0)
-    {
-        MikuPan_DrawMirrorStoneHudIcon(pos_x, pos_y, cmn_alp);
-    }
 }
 
 static void NewFndrBase(short int pos_x, short int pos_y)

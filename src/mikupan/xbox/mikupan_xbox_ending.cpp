@@ -10,6 +10,7 @@
 #include "mikupan/rendering/mikupan_gpu.h"
 #include "mikupan/rendering/mikupan_renderer.h"
 #include "mikupan/xbox/mikupan_xbox_save.h"
+#include "mikupan/xbox/mikupan_xdvdfs.h"
 
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_log.h>
@@ -20,13 +21,19 @@ extern "C"
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libswresample/swresample.h>
+#include <libavutil/mem.h>
+#include <libavutil/sha.h>
 }
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <vector>
 
 namespace MikuPan::Xbox
@@ -43,6 +50,17 @@ constexpr std::array<ComponentSourceFile, 5> kEndingSource{{
     {"Media/bgm/ao001_staff.wav", 5243016, "1e18ab45f30c3199d4578d472d1ded864a5ed3c0038b9dcb30f7bffef351e148"},
 }};
 
+// The movie is optional for Xbox feature availability. Some Japanese
+// compatibility releases replace only this CG while retaining the original
+// executable and all gameplay resources. Keep every non-movie ending asset
+// behind the original exact size/SHA-256 checks.
+constexpr std::array<ComponentSourceFile, 4> kEndingCoreSource{{
+    kEndingSource[1],
+    kEndingSource[2],
+    kEndingSource[3],
+    kEndingSource[4],
+}};
+
 constexpr std::array<ComponentSourceFile, 2> kFatalResultSource{{
     kEndingSource[2],
     {"Media/tim/m_slct_sty_dmy_j.xp2", 616448, "b657a51c460f14ae855e1cf47f020ed619a19362da44c6d3c9e02c7ca92b263e"},
@@ -51,7 +69,14 @@ constexpr std::size_t kXboxExecutableSize = 1851392;
 constexpr auto kXboxExecutableSha256 =
     "54cff7979d5b77a86c68ba09f9efd90335b465e38d39865a2a3a941b2c405def";
 
-constexpr auto kEndingCache = ".mikupan-xbox/ending-source-v1";
+constexpr auto kEndingCache = ".mikupan-xbox/ending-source-v3";
+constexpr std::size_t kThirdEndingMovieMaxSize = 64 * 1024 * 1024;
+// FFmpeg reports 91.133 seconds for the Japanese Xbox scene5030.wmv stream
+// (the ASF container duration also includes its preroll).
+// A replacement CG may have a different encoding and file size, but its scene
+// identity is retained by the fixed path and matching playback duration.
+constexpr double kThirdEndingMovieDuration = 91.133;
+constexpr double kThirdEndingMovieDurationTolerance = 0.75;
 constexpr int kResultWidth = 640;
 constexpr int kResultHeight = 480;
 constexpr int kCreditsRate = 60;
@@ -89,6 +114,142 @@ struct Sprite
     int w;
     int h;
 };
+
+using Bytes = std::vector<std::uint8_t>;
+
+std::string Utf8Path(const fs::path& p);
+
+void CloseFormat(AVFormatContext* value)
+{
+    if (value != nullptr)
+        avformat_close_input(&value);
+}
+
+std::optional<Bytes> ReadMovieFile(const fs::path& path)
+{
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    const auto length = static_cast<std::streamoff>(file.tellg());
+    if (length <= 0 || static_cast<std::uintmax_t>(length) > kThirdEndingMovieMaxSize)
+        return std::nullopt;
+
+    Bytes bytes(static_cast<std::size_t>(length));
+    file.seekg(0);
+    if (!file.read(reinterpret_cast<char*>(bytes.data()), length) ||
+        file.peek() != std::char_traits<char>::eof())
+        return std::nullopt;
+    return bytes;
+}
+
+bool MatchesXboxExecutable(const std::optional<Bytes>& bytes)
+{
+    if (!bytes || bytes->size() != kXboxExecutableSize)
+        return false;
+
+    const std::unique_ptr<AVSHA, decltype(&av_free)> hash(av_sha_alloc(), av_free);
+    if (!hash || av_sha_init(hash.get(), 256) != 0)
+        return false;
+
+    std::array<std::uint8_t, 32> digest{};
+    av_sha_update(hash.get(), bytes->data(), bytes->size());
+    av_sha_final(hash.get(), digest.data());
+
+    constexpr std::string_view hex = "0123456789abcdef";
+    std::array<char, 64> encoded{};
+    for (std::size_t i = 0; i < digest.size(); ++i)
+    {
+        encoded[2 * i] = hex[digest[i] >> 4];
+        encoded[2 * i + 1] = hex[digest[i] & 15];
+    }
+    return std::string_view(encoded.data(), encoded.size()) == kXboxExecutableSha256;
+}
+
+bool IsIsoPath(const fs::path& path)
+{
+    const auto extension = path.extension().native();
+    const auto is_letter = [](wchar_t actual, wchar_t lower) {
+        return actual == lower || actual == static_cast<wchar_t>(lower - 'a' + 'A');
+    };
+    const bool iso = extension.size() == 4 && extension[0] == L'.' &&
+                     is_letter(extension[1], L'i') && is_letter(extension[2], L's') &&
+                     is_letter(extension[3], L'o');
+    const bool xiso = extension.size() == 5 && extension[0] == L'.' &&
+                      is_letter(extension[1], L'x') && is_letter(extension[2], L'i') &&
+                      is_letter(extension[3], L's') && is_letter(extension[4], L'o');
+    return iso || xiso;
+}
+
+bool IsThirdEndingMoviePlayable(const fs::path& path)
+{
+    const std::string utf8_path = Utf8Path(path);
+    AVFormatContext* opened = nullptr;
+    if (avformat_open_input(&opened, utf8_path.c_str(), nullptr, nullptr) < 0)
+        return false;
+    const std::unique_ptr<AVFormatContext, decltype(&CloseFormat)>
+        input(opened, CloseFormat);
+    if (avformat_find_stream_info(input.get(), nullptr) < 0)
+        return false;
+
+    const int video_index = av_find_best_stream(input.get(), AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+    if (video_index < 0)
+        return false;
+
+    double duration = input->duration > 0
+        ? static_cast<double>(input->duration) / AV_TIME_BASE
+        : -1.0;
+    const AVStream* video = input->streams[video_index];
+    if (duration <= 0.0 && video->duration != AV_NOPTS_VALUE)
+        duration = video->duration * av_q2d(video->time_base);
+
+    return duration > 0.0 &&
+           std::abs(duration - kThirdEndingMovieDuration) <=
+               kThirdEndingMovieDurationTolerance;
+}
+
+std::optional<Bytes> ReadFlexibleThirdEndingMovie(const fs::path& binary)
+{
+    const fs::path loose_path = binary / fs::path(std::string(kEndingSource[0].relative_path));
+    std::error_code error;
+    if (fs::is_regular_file(loose_path, error))
+    {
+        if (auto bytes = ReadMovieFile(loose_path))
+            return bytes;
+    }
+
+    for (fs::directory_iterator it(binary, error), end; !error && it != end; it.increment(error))
+    {
+        std::error_code file_error;
+        if (!IsIsoPath(it->path()) || !it->is_regular_file(file_error))
+            continue;
+
+        Xdvdfs disc(it->path());
+        if (!disc.valid() ||
+            !MatchesXboxExecutable(disc.read("default.xbe", kXboxExecutableSize)))
+            continue;
+
+        if (auto bytes = disc.read(kEndingSource[0].relative_path, kThirdEndingMovieMaxSize))
+            return bytes;
+    }
+    return std::nullopt;
+}
+
+bool PrepareFlexibleThirdEndingMovie(const fs::path& binary, const fs::path& cache)
+{
+    const fs::path destination = cache / fs::path(std::string(kEndingSource[0].relative_path));
+    std::error_code error;
+    if (fs::is_regular_file(destination, error) && IsThirdEndingMoviePlayable(destination))
+        return true;
+
+    auto source = ReadFlexibleThirdEndingMovie(binary);
+    if (!source)
+        return false;
+    if (!WritePreparedComponentCacheFile(binary, destination, *source, nullptr))
+        return false;
+    if (IsThirdEndingMoviePlayable(destination))
+        return true;
+
+    fs::remove(destination, error);
+    return false;
+}
 
 constexpr std::array<Sprite, 11> kCreditSprites{{
     {7, 0, 0, 256, 32}, {9, 0, 3, 256, 45}, {2, 0, 3, 256, 45},
@@ -375,6 +536,8 @@ void PrepareEndingAssets(const fs::path& binary)
     ending_binary.clear();
     ending_movie.clear();
     const auto cache = binary / kEndingCache;
+    // Prefer the complete Japanese Xbox set. This preserves the native
+    // third-ending movie whenever its exact source is present.
     const auto imported = PrepareVerifiedComponentFiles(
         binary, cache, kEndingSource, kXboxExecutableSize, kXboxExecutableSha256);
     if (imported == ComponentImportResult::Cached || imported == ComponentImportResult::Imported)
@@ -382,6 +545,30 @@ void PrepareEndingAssets(const fs::path& binary)
         ending_directory = cache;
         ending_binary = binary;
         ending_movie = Utf8Path(cache / fs::path(kEndingSource[0].relative_path));
+    }
+    else
+    {
+        // A CG-only replacement must not disable the rest of the Xbox
+        // content. Import the four exact gameplay/credits assets separately.
+        // The substituted movie remains unavailable to the Xbox movie path,
+        // so the existing PS2 ending fallback is used for that one scene.
+        const auto core_imported = PrepareVerifiedComponentFiles(
+            binary, cache, kEndingCoreSource, kXboxExecutableSize, kXboxExecutableSha256);
+        if (core_imported == ComponentImportResult::Cached ||
+            core_imported == ComponentImportResult::Imported)
+        {
+            ending_directory = cache;
+            ending_binary = binary;
+            if (PrepareFlexibleThirdEndingMovie(binary, cache))
+            {
+                ending_movie = Utf8Path(cache / fs::path(kEndingSource[0].relative_path));
+                SDL_Log("Accepted Xbox third-ending movie by path and duration validation.");
+            }
+            else
+            {
+                SDL_Log("Xbox third-ending movie is unavailable or failed path/duration validation.");
+            }
+        }
     }
     PrepareFatalResult(binary, cache);
 }
