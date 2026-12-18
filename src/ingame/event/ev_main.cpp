@@ -12,7 +12,9 @@
 #include "mikupan/xbox/mikupan_xbox_ghost.h"
 #include "mikupan/xbox/mikupan_xbox_save.h"
 #ifdef _WIN32
+#include "mikupan/mikupan_i18n.h"
 #include "mikupan/xbox/mikupan_xbox_ending.h"
+#include <SDL3/SDL_messagebox.h>
 #endif
 
 #include <cstdint>
@@ -1840,9 +1842,30 @@ int black_time = 0;
 int load_file_id = 0;
 int ending_mode = 0;
 #ifdef _WIN32
-static bool use_xbox_ending = false;
 static bool xbox_fatal_result = false;
 static bool xbox_credits_started = false;
+
+static void RetryFatalEndingOrReturnToTitle()
+{
+    const SDL_MessageBoxButtonData buttons[] = {
+        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, MikuPan_Translate("Retry")},
+        {0, 2, MikuPan_Translate("Return to the title screen.")},
+    };
+    const SDL_MessageBoxData dialog = {
+        SDL_MESSAGEBOX_ERROR, nullptr, MikuPan_Translate("Game data unavailable"),
+        MikuPan_Translate("The Xbox ending could not be played. Restore the Japanese Xbox data including scene5030.wmv and retry. Returning to the title screen will discard unsaved progress."),
+        2, buttons, nullptr,
+    };
+    int choice = 0;
+    if (SDL_ShowMessageBox(&dialog, &choice) && choice == 2)
+    {
+        MikuPan::Xbox::ReleaseThirdEndingCredits();
+        MikuPan::Xbox::ReleaseFatalResultTextures();
+        sys_wrk.reset = 1;
+        return;
+    }
+    MikuPan::Xbox::PrepareEndingAssets(std::filesystem::u8path(MikuPan_GetBaseDirectory()) / "binary");
+}
 #endif
 int clear_disp = 0;
 int clear_disp_mode = 0;
@@ -2047,7 +2070,6 @@ void EndingInit()
 #ifdef _WIN32
     xbox_fatal_result = ingame_wrk.game == 0 && ingame_wrk.difficult == 2
         && MikuPanXbox::SavedFatalProfile();
-    use_xbox_ending = xbox_fatal_result && MikuPan::Xbox::ThirdEndingMoviePath();
     xbox_credits_started = false;
 #endif
 
@@ -2102,18 +2124,17 @@ void EndingMain()
     {
         case ENDING_MODE_MOVIE:
 #ifdef _WIN32
-            if (use_xbox_ending)
+            if (xbox_fatal_result)
             {
                 const int playback = MoviePlay(MikuPan::Xbox::ThirdEndingScene);
-                if (playback > 0)
-                    break;
-                if (playback == 0)
+                if (playback < 0)
+                    RetryFatalEndingOrReturnToTitle();
+                else if (playback == 0)
                 {
                     ingame_wrk.stts |= 0x20;
                     ending_mode = ENDING_MODE_STAFF;
-                    break;
                 }
-                use_xbox_ending = false;
+                break;
             }
 #endif
             if (ingame_wrk.difficult && cribo.clear_info & 2)
@@ -2137,24 +2158,23 @@ void EndingMain()
 
         case ENDING_MODE_STAFF:
 #ifdef _WIN32
-            if (use_xbox_ending)
+            if (xbox_fatal_result)
             {
                 if (!xbox_credits_started)
-                {
                     xbox_credits_started = MikuPan::Xbox::BeginThirdEndingCredits();
-                    use_xbox_ending = xbox_credits_started;
-                }
-                if (use_xbox_ending)
+                if (!xbox_credits_started)
                 {
-                    if (MikuPan::Xbox::StepThirdEndingCredits(
-                            CROSS_PRESSED() == 1 || START_PRESSED() == 1))
-                        break;
-                    SavePointMenuOpenInit(2);
-                    ingame_wrk.stts |= 0x20;
-                    ending_mode = ENDING_MODE_CLEAR;
-                    SeBackupInit();
+                    RetryFatalEndingOrReturnToTitle();
                     break;
                 }
+                if (MikuPan::Xbox::StepThirdEndingCredits(
+                        CROSS_PRESSED() == 1 || START_PRESSED() == 1))
+                    break;
+                SavePointMenuOpenInit(2);
+                ingame_wrk.stts |= 0x20;
+                ending_mode = ENDING_MODE_CLEAR;
+                SeBackupInit();
+                break;
             }
 #endif
             if (MoviePlay(SCENE_NO_9_00_1))
@@ -2206,7 +2226,6 @@ void EndingMain()
 #ifdef _WIN32
                 MikuPan::Xbox::ReleaseThirdEndingCredits();
                 MikuPan::Xbox::ReleaseFatalResultTextures();
-                use_xbox_ending = false;
                 xbox_fatal_result = false;
 #endif
                 EAdpcmFadeOut(60);

@@ -50,10 +50,8 @@ constexpr std::array<ComponentSourceFile, 5> kEndingSource{{
     {"Media/bgm/ao001_staff.wav", 5243016, "1e18ab45f30c3199d4578d472d1ded864a5ed3c0038b9dcb30f7bffef351e148"},
 }};
 
-// The movie is optional for Xbox feature availability. Some Japanese
-// compatibility releases replace only this CG while retaining the original
-// executable and all gameplay resources. Keep every non-movie ending asset
-// behind the original exact size/SHA-256 checks.
+// FATAL requires the movie, but a re-encoded scene5030 can accompany
+// the four original credits assets. Verify those assets independently.
 constexpr std::array<ComponentSourceFile, 4> kEndingCoreSource{{
     kEndingSource[1],
     kEndingSource[2],
@@ -189,20 +187,17 @@ bool IsThirdEndingMoviePlayable(const fs::path& path)
     if (avformat_find_stream_info(input.get(), nullptr) < 0)
         return false;
 
-    const int video_index = av_find_best_stream(input.get(), AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+    const AVCodec* decoder = nullptr;
+    const int video_index = av_find_best_stream(input.get(), AVMEDIA_TYPE_VIDEO, -1, -1, &decoder, 0);
     if (video_index < 0)
         return false;
 
-    double duration = input->duration > 0
-        ? static_cast<double>(input->duration) / AV_TIME_BASE
-        : -1.0;
+    // ASF containers can include preroll in their duration.
     const AVStream* video = input->streams[video_index];
-    if (duration <= 0.0 && video->duration != AV_NOPTS_VALUE)
-        duration = video->duration * av_q2d(video->time_base);
-
-    return duration > 0.0 &&
-           std::abs(duration - kThirdEndingMovieDuration) <=
-               kThirdEndingMovieDurationTolerance;
+    const double duration = video->duration > 0
+        ? video->duration * av_q2d(video->time_base)
+        : static_cast<double>(input->duration) / AV_TIME_BASE;
+    return std::abs(duration - kThirdEndingMovieDuration) <= kThirdEndingMovieDurationTolerance;
 }
 
 std::optional<Bytes> ReadFlexibleThirdEndingMovie(const fs::path& binary)
@@ -232,16 +227,17 @@ std::optional<Bytes> ReadFlexibleThirdEndingMovie(const fs::path& binary)
     return std::nullopt;
 }
 
-bool PrepareFlexibleThirdEndingMovie(const fs::path& binary, const fs::path& cache)
+bool PrepareFlexibleThirdEndingMovie(const fs::path& binary, const fs::path& cache, bool retry)
 {
     const fs::path destination = cache / fs::path(std::string(kEndingSource[0].relative_path));
     std::error_code error;
-    if (fs::is_regular_file(destination, error) && IsThirdEndingMoviePlayable(destination))
+    const bool cached = fs::is_regular_file(destination, error) && IsThirdEndingMoviePlayable(destination);
+    if (cached && !retry)
         return true;
 
     auto source = ReadFlexibleThirdEndingMovie(binary);
     if (!source)
-        return false;
+        return cached;
     if (!WritePreparedComponentCacheFile(binary, destination, *source, nullptr))
         return false;
     if (IsThirdEndingMoviePlayable(destination))
@@ -532,6 +528,7 @@ std::vector<std::int16_t> DecodeEndingAudio(const char* path)
 
 void PrepareEndingAssets(const fs::path& binary)
 {
+    const bool retry = !ending_movie.empty();
     ending_directory.clear();
     ending_binary.clear();
     ending_movie.clear();
@@ -557,7 +554,7 @@ void PrepareEndingAssets(const fs::path& binary)
         {
             ending_directory = cache;
             ending_binary = binary;
-            if (PrepareFlexibleThirdEndingMovie(binary, cache))
+            if (PrepareFlexibleThirdEndingMovie(binary, cache, retry))
             {
                 ending_movie = Utf8Path(cache / fs::path(kEndingSource[0].relative_path));
                 SDL_Log("Accepted Xbox third-ending movie by path and duration validation.");
@@ -569,7 +566,7 @@ void PrepareEndingAssets(const fs::path& binary)
         }
     }
     // Earlier installations may only have the original verified cache left.
-    if (ending_directory.empty())
+    if (ending_movie.empty())
     {
         const auto previous = binary / ".mikupan-xbox/ending-source-v1";
         const bool complete = std::ranges::all_of(kEndingSource, [&](const auto& file) {
