@@ -730,11 +730,6 @@ void SDL_AppQuit(void *appstate, SDL_AppResult result)
     {
         return;
     }
-    if (mikupan_instance_handle != nullptr)
-    {
-        CloseHandle(mikupan_instance_handle);
-        mikupan_instance_handle = nullptr;
-    }
 #endif
 #ifdef _WIN32
     if (mikupan_import_only)
@@ -767,6 +762,13 @@ void SDL_AppQuit(void *appstate, SDL_AppResult result)
     MikuPan_BakedTexture_Shutdown();
     MikuPan_AutomationShutdown();
     MikuPan_Shutdown();
+#ifdef _WIN32
+    if (mikupan_instance_handle != nullptr)
+    {
+        CloseHandle(mikupan_instance_handle);
+        mikupan_instance_handle = nullptr;
+    }
+#endif
 }
 
 void InitGameFirst()
