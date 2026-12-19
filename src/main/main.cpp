@@ -60,6 +60,11 @@ extern "C" const char *MikuPan_GetBaseDirectory(void);
 #include <SDL3/SDL_main.h>
 #include <filesystem>
 #include <string>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#undef WIN32_LEAN_AND_MEAN
+#endif
 #if defined(_WIN32) && !defined(BUILD_EU_VERSION)
 #include <algorithm>
 #include <atomic>
@@ -74,6 +79,34 @@ extern "C" const char *MikuPan_GetBaseDirectory(void);
 #include <mikupan/mikupan_framelimiter.h>
 
 static int mikupan_game_initialized = 0;
+#ifdef _WIN32
+static HANDLE mikupan_instance_handle = nullptr;
+static bool mikupan_duplicate_instance = false;
+static bool mikupan_instance_guard_failed = false;
+
+static bool MikuPan_AcquireInstanceHandle()
+{
+    SetLastError(ERROR_SUCCESS);
+    mikupan_instance_handle = CreateMutexW(
+        nullptr, FALSE,
+        L"Local\\io.github.kasumi-ko.mikupan-simplifiedchinese.game-instance");
+    if (mikupan_instance_handle == nullptr)
+    {
+        mikupan_instance_guard_failed = true;
+        return false;
+    }
+
+    if (GetLastError() == ERROR_ALREADY_EXISTS)
+    {
+        CloseHandle(mikupan_instance_handle);
+        mikupan_instance_handle = nullptr;
+        mikupan_duplicate_instance = true;
+        return false;
+    }
+
+    return true;
+}
+#endif
 #ifndef _WIN32
 static int mikupan_missing_data_prompted = 0;
 #endif
@@ -535,6 +568,17 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[])
         return SDL_APP_SUCCESS;
     }
 #endif
+#ifdef _WIN32
+    if (!MikuPan_AcquireInstanceHandle())
+    {
+        if (mikupan_duplicate_instance)
+        {
+            SDL_Log("MikuPan-SC is already running. The second launch will close.");
+            return SDL_APP_SUCCESS;
+        }
+        return SDL_APP_FAILURE;
+    }
+#endif
     SDL_AppResult result = MikuPan_Init();
     if (result != SDL_APP_CONTINUE)
     {
@@ -681,6 +725,17 @@ SDL_AppResult SDL_AppIterate(void *appstate)
 
 void SDL_AppQuit(void *appstate, SDL_AppResult result)
 {
+#ifdef _WIN32
+    if (mikupan_duplicate_instance || mikupan_instance_guard_failed)
+    {
+        return;
+    }
+    if (mikupan_instance_handle != nullptr)
+    {
+        CloseHandle(mikupan_instance_handle);
+        mikupan_instance_handle = nullptr;
+    }
+#endif
 #ifdef _WIN32
     if (mikupan_import_only)
         return;
