@@ -24,6 +24,11 @@
 #define SECONDS_PER_MINUTE (60)
 #define SECONDS_PER_HOUR   (60 * SECONDS_PER_MINUTE)
 
+u_char mcStoryMissionFlag()
+{
+    return ingame_wrk.game == 1 ? 1 : mc_msn_flg;
+}
+
 #ifdef BUILD_EU_VERSION
 #define KEYCODE "BA"
 #define PRODUCT_CODE "SLES-50821"
@@ -845,6 +850,10 @@ McLoadFileResult mcSetLoadFile(u_int *work_addr, u_char file_id)
             && mc_header.game.clear_flg == 1
             && ingame_wrk.clear_count != 0;
         MikuPanXbox::MigrateLoadedSave(native_story_clear);
+        const auto& header = mc_header.game;
+        if (native_story_clear && header.msn_no == 5
+            && header.difficult == 1 && ingame_wrk.difficult == 1)
+            MikuPanXbox::RecordNightmareClear();
     }
 
     return MC_LOAD_FILE_OK;

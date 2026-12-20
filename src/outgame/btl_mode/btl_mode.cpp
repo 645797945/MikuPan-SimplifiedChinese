@@ -25,6 +25,7 @@
 #include "outgame/btl_mode/btl_mode.h"
 #include "outgame/mode_slct.h"
 #include "mikupan/mikupan_memory.h"
+#include "mikupan/ui/mikupan_rml_save_load.h"
 
 int rank_dat[] = {
     401, 1201, 2501, 4001, 7001,
@@ -40,6 +41,7 @@ BTL_MODE_WRK btl_wrk = {0};
 STAGE_WRK stage_wrk[20] = {0};
 
 static int sp_load_id = 0;
+static bool btl_rml_save_requested = false;
 long long msn_high_score = 0;
 long long msn_total_score = 0;
 long long msn_bonus = 0;
@@ -64,6 +66,7 @@ void BattleModeStageInit()
     NewgameItemInit();
 
     btl_wrk.time = 1;
+    btl_rml_save_requested = false;
 
     poss_item[stage_dat[btl_wrk.stage_no].film[0]] = stage_dat[btl_wrk.stage_no].film[1];
 
@@ -212,8 +215,6 @@ void BattleModeStageMain()
     case BTL_MODE_SAVE2:
         if (IsEndAdpcmFadeOut() != 0)
         {
-            mcInit(0, (u_int *)MikuPan_GetHostPointer(MC_WORK_ADDRESS), mc_msn_flg);
-
 #ifdef BUILD_EU_VERSION
             sp_load_id = LoadReqLanguage(PL_PSVP_E_PK2, PL_PSVP_PK2_ADDRESS);
             sp_load_id = LoadReqLanguage(PL_SAVE_E_PK2, PL_SAVE_PK2_ADDRESS);
@@ -238,6 +239,12 @@ void BattleModeStageMain()
             furn_disp_flg = 0;
 
             ingame_wrk.stts |= 0x80 | 0x20 | 0x8;
+
+            const u_char flag = 1;
+            MikuPan_RmlSaveLoadOpenSave(flag);
+            btl_rml_save_requested = MikuPan_RmlSaveLoadIsOpen() != 0;
+            if (!btl_rml_save_requested)
+                mcInit(MC_MODE_GAMESAVE, (u_int *)MikuPan_GetHostPointer(MC_WORK_ADDRESS), flag);
         }
     break;
     case BTL_MODE_SAVE3:
@@ -246,12 +253,21 @@ void BattleModeStageMain()
         SetSprFile(MikuPan_GetHostAddress(PL_SAVE_PK2_ADDRESS));
         SetSprFile(MikuPan_GetHostAddress(SV_PHT_PK2_ADDRESS));
 
-        if (McAtSaveChk() != 0)
+        if (btl_rml_save_requested)
         {
-            SaveStoryWrk();
-
-            btl_wrk.mode = BTL_MODE_NEXT;
+            const int result = MikuPan_RmlSaveLoadConsumeResult();
+            if (result != MIKUPAN_RML_SAVE_LOAD_RESULT_SAVED
+                && result != MIKUPAN_RML_SAVE_LOAD_RESULT_CANCELLED
+                && MikuPan_RmlSaveLoadIsOpen())
+                break;
+            btl_rml_save_requested = false;
         }
+        else if (McAtSaveChk() == 0)
+        {
+            break;
+        }
+        SaveStoryWrk();
+        btl_wrk.mode = BTL_MODE_NEXT;
     break;
     case BTL_MODE_EXIT:
         LoadStoryWrk();

@@ -359,7 +359,7 @@ char SavePointMenuMain(u_char msn)
                     int mission_flag;
                     if (is_btlmode)
                     {
-                        mission_flag = mc_header.game.msn_flg;
+                        mission_flag = mcStoryMissionFlag();
                     }
                     else
                     {
@@ -608,7 +608,7 @@ char SavePointMenuMain(u_char msn)
                 case 1:
                     if (is_btlmode)
                     {
-                        mcInit(2, (u_int *)MikuPan_GetHostPointer(MC_WORK_ADDRESS), mc_header.game.msn_flg);
+                        mcInit(2, (u_int *)MikuPan_GetHostPointer(MC_WORK_ADDRESS), mcStoryMissionFlag());
                     }
                     else if (msn == 0)
                     {
@@ -637,7 +637,7 @@ char SavePointMenuMain(u_char msn)
                 case 2:
                     if (is_btlmode)
                     {
-                        mcInit(2, (u_int *) MikuPan_GetHostPointer(MC_WORK_ADDRESS), mc_header.game.msn_flg);
+                        mcInit(2, (u_int *) MikuPan_GetHostPointer(MC_WORK_ADDRESS), mcStoryMissionFlag());
                     }
                     else if (msn == 0)
                     {

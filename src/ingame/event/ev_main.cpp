@@ -165,20 +165,6 @@ constexpr u_char Ps2Event52[] = {
 
 constexpr u_char XboxFurn180On[] = {0x3c, 0x00, 0xb4, 0x00, 0x01, 0x00};
 
-// PS2 chapter 2 event 19, 30 bytes, verified against the Japanese IMG_HD
-// M2_EVENT_OBJ entry.  The Xbox record prepends MSG_DISP(28); the remaining
-// FURN_ACT(101,off), FURN_ACT(138,off) and two FATTR_CNG(138) records are
-// byte-identical.
-constexpr u_char Ps2Event19[] = {
-    0x3c, 0x00, 0x65, 0x00, 0x00, 0x00,             // FURN_ACT(101,off)
-    0x3c, 0x00, 0x8a, 0x00, 0x00, 0x00,             // FURN_ACT(138,off)
-    0x3d, 0x00, 0x8a, 0x00, 0x20, 0x00, 0x00, 0x00, // FATTR_CNG(138)
-    0x3d, 0x00, 0x8a, 0x00, 0x80, 0x00, 0x00, 0x00, // FATTR_CNG(138)
-    0xff, 0xff,                                     // EV_END
-};
-
-constexpr u_char XboxMsg28[] = {0x0a, 0x00, 0x1c, 0x00};
-
 // PS2 chapter 1 event 92, 30 bytes, verified against the Japanese IMG_HD
 // M1_EVENT_OBJ entry.  The Xbox record inserts FILE_GET(0,49) at offset 16,
 // after FILE_GET(0,47) and before FILE_GET(2,31) and FILE_FIND(0,7).  The added
@@ -202,7 +188,6 @@ constexpr FatalEventActionPatch FatalEventActionPatches[] = {
     {1, 141, 24, sizeof(Ps2Event141), 6, Ps2Event141, XboxFurn109Off},
     {1, 145, 0, sizeof(Ps2Event145), 6, Ps2Event145, XboxFurn109Off},
     {2, 52, 28, sizeof(Ps2Event52), 6, Ps2Event52, XboxFurn180On},
-    {2, 19, 0, sizeof(Ps2Event19), 4, Ps2Event19, XboxMsg28},
 };
 
 // Chapter-start event 0.  The Japanese Xbox records add FURN_ACT callbacks to
@@ -2071,6 +2056,11 @@ void EndingInit()
     xbox_fatal_result = ingame_wrk.game == 0 && ingame_wrk.difficult == 2
         && MikuPanXbox::SavedFatalProfile();
     xbox_credits_started = false;
+    if (xbox_fatal_result)
+    {
+        AdpcmMapCtrlInit();
+        SeStopAll();
+    }
 #endif
 
     if (cam_custom_wrk.func_spe[2] == 0)

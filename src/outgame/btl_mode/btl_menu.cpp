@@ -27,6 +27,7 @@
 #include "outgame/btl_mode/btl_dat.h"
 #include "outgame/btl_mode/btl_menu.h"
 #include "outgame/btl_mode/btl_mode.h"
+#include "mc/mc_main.h"
 #include "outgame/outgame.h"
 
 #include <string.h>
@@ -487,7 +488,13 @@ void SaveStoryWrk()
 
     *dstp++ = ingame_wrk.init_flg;
     *dstp++ = ingame_wrk.stts;
-    *dstp++ = ingame_wrk.msn_no;
+    // Ending saves are displayed as msn_no=5, while loading them keeps the
+    // playable story state at the prologue slot. A mission snapshot made
+    // from that state must retain the final night it came from.
+    u_char story_msn_no = ingame_wrk.msn_no;
+    if (story_msn_no == 0 && mc_header.game.msn_no == 5)
+        story_msn_no = 4;
+    *dstp++ = story_msn_no;
     *dstp++ = ingame_wrk.difficult;
 }
 
@@ -512,5 +519,7 @@ void LoadStoryWrk()
     ingame_wrk.init_flg = *srcp++;
     ingame_wrk.stts = *srcp++;
     ingame_wrk.msn_no = *srcp++;
+    if (ingame_wrk.msn_no == 0 && mc_header.game.msn_no == 5)
+        ingame_wrk.msn_no = 4;
     ingame_wrk.difficult = *srcp++;
 }
