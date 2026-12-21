@@ -25,7 +25,7 @@ float* MikuPan_GetWorldClipView()
 
 float* MikuPan_GetWorldClip()
 {
-    return (float*)&WorldView;
+    return (float*)&WorldClip;
 }
 
 void MikuPan_SetWorldClipView()
@@ -98,6 +98,7 @@ void MikuPan_SetViewProjectionMatrices(float *view_matrix,
     memcpy(WorldView, view_matrix, sizeof(WorldView));
     memcpy(projection, projection_matrix, sizeof(projection));
     glm_mat4_mul(projection, WorldView, WorldClipView);
+    memcpy(WorldClip, WorldClipView, sizeof(WorldClip));
 
     MikuPan_SetUniformMatrix4fvToAllShaders((float*)WorldView, "view");
     MikuPan_SetUniformMatrix4fvToAllShaders((float*)projection, "projection");
@@ -134,16 +135,17 @@ void MikuPan_SetupCamera(MikuPan_Camera *mikupan_camera)
     //glm_perspective(mikupan_camera->fov, (float)MikuPan_GetWindowWidth() / (float)MikuPan_GetWindowHeight(), 10.0f, mikupan_camera->farz, projection);
     float nearz = 10.0f;
     float farz  = mikupan_camera->farz;
-    /* Keep the PS2 camera's native 448-line vertical projection fixed. The
-     * desktop viewport may be wider or narrower, so only the horizontal
-     * extent follows the window aspect ratio. This is the same 4:3 basis used
-     * by the console widescreen patches: add side visibility without changing
-     * the character's vertical size. */
+    /* Keep the original PS2 vertical screen scale, then derive the horizontal
+     * scale from the square-pixel render-target aspect. The PS2 ay value is
+     * part of the original vertical projection. Dropping it makes the whole
+     * real-time scene about 22.9 percent larger. Applying the same resulting
+     * scale to both desktop axes removes the old horizontal stretch while
+     * keeping the original vertical size. */
     const float aspect =
         (float)MikuPan_GetWindowWidth() / (float)MikuPan_GetWindowHeight();
-    const float fullHalfH = PS2_CENTER_Y;
-    const float halfW = fullHalfH * aspect;
-    const float halfH = fullHalfH * 0.5f;
+    const float halfH = PS2_CENTER_Y;
+    const float halfW = halfH * aspect;
+    const float ps2_vertical_scale = 2.0f * mikupan_camera->ay;
     float focalHalfH = PS2_CENTER_Y * 0.5f;
     float scrz = focalHalfH / tanf(mikupan_camera->fov * 0.5f) * 2.0f;
     float rscrz = nearz / scrz;
@@ -162,9 +164,8 @@ void MikuPan_SetupCamera(MikuPan_Camera *mikupan_camera)
     projection[2][3] = -1.0f;
     projection[3][2] = -(2.0f * farz * nearz) / (farz - nearz);
     projection[3][3] = 0.0f;
-    projection[0][0] *= mikupan_camera->ax;
-    projection[1][1] *= mikupan_camera->ay;
-
+    projection[0][0] *= ps2_vertical_scale;
+    projection[1][1] *= ps2_vertical_scale;
     glm_mat4_mul(projection, WorldView, WorldClipView);
     MikuPan_SetUniformMatrix4fvToAllShaders((float*)WorldView, "view");
     MikuPan_SetUniformMatrix4fvToAllShaders((float*)projection, "projection");
@@ -172,26 +173,12 @@ void MikuPan_SetupCamera(MikuPan_Camera *mikupan_camera)
     // View / projection just changed — refresh the precomputed mvp/modelView/etc.
     MikuPan_RecomputeAndUploadDerived();
 
-    nearz = mikupan_camera->nearz;
-    float gs_width  = 4096.0f;
-    float gs_height = 4096.0f;
-
-    float scaleX = (halfW * 2.0f) / gs_width;
-    float scaleY = (fullHalfH * 2.0f) / gs_height;
-
-    mat4 vc;
-    glm_mat4_identity(vc);
-
-    vc[0][0] = (((nearz + nearz) * mikupan_camera->ax) / (gs_width)) * scaleX;
-    vc[1][1] = (((nearz + nearz) * mikupan_camera->ay) / (gs_height)) * scaleY;
-
-    vc[2][2] = (farz + nearz) / (farz - nearz);
-    vc[2][3] = 1.0f;
-
-    vc[3][2] = ((farz * nearz) * -2.0f) / (farz - nearz);
-    vc[3][3] = 0.0f;
-
-    glm_mat4_mul(vc, WorldView, WorldClip);
+    /* CPU-side clipping and the GL path must use the same view-projection
+     * basis. Keep the camera's legacy GS screen matrix separate for effects
+     * that still consume GS field coordinates. */
+    memcpy(WorldClip, WorldClipView, sizeof(WorldClip));
+    memcpy(mikupan_camera->wc, WorldClip, sizeof(mikupan_camera->wc));
+    memcpy(mikupan_camera->wcv, WorldClipView, sizeof(mikupan_camera->wcv));
 
     SgSetClipMtx(WorldClip);
     SgSetClipVMtx(WorldClipView);
@@ -247,6 +234,7 @@ void MikuPan_SetupMirrorMtx(float* mtx)
         MikuPan_SetUniformMatrix4fvToAllShaders((float*)projection, "projection");
     }
     glm_mat4_mul(projection, WorldView, WorldClipView);
+    memcpy(WorldClip, WorldClipView, sizeof(WorldClip));
 
     MikuPan_SetUniformMatrix4fvToAllShaders((float*)WorldView, "view");
     MikuPan_RecomputeAndUploadDerived();

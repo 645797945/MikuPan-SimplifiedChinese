@@ -1146,14 +1146,14 @@ void MirrorRender(SgCAMERA *camera,
     CalcMirrorMatrix(camera);
 
     MikuPan_SetupMirrorMtx((float*)mir_mtx);
+    memcpy(mir_camera.wc, MikuPan_GetWorldClip(), sizeof(mir_camera.wc));
+    memcpy(mir_camera.wcv, MikuPan_GetWorldClipView(), sizeof(mir_camera.wcv));
 
     sceVu0MulMatrix(mir_camera.ws, mir_camera.ws, mir_mtx);
-    sceVu0MulMatrix(mir_camera.wc, mir_camera.wc, mir_mtx);
-    sceVu0MulMatrix(mir_camera.wcv, mir_camera.wcv, mir_mtx);
 
     SgSetWsMtx(mir_camera.ws);
-    SgSetClipMtx(mir_camera.wc);
-    SgSetClipVMtx(mir_camera.wcv);
+    SgSetClipMtx(*(sceVu0FMATRIX *)MikuPan_GetWorldClip());
+    SgSetClipVMtx(*(sceVu0FMATRIX *)MikuPan_GetWorldClipView());
 
     rreg[0] = -1.0f;
     rreg[1] = 0.0f;

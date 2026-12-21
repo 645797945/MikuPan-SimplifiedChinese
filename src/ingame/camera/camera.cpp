@@ -308,11 +308,12 @@ static bool ShoulderTargetInFrame(const CameraPose& pose, const float* target)
     const float y = (offset[1] * flat - forward * view[1]) / length;
     const float aspect =
         (float)MikuPan_GetWindowWidth() / (float)MikuPan_GetWindowHeight();
-    const float half_w = PS2_CENTER_Y * aspect;
-    const float half_h = PS2_CENTER_Y * 0.5f;
+    const float ps2_vertical_scale = 2.0f * camera.ay;
+    const float half_h = PS2_CENTER_Y / ps2_vertical_scale;
+    const float half_w = half_h * aspect;
     const float scale = depth * std::tan(pose.fov * 0.5f) / PS2_CENTER_Y;
-    return std::abs(x * camera.ax) <= scale * half_w
-        && std::abs(y * camera.ay) <= scale * half_h;
+    return std::abs(x) <= scale * half_w
+        && std::abs(y) <= scale * half_h;
 }
 
 static bool ShoulderGuideAngles(const float* player, const float* target, float& yaw, float& pitch)
