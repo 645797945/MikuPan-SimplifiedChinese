@@ -134,15 +134,16 @@ void MikuPan_SetupCamera(MikuPan_Camera *mikupan_camera)
     //glm_perspective(mikupan_camera->fov, (float)MikuPan_GetWindowWidth() / (float)MikuPan_GetWindowHeight(), 10.0f, mikupan_camera->farz, projection);
     float nearz = 10.0f;
     float farz  = mikupan_camera->farz;
-    float halfW;
-    float fullHalfH;
-    MikuPan_GetFullScreenHalfExtent(&halfW, &fullHalfH);
-    /* MikuPan_GetFullScreenHalfExtent returns the render target's full
-     * half-height in frame coordinates. Keep the projection on that same
-     * square-pixel frame basis. The PS2 camera's ax/ay values describe its
-     * field-coordinate hardware path and must not be applied as a second
-     * desktop-axis stretch. */
-    float halfH = fullHalfH;
+    /* Keep the PS2 camera's native 448-line vertical projection fixed. The
+     * desktop viewport may be wider or narrower, so only the horizontal
+     * extent follows the window aspect ratio. This is the same 4:3 basis used
+     * by the console widescreen patches: add side visibility without changing
+     * the character's vertical size. */
+    const float aspect =
+        (float)MikuPan_GetWindowWidth() / (float)MikuPan_GetWindowHeight();
+    const float fullHalfH = PS2_CENTER_Y;
+    const float halfW = fullHalfH * aspect;
+    const float halfH = fullHalfH * 0.5f;
     float focalHalfH = PS2_CENTER_Y * 0.5f;
     float scrz = focalHalfH / tanf(mikupan_camera->fov * 0.5f) * 2.0f;
     float rscrz = nearz / scrz;
@@ -161,6 +162,8 @@ void MikuPan_SetupCamera(MikuPan_Camera *mikupan_camera)
     projection[2][3] = -1.0f;
     projection[3][2] = -(2.0f * farz * nearz) / (farz - nearz);
     projection[3][3] = 0.0f;
+    projection[0][0] *= mikupan_camera->ax;
+    projection[1][1] *= mikupan_camera->ay;
 
     glm_mat4_mul(projection, WorldView, WorldClipView);
     MikuPan_SetUniformMatrix4fvToAllShaders((float*)WorldView, "view");

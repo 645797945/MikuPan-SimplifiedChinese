@@ -306,14 +306,13 @@ static bool ShoulderTargetInFrame(const CameraPose& pose, const float* target)
     if (depth < 10.0f) return false;
     const float x = (offset[0] * view[2] - offset[2] * view[0]) / flat;
     const float y = (offset[1] * flat - forward * view[1]) / length;
-    float half_w, half_h;
-    MikuPan_GetFullScreenHalfExtent(&half_w, &half_h);
+    const float aspect =
+        (float)MikuPan_GetWindowWidth() / (float)MikuPan_GetWindowHeight();
+    const float half_w = PS2_CENTER_Y * aspect;
+    const float half_h = PS2_CENTER_Y * 0.5f;
     const float scale = depth * std::tan(pose.fov * 0.5f) / PS2_CENTER_Y;
-    // The desktop projection uses the full render-target half extents and
-    // square pixels. Match that basis here so shoulder framing does not keep
-    // the old PS2 field-axis compensation on wide displays.
-    return std::abs(x) <= scale * half_w
-        && std::abs(y) <= scale * half_h;
+    return std::abs(x * camera.ax) <= scale * half_w
+        && std::abs(y * camera.ay) <= scale * half_h;
 }
 
 static bool ShoulderGuideAngles(const float* player, const float* target, float& yaw, float& pitch)
