@@ -108,14 +108,11 @@ static void EffectRdrWriteTexturedVertex(
 
 static int EffectRdrClipVisible(const sceVu0FVECTOR v)
 {
-    return v[3] > 0.0f &&
+    return v[3] > 0.00001f &&
            MikuPan_IsFiniteFloat(v[0]) &&
            MikuPan_IsFiniteFloat(v[1]) &&
            MikuPan_IsFiniteFloat(v[2]) &&
-           MikuPan_IsFiniteFloat(v[3]) &&
-           v[0] >= -1.0f && v[0] <= 1.0f &&
-           v[1] >= -1.0f && v[1] <= 1.0f &&
-           v[2] >= -1.0f && v[2] <= 1.0f;
+           MikuPan_IsFiniteFloat(v[3]);
 }
 
 static void EffectRdrNDCToGSSubPixel(int *out, float ndc_x, float ndc_y,

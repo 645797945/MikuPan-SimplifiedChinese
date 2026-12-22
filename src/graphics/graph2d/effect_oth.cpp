@@ -426,6 +426,25 @@ static int EffectWorldQuadClipped(const sceVu0FVECTOR *vertices, int count)
     return 0;
 }
 
+static int EffectWorldQuadValid(const sceVu0FVECTOR *vertices, int count)
+{
+    int i;
+
+    for (i = 0; i < count; i++)
+    {
+        if (!(vertices[i][3] > 0.00001f) ||
+            !MikuPan_IsFiniteFloat(vertices[i][0]) ||
+            !MikuPan_IsFiniteFloat(vertices[i][1]) ||
+            !MikuPan_IsFiniteFloat(vertices[i][2]) ||
+            !MikuPan_IsFiniteFloat(vertices[i][3]))
+        {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
 static void EffectNDCToGSSubPixel(int *out, float ndc_x, float ndc_y,
                                   float half_w, float half_h)
 {
@@ -664,7 +683,7 @@ void RunRipple2()
                 sceVu0MulMatrix(fslm, *(sceVu0FMATRIX*)MikuPan_GetWorldClipView(), wlm);
                 sceVu0RotTransPersN(vtiw[j], slm, vtw, 4, 1);
                 sceVu0RotTransPersNF(fvec[j], fslm, vtw, 4, 0);
-                gl_clip[j] = EffectWorldQuadClipped(fvec[j], 4);
+                gl_clip[j] = EffectWorldQuadValid(fvec[j], 4) ? 0 : 1;
 
                 clip[j] = 0;
 
@@ -3907,7 +3926,7 @@ void SetSunshine(EFFECT_CONT *ec)
 
     sceVu0RotTransPers(eff_ray[0].ipos[0], slm, eff_ray[0].fpos[0], 0);
     sceVu0RotTransPersF(gl_ray[0][0], gl_slm, eff_ray[0].fpos[0], 0);
-    gl_clip[0][0] = EffectWorldQuadClipped(&gl_ray[0][0], 1) == 0;
+    gl_clip[0][0] = EffectWorldQuadValid(&gl_ray[0][0], 1);
 
     n = 0;
 
@@ -3939,7 +3958,7 @@ void SetSunshine(EFFECT_CONT *ec)
         {
             sceVu0RotTransPers(eff_ray[i].ipos[j], slm, eff_ray[i].fpos[j], 1);
             sceVu0RotTransPersF(gl_ray[i][j], gl_slm, eff_ray[i].fpos[j], 0);
-            gl_clip[i][j] = EffectWorldQuadClipped(&gl_ray[i][j], 1) == 0;
+            gl_clip[i][j] = EffectWorldQuadValid(&gl_ray[i][j], 1);
 
             eff_ray[i].tq[j].fl32 = 1.0f / (eff_ray[i].ipos[j][3] == 0 ? 1.0f : (float)eff_ray[i].ipos[j][3]);
             eff_ray[i].ts[j].fl32 = eff_ray[i].ts[j].fl32 * eff_ray[i].tq[j].fl32;
@@ -4265,9 +4284,9 @@ void SetDust(EFFECT_CONT *ec)
             sceVu0RotTransPersF(eff_dust[n].ivec[i], slm, ppos[i], 0);
         }
 
-        w = EffectWorldQuadClipped(eff_dust[n].ivec, 4);
+        w = EffectWorldQuadValid(eff_dust[n].ivec, 4);
 
-        if (!w)
+        if (w)
         {
             n++;
         }
@@ -4317,9 +4336,9 @@ void SetDust(EFFECT_CONT *ec)
             sceVu0RotTransPersF(eff_dust[n].ivec[i], slm, ppos[i], 0);
         }
 
-        w = EffectWorldQuadClipped(eff_dust[n].ivec, 4);
+        w = EffectWorldQuadValid(eff_dust[n].ivec, 4);
 
-        if (!w)
+        if (w)
         {
             n++;
         }
@@ -4630,7 +4649,7 @@ void SetWaterdrop(EFFECT_CONT *ec)
         }
     }
 
-    int gl_clip = EffectWorldQuadClipped(fvec, 4);
+    int gl_clip = EffectWorldQuadValid(fvec, 4) ? 0 : 1;
 
     th = effdat[monochrome_mode + 52].h * 16;
     tw = effdat[monochrome_mode + 52].w * 16;
@@ -5053,7 +5072,7 @@ void RunLeafSub(EFF_LEAF *lep)
         }
 
         disp[i] = !w;
-        gl_disp[i] = EffectWorldQuadClipped(gl_pos[i], 4) == 0;
+        gl_disp[i] = EffectWorldQuadValid(gl_pos[i], 4);
     }
 
     j = 0;
@@ -5422,7 +5441,7 @@ u_char SetCanalSub(int no, float *mpos)
     sceVu0RotTransPersNF(rw1_gl, gl_slm, rw1.vt, rw1.vnumw * rw1.vnumh, 0);
     for (i = 0; i < rw1.vnumw * rw1.vnumh; i++)
     {
-        rw1_gl_clip[i] = EffectWorldQuadClipped(&rw1_gl[i], 1) == 0;
+        rw1_gl_clip[i] = EffectWorldQuadValid(&rw1_gl[i], 1);
     }
 
     j = rw1.pnumw + 1;
@@ -5526,7 +5545,7 @@ u_char SetCanalSub(int no, float *mpos)
     sceVu0RotTransPersNF(rw2_gl, gl_slm, rw2.vt, rw2.vnumw * rw2.vnumh, 0);
     for (i = 0; i < rw2.vnumw * rw2.vnumh; i++)
     {
-        rw2_gl_clip[i] = EffectWorldQuadClipped(&rw2_gl[i], 1) == 0;
+        rw2_gl_clip[i] = EffectWorldQuadValid(&rw2_gl[i], 1);
     }
 
     for (i = 0; i < rw2.vnumw * rw2.vnumh; i++)
@@ -6299,7 +6318,7 @@ void SetSky()
         cpos[3] = 1.0f;
 
         sceVu0RotTransPersF(ivec, *(sceVu0FMATRIX*)MikuPan_GetWorldClipView(), cpos, 0);
-        gl_visible = EffectWorldQuadClipped(&ivec, 1) == 0;
+        gl_visible = EffectWorldQuadValid(&ivec, 1);
 
         sceVu0RotTransPers(gs_ivec, SgWSMtx, cpos, 0);
         gs_visible = 1;
@@ -6930,7 +6949,7 @@ void SetHaze_Pond()
 
         sceVu0RotTransPers(ivec, SgWSMtx, cpos, 0);
         sceVu0RotTransPersF(gl_cpos, *(sceVu0FMATRIX*)MikuPan_GetWorldClipView(), cpos, 0);
-        gl_visible[i] = EffectWorldQuadClipped(&gl_cpos, 1) == 0;
+        gl_visible[i] = EffectWorldQuadValid(&gl_cpos, 1);
         if (gl_visible[i])
         {
             gl_z[i] = gl_cpos[2];
@@ -7250,7 +7269,7 @@ void DrawNewPerticleSub(int num, sceVu0FVECTOR *pos, u_char r1, u_char g1, u_cha
 
         for (i = 0; i < render_num * 3; i++)
         {
-            gl_clip[i] = EffectWorldQuadClipped(&fvec[i], 1) == 0;
+            gl_clip[i] = EffectWorldQuadValid(&fvec[i], 1);
         }
     }
 
@@ -7595,7 +7614,7 @@ void SetEneFace(EFFECT_CONT *ec)
 
         sceVu0RotTransPersN(ivec[j], slm, ppos, 4, 1);
         sceVu0RotTransPersNF(gl_pos[j], gl_slm, ppos, 4, 1);
-        gl_clip[j] = EffectWorldQuadClipped(gl_pos[j], 4) == 0;
+        gl_clip[j] = EffectWorldQuadValid(gl_pos[j], 4);
 
 
         for (i = 0; i < 4; i++)
@@ -7996,7 +8015,7 @@ void SetFaceSpirit(EFFECT_CONT *ec)
         sceVu0MulMatrix(gl_slm, *(sceVu0FMATRIX*)MikuPan_GetWorldClipView(), wlm);
         sceVu0RotTransPersN(ivec[n], slm, ppos, 4, 0);
         sceVu0RotTransPersNF(gl_pos[n], gl_slm, ppos, 4, 0);
-        gl_clip[n] = EffectWorldQuadClipped(gl_pos[n], 4) == 0;
+        gl_clip[n] = EffectWorldQuadValid(gl_pos[n], 4);
 
         clip[n] = 0;
 
@@ -8037,7 +8056,7 @@ void SetFaceSpirit(EFFECT_CONT *ec)
     sceVu0MulMatrix(gl_slm, *(sceVu0FMATRIX*)MikuPan_GetWorldClipView(), wlm);
     sceVu0RotTransPersN(ivecb, slm, ppos, 4, 0);
     sceVu0RotTransPersNF(gl_posb, gl_slm, ppos, 4, 0);
-    gl_bclip = EffectWorldQuadClipped(gl_posb, 4) == 0;
+    gl_bclip = EffectWorldQuadValid(gl_posb, 4);
     sceVu0RotTransPers(ivclip, slm, zero, 0);
 
     bclip = 0;

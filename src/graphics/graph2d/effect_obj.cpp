@@ -145,13 +145,6 @@ static int PartsDeformClipToNDC(float *ndc, const sceVu0FVECTOR clip)
         return 0;
     }
 
-    if (clip[0] < -clip[3] || clip[0] > clip[3] ||
-        clip[1] < -clip[3] || clip[1] > clip[3] ||
-        clip[2] < -clip[3] || clip[2] > clip[3])
-    {
-        return 0;
-    }
-
     inv_w = 1.0f / clip[3];
     ndc[0] = clip[0] * inv_w;
     ndc[1] = clip[1] * inv_w;
@@ -587,7 +580,7 @@ static void FilterGhostLight(int stride, int count, const float (*light)[3], flo
     }
 }
 
-void MakePartsDeformPacket(int pnumw, int pnumh, sceVu0FVECTOR *vt, sceVu0FMATRIX wlm, sceVu0FVECTOR *stq, float (*src_uv)[2], u_char *use_alpha, float aprate, u_long tex0, const EFFECT_CONT *deform)
+void MakePartsDeformPacket(int pnumw, int pnumh, sceVu0FVECTOR *vt, sceVu0FMATRIX wlm, sceVu0FVECTOR *stq, float (*src_uv)[2], u_char *use_alpha, float aprate, u_long tex0, const EFFECT_CONT *deform, int emit_gs, int emit_native)
 {
     int i;
     int j;
@@ -603,6 +596,10 @@ void MakePartsDeformPacket(int pnumw, int pnumh, sceVu0FVECTOR *vt, sceVu0FMATRI
     sceVu0IVECTOR colvec;
     sceVu0FMATRIX slm;
 
+    m = pnumh * (pnumw + 1);
+
+    if (emit_gs)
+    {
     _SetMulMatrixBB(SgWSMtx, SgCMtx, wlm);
 
     for (i = 0; i <  (pnumw + 1) * (pnumh + 1); i++)
@@ -611,8 +608,6 @@ void MakePartsDeformPacket(int pnumw, int pnumh, sceVu0FVECTOR *vt, sceVu0FMATRI
     }
 
     bak = ndpkt;
-
-    m = pnumh * (pnumw + 1);
 
     ppbuf = Get2DPacketBufferAddress();
 
@@ -740,6 +735,7 @@ void MakePartsDeformPacket(int pnumw, int pnumh, sceVu0FVECTOR *vt, sceVu0FMATRI
     Set2DPacketBufferAddress(ppbuf);
 
     pbuf[bak].ui32[0] = ndpkt + DMAend - bak - 1;
+    }
 
     /* -------------------------------------------------------------------
      * GL rendering path
@@ -764,6 +760,7 @@ void MakePartsDeformPacket(int pnumw, int pnumh, sceVu0FVECTOR *vt, sceVu0FMATRI
      *
      * Ghosts use UV.zw for filtered fan weights and RGB for local weights.
      * ------------------------------------------------------------------- */
+    if (emit_native)
     {
         /* Max grid: 17×17 = 289 vertices; max triangles: 16×16×2 = 512. */
         #define PARTS_DEFORM_MAX_TRI_VERTS (16 * 16 * 2 * 3)
@@ -785,9 +782,7 @@ void MakePartsDeformPacket(int pnumw, int pnumh, sceVu0FVECTOR *vt, sceVu0FMATRI
 
             gl_clip[i] = 0;
 
-            if (PartsDeformClipToNDC(gl_ndc[i], clip) &&
-                MikuPan_IsFiniteFloat(stq[i][2]) &&
-                stq[i][2] > 0.00000001f)
+            if (PartsDeformClipToNDC(gl_ndc[i], clip))
             {
                 continue;
             }
@@ -889,6 +884,7 @@ u_char SubPartsDeform1(EFFECT_CONT *ec, u_char num, int page, int sbj, float scl
     int j;
     int k;
     int n;
+    int gs_visible;
     int vnumw;
     int vnumh;
     int pnumw;
@@ -1070,10 +1066,7 @@ u_char SubPartsDeform1(EFFECT_CONT *ec, u_char num, int page, int sbj, float scl
         n = 1;
     }
 
-    if (n != 0)
-    {
-        return (u_char)ret_num;
-    }
+    gs_visible = (n == 0);
 
     if (page == 0)
     {
@@ -1425,10 +1418,14 @@ u_char SubPartsDeform1(EFFECT_CONT *ec, u_char num, int page, int sbj, float scl
         ec->fw[0] = r;
     }
 
-    Reserve2DPacket(0x1000);
+    if (gs_visible)
+    {
+        Reserve2DPacket(0x1000);
+    }
 
     MakePartsDeformPacket(pnumw, pnumh, vt, wlm, stq, src_uv,
-                          page != 0 ? alpha2 : alpha1, aprate, tex0, ec);
+                          page != 0 ? alpha2 : alpha1, aprate, tex0, ec,
+                          gs_visible, 1);
 
     return ret_num;
 }
@@ -1444,6 +1441,7 @@ u_char SubPartsDeform2(EFFECT_CONT *ec, u_char num, int page, int sbj, float scl
     int j;
     int k;
     int n;
+    int gs_visible;
     int vnumw;
     int vnumh;
     int pnumw;
@@ -1732,10 +1730,7 @@ u_char SubPartsDeform2(EFFECT_CONT *ec, u_char num, int page, int sbj, float scl
         n = 1;
     }
 
-    if (n)
-    {
-        return retnum;
-    }
+    gs_visible = (n == 0);
 
     LocalCopyLtoLDraw((sys_wrk.count & 1) * 0x8c0, 0x1a40);
 
@@ -1924,8 +1919,12 @@ u_char SubPartsDeform2(EFFECT_CONT *ec, u_char num, int page, int sbj, float scl
     break;
     }
 
-    Reserve2DPacket(0x1000);
-    MakePartsDeformPacket(pnumw, pnumh, vt, wlm, stq, src_uv, alpha, aprate, tex0, ec);
+    if (gs_visible)
+    {
+        Reserve2DPacket(0x1000);
+    }
+    MakePartsDeformPacket(pnumw, pnumh, vt, wlm, stq, src_uv, alpha, aprate, tex0, ec,
+                          gs_visible, 1);
 
     return retnum;
 }

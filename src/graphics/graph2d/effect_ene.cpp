@@ -179,6 +179,25 @@ void InitEffectEneEF()
     return;
 }
 
+static int EffectEneCircleWorldVisible(const sceVu0FVECTOR *vertices, int count)
+{
+    int i;
+
+    for (i = 0; i < count; i++)
+    {
+        if (!(vertices[i][3] > 0.00001f) ||
+            !MikuPan_IsFiniteFloat(vertices[i][0]) ||
+            !MikuPan_IsFiniteFloat(vertices[i][1]) ||
+            !MikuPan_IsFiniteFloat(vertices[i][2]) ||
+            !MikuPan_IsFiniteFloat(vertices[i][3]))
+        {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
 void SetETOCircleTexure(sceVu0FMATRIX wlm, DRAW_ENV *de, float w, float h, u_char r, u_char g, u_char b, u_char a)
 {
     int i;
@@ -189,8 +208,10 @@ void SetETOCircleTexure(sceVu0FMATRIX wlm, DRAW_ENV *de, float w, float h, u_cha
     u_long tx0;
     sceVu0FMATRIX slm;
     sceVu0FMATRIX fslm;
+    sceVu0FMATRIX gl_slm;
     sceVu0IVECTOR ivec[4];
     sceVu0FVECTOR fvec[4];
+    sceVu0FVECTOR gl_fvec[4];
     sceVu0FVECTOR ppos[4] = {
         {-1.0f, +1.0f, 0.0f, 1.0f},
         {+1.0f, +1.0f, 0.0f, 1.0f},
@@ -220,6 +241,9 @@ void SetETOCircleTexure(sceVu0FMATRIX wlm, DRAW_ENV *de, float w, float h, u_cha
     sceVu0MulMatrix(fslm, SgWSMtx, wlm);
     sceVu0RotTransPersNF(fvec, fslm, ppos, 4, 1);
 
+    sceVu0MulMatrix(gl_slm, *(sceVu0FMATRIX *)MikuPan_GetWorldClipView(), wlm);
+    sceVu0RotTransPersNF(gl_fvec, gl_slm, ppos, 4, 1);
+
     w = 0.0f;
 
     for (i = 0; i < 4; i++)
@@ -246,10 +270,13 @@ void SetETOCircleTexure(sceVu0FMATRIX wlm, DRAW_ENV *de, float w, float h, u_cha
 
     w = (float) MikuPan_IsVisibleOnScreen(fvec);
 
-    if (w == 0.0f)
-    {
-        tx0 = camdat[monochrome_mode + 12].tex0;
+    int gs_visible = (w == 0.0f);
+    int gl_visible = EffectEneCircleWorldVisible(gl_fvec, 4);
 
+    tx0 = camdat[monochrome_mode + 12].tex0;
+
+    if (gs_visible)
+    {
         Reserve2DPacket(0x1000);
 
         bak = ndpkt;
@@ -282,8 +309,6 @@ void SetETOCircleTexure(sceVu0FMATRIX wlm, DRAW_ENV *de, float w, float h, u_cha
             | SCE_GS_ST    << (4 * 0)
             | SCE_GS_RGBAQ << (4 * 1)
             | SCE_GS_XYZF2 << (4 * 2);
-
-        float* buf = (float*)&pbuf[ndpkt];
 
         for (i = 0; i < 4; i++)
         {
@@ -320,9 +345,30 @@ void SetETOCircleTexure(sceVu0FMATRIX wlm, DRAW_ENV *de, float w, float h, u_cha
             */
         }
 
-        MikuPan_RenderSprite3D((sceGsTex0*)&tx0, buf);
-
         pbuf[bak].ui32[0] = ndpkt + DMAend - bak - 1;
+    }
+
+    if (gl_visible)
+    {
+        float render_buffer[4][12];
+
+        for (i = 0; i < 4; i++)
+        {
+            render_buffer[i][0] = stq[i % 2];
+            render_buffer[i][1] = stq[i / 2];
+            render_buffer[i][2] = 0.0f;
+            render_buffer[i][3] = 0.0f;
+            render_buffer[i][4] = MikuPan_ConvertScaleColor(r);
+            render_buffer[i][5] = MikuPan_ConvertScaleColor(g);
+            render_buffer[i][6] = MikuPan_ConvertScaleColor(b);
+            render_buffer[i][7] = MikuPan_ConvertScaleColor(a);
+            render_buffer[i][8] = gl_fvec[i][0];
+            render_buffer[i][9] = gl_fvec[i][1];
+            render_buffer[i][10] = gl_fvec[i][2];
+            render_buffer[i][11] = 1.0f;
+        }
+
+        MikuPan_RenderSprite3D((sceGsTex0*)&tx0, &render_buffer[0][0]);
     }
 }
 
@@ -1748,6 +1794,7 @@ void RunCamSlow2(int o, float hrt, float rrt, u_int alp)
     float f;
     float rad;
     int clip[2][33];
+    int gl_clip[2][33];
     sceVu0IVECTOR nci[2][33];
     sceVu0FVECTOR tpos;
     sceVu0FMATRIX wlm;
@@ -1901,6 +1948,14 @@ void RunCamSlow2(int o, float hrt, float rrt, u_int alp)
         sceVu0RotTransPersNF(ndcf[0], slm_ndc, ct->ncf[0], 33, 0);
         sceVu0RotTransPersNF(ndcf[1], slm_ndc, ct->ncf[1], 33, 0);
 
+        for (q = 0; q < 2; q++)
+        {
+            for (i = 0; i < 33; i++)
+            {
+                gl_clip[q][i] = EffectEneCircleWorldVisible(&ndcf[q][i], 1);
+            }
+        }
+
         outn = 0;
 
         for (t = 0; t < 64; t++)
@@ -1910,7 +1965,10 @@ void RunCamSlow2(int o, float hrt, float rrt, u_int alp)
 
             for (q = 0; q < 3; q++)
             {
-                if (clip[sv[q] & 1][sv[q] >> 1] == 0)
+                int row = sv[q] & 1;
+                int col = sv[q] >> 1;
+
+                if (gl_clip[row][col] == 0)
                 {
                     ok = 0;
                 }
@@ -2913,15 +2971,21 @@ void SetSwordLineSub(void *pos, int num, u_char r1, u_char g1, u_char b1, u_char
         int q;
         int outn;
         int total = num * 2;
+        int gl_clip[96];
 
         sceVu0RotTransPersNF(fvec, *(sceVu0FMATRIX *)MikuPan_GetWorldClipView(),
                              (sceVu0FVECTOR *)pos, total, 1);
+
+        for (i = 0; i < total; i++)
+        {
+            gl_clip[i] = EffectEneCircleWorldVisible(&fvec[i], 1);
+        }
 
         outn = 0;
 
         for (t = 0; t + 2 < total; t++)
         {
-            if (clip[t] == 0 || clip[t + 1] == 0 || clip[t + 2] == 0)
+            if (gl_clip[t] == 0 || gl_clip[t + 1] == 0 || gl_clip[t + 2] == 0)
             {
                 continue;
             }
@@ -3435,6 +3499,8 @@ int SetNewEneOut(int flag, u_char eneno, u_char type, float *bpos, float sc)
         clip = 1;
     }
 
+    l = (1.0f - 0.9f) < alp ? (1.0f - alp) / 0.9f : 1.0f;
+
     if (clip == 0)
     {
         sceVu0RotTransPersN(vtiw, slm, vt, vnumw*vnumh, 0);
@@ -3542,8 +3608,6 @@ int SetNewEneOut(int flag, u_char eneno, u_char type, float *bpos, float sc)
             | SCE_GS_UV    << (4 * 4)
             | SCE_GS_XYZF2 << (4 * 5);
 
-        l = (1.0f - 0.9f) < alp ? (1.0f - alp) / 0.9f : 1.0f;
-
         for (i = 0; i < m; i++)
         {
             j = i + vnumh;
@@ -3581,48 +3645,58 @@ int SetNewEneOut(int flag, u_char eneno, u_char type, float *bpos, float sc)
         }
 
         pbuf[bak].ui32[0] = ndpkt + DMAend - bak - 1;
+    }
 
+    {
+        static float grid_tex[256 * 6][12];
+        static float grid_ovl[256 * 6][12];
+        sceVu0FVECTOR gndc[289];
+        sceVu0FMATRIX slm_ndc;
+        int gl_clip[289];
+        int gx;
+        int gy;
+        int c;
+        int tri;
+        int outn;
+
+        sceVu0MulMatrix(slm_ndc, *(sceVu0FMATRIX *)MikuPan_GetWorldClipView(), wlm);
+        sceVu0RotTransPersNF(gndc, slm_ndc, vt, vnumw * vnumh, 0);
+
+        for (i = 0; i < vnumw * vnumh; i++)
         {
-            static float grid_tex[256 * 6][12];
-            static float grid_ovl[256 * 6][12];
-            sceVu0FVECTOR gndc[289];
-            sceVu0FMATRIX slm_ndc;
-            int gx;
-            int gy;
-            int c;
-            int outn;
-            int use_capture_uv;
+            gl_clip[i] = EffectEneCircleWorldVisible(&gndc[i], 1);
+        }
 
-            sceVu0MulMatrix(slm_ndc, *(sceVu0FMATRIX *)MikuPan_GetWorldClipView(), wlm);
-            sceVu0RotTransPersNF(gndc, slm_ndc, vt, vnumw * vnumh, 0);
+        outn = 0;
 
-            outn = 0;
-            use_capture_uv = MikuPan_GetEnemyOutScreenCaptureTexture(eneno, NULL, NULL, NULL);
-
-            /* The original is a tristrip pairing each vertex with the one a row
-             * below (i, i+vnumw), restarted each row. Emit the equivalent quads
-             * (two triangles per cell); cull is disabled, so winding is free. */
-            for (gy = 0; gy < pnumh; gy++)
+        /* The original is a tristrip pairing each vertex with the one a row
+         * below (i, i+vnumw), restarted each row. Emit the equivalent
+         * triangles and let WorldClipView visibility decide which vertices
+         * reach the native path. */
+        for (gy = 0; gy < pnumh; gy++)
+        {
+            for (gx = 0; gx < pnumw; gx++)
             {
-                for (gx = 0; gx < pnumw; gx++)
+                int tl = gy * vnumw + gx;
+                const int tri_idx[2][3] = {
+                    { tl, tl + 1, tl + vnumw },
+                    { tl + 1, tl + vnumw + 1, tl + vnumw },
+                };
+
+                for (tri = 0; tri < 2; tri++)
                 {
-                    int tl = gy * vnumw + gx;
-                    int idx[6];
-
-                    idx[0] = tl;
-                    idx[1] = tl + 1;
-                    idx[2] = tl + vnumw;
-                    idx[3] = tl + 1;
-                    idx[4] = tl + vnumw + 1;
-                    idx[5] = tl + vnumw;
-
-                    for (c = 0; c < 6; c++)
+                    if (!gl_clip[tri_idx[tri][0]] ||
+                        !gl_clip[tri_idx[tri][1]] ||
+                        !gl_clip[tri_idx[tri][2]])
                     {
-                        int g = idx[c];
-                        float u = use_capture_uv ?
-                            src_uv[g][0] : (float)tx2[g] / (16.0f * 1024.0f);
-                        float v = use_capture_uv ?
-                            src_uv[g][1] : (float)ty2[g] / (16.0f * 256.0f);
+                        continue;
+                    }
+
+                    for (c = 0; c < 3; c++)
+                    {
+                        int g = tri_idx[tri][c];
+                        float u = src_uv[g][0];
+                        float v = src_uv[g][1];
 
                         EneWriteTexturedNdcVertex(
                             grid_tex[outn], u, v, gndc[g],
@@ -3634,48 +3708,53 @@ int SetNewEneOut(int flag, u_char eneno, u_char type, float *bpos, float sc)
                     }
                 }
             }
+        }
 
-            if (outn > 0)
+        if (outn > 0)
+        {
+            if (clip != 0 && stop_effects == 0)
             {
-                u_long deform_tex0;
-                u_long overlay_tex0;
+                LocalCopyBtoL(0, 0x1a40);
+            }
 
-                deform_tex0 = SCE_GS_SET_TEX0_1(0x1a40, 10, SCE_GS_PSMCT32, 10,
-                                                8, 0, SCE_GS_MODULATE, 0,
-                                                SCE_GS_PSMCT32, 0, 0, 1);
+            u_long deform_tex0;
+            u_long overlay_tex0;
 
-                overlay_tex0 = SCE_GS_SET_TEX0_1(
-                    (sys_wrk.count + 1 & 1) * 0x8c0, 10, SCE_GS_PSMCT32, 10, 8,
-                    0, SCE_GS_MODULATE, 0, SCE_GS_PSMCT32, 0, 0, 1);
+            deform_tex0 = SCE_GS_SET_TEX0_1(0x1a40, 10, SCE_GS_PSMCT32, 10,
+                                            8, 0, SCE_GS_MODULATE, 0,
+                                            SCE_GS_PSMCT32, 0, 0, 1);
 
+            overlay_tex0 = SCE_GS_SET_TEX0_1(
+                (sys_wrk.count + 1 & 1) * 0x8c0, 10, SCE_GS_PSMCT32, 10, 8,
+                0, SCE_GS_MODULATE, 0, SCE_GS_PSMCT32, 0, 0, 1);
+
+            if (!MikuPan_RenderEnemyOutScreenCaptureTriangles(
+                    eneno, &grid_tex[0][0], outn, MIKUPAN_DEPTH_ALWAYS,
+                    MIKUPAN_GPU_BLEND_NORMAL))
+            {
+                MikuPan_RenderTexturedTriangles3DWithState(
+                    (sceGsTex0*)&deform_tex0, &grid_tex[0][0], outn,
+                    MIKUPAN_DEPTH_ALWAYS, MIKUPAN_GPU_BLEND_NORMAL);
+            }
+
+            unsigned int capture_texture = 0;
+            const int has_capture = MikuPan_GetEnemyOutScreenCaptureTexture(
+                eneno, &capture_texture, NULL, NULL);
+            if (!has_capture ||
+                !MikuPan_RenderScreenCopyTriangles3DDirectUvGSAlpha(
+                    (sceGsTex0*)&overlay_tex0, &grid_ovl[0][0], outn,
+                    MIKUPAN_DEPTH_ALWAYS,
+                    SCE_GS_SET_ALPHA_1(SCE_GS_ALPHA_CS, SCE_GS_ALPHA_CD,
+                                       SCE_GS_ALPHA_AS, SCE_GS_ALPHA_CD, 0),
+                    true, false, capture_texture))
+            {
                 if (!MikuPan_RenderEnemyOutScreenCaptureTriangles(
-                        eneno, &grid_tex[0][0], outn, MIKUPAN_DEPTH_ALWAYS,
+                        eneno, &grid_ovl[0][0], outn, MIKUPAN_DEPTH_ALWAYS,
                         MIKUPAN_GPU_BLEND_NORMAL))
                 {
                     MikuPan_RenderTexturedTriangles3DWithState(
-                        (sceGsTex0*)&deform_tex0, &grid_tex[0][0], outn,
-                        MIKUPAN_DEPTH_ALWAYS, MIKUPAN_GPU_BLEND_NORMAL);
-                }
-
-                unsigned int capture_texture = 0;
-                const int has_capture = MikuPan_GetEnemyOutScreenCaptureTexture(
-                    eneno, &capture_texture, NULL, NULL);
-                if (!has_capture ||
-                    !MikuPan_RenderScreenCopyTriangles3DDirectUvGSAlpha(
                         (sceGsTex0*)&overlay_tex0, &grid_ovl[0][0], outn,
-                        MIKUPAN_DEPTH_ALWAYS,
-                        SCE_GS_SET_ALPHA_1(SCE_GS_ALPHA_CS, SCE_GS_ALPHA_CD,
-                                           SCE_GS_ALPHA_AS, SCE_GS_ALPHA_CD, 0),
-                        true, false, capture_texture))
-                {
-                    if (!MikuPan_RenderEnemyOutScreenCaptureTriangles(
-                            eneno, &grid_ovl[0][0], outn, MIKUPAN_DEPTH_ALWAYS,
-                            MIKUPAN_GPU_BLEND_NORMAL))
-                    {
-                        MikuPan_RenderTexturedTriangles3DWithState(
-                            (sceGsTex0*)&overlay_tex0, &grid_ovl[0][0], outn,
-                            MIKUPAN_DEPTH_ALWAYS, MIKUPAN_GPU_BLEND_NORMAL);
-                    }
+                        MIKUPAN_DEPTH_ALWAYS, MIKUPAN_GPU_BLEND_NORMAL);
                 }
             }
         }
@@ -3695,43 +3774,34 @@ int SetNewEneOut(int flag, u_char eneno, u_char type, float *bpos, float sc)
             .prim = SCE_GIF_SET_TAG(4, SCE_GS_TRUE, SCE_GS_TRUE, 84, SCE_GIF_PACKED, 3),
         };
 
-        if (clip == 0)
-        {
-            Get2PosRot(camera.p, camera.i, &rot_x, &rot_y);
+        Get2PosRot(camera.p, camera.i, &rot_x, &rot_y);
 
-            sceVu0UnitMatrix(wlm);
-            sceVu0RotMatrixX(wlm, wlm, rot_x);
-            sceVu0RotMatrixY(wlm, wlm, rot_y);
-            sceVu0TransMatrix(wlm, wlm, bpos);
+        sceVu0UnitMatrix(wlm);
+        sceVu0RotMatrixX(wlm, wlm, rot_x);
+        sceVu0RotMatrixY(wlm, wlm, rot_y);
+        sceVu0TransMatrix(wlm, wlm, bpos);
 
-            Set3DPosTexure(wlm, &de, 0x16, sscl[eneno] * 1000.0f, sscl[eneno] * 1000.0f, 0x50, 0x60, 0xff, l * 16.0f);
-            Set3DPosTexure(wlm, &de, 0x16, sscl[eneno] *  600.0f, sscl[eneno] *  600.0f, 0x50, 0x60, 0xff, l * 24.0f);
-            Set3DPosTexure(wlm, &de, 0x16, sscl[eneno] *  300.0f, sscl[eneno] *  300.0f, 0x50, 0x60, 0xff, l * 36.0f);
-        }
+        Set3DPosTexure(wlm, &de, 0x16, sscl[eneno] * 1000.0f, sscl[eneno] * 1000.0f, 0x50, 0x60, 0xff, l * 16.0f);
+        Set3DPosTexure(wlm, &de, 0x16, sscl[eneno] *  600.0f, sscl[eneno] *  600.0f, 0x50, 0x60, 0xff, l * 24.0f);
+        Set3DPosTexure(wlm, &de, 0x16, sscl[eneno] *  300.0f, sscl[eneno] *  300.0f, 0x50, 0x60, 0xff, l * 36.0f);
 
         if (type != 0)
         {
-            if (clip == 0)
-            {
-                fw = r[eneno] / 90.0f + 1.0f;
-                Set3DPosTexure(wlm, &de, 0x16, sscl[eneno] * 250.0f * fw, sscl[eneno] * 250.0f * fw, 0x50, 0x60, 0xff, l *  16.0f);
-                Set3DPosTexure(wlm, &de, 0x16, sscl[eneno] *  90.0f * fw, sscl[eneno] *  90.0f * fw, 0x50, 0x60, 0xff, l *  24.0f);
-                Set3DPosTexure(wlm, &de, 0x16, sscl[eneno] *  50.0f * fw, sscl[eneno] *  50.0f * fw, 0x50, 0x60, 0xff, l * 110.0f);
-            }
+            fw = r[eneno] / 90.0f + 1.0f;
+            Set3DPosTexure(wlm, &de, 0x16, sscl[eneno] * 250.0f * fw, sscl[eneno] * 250.0f * fw, 0x50, 0x60, 0xff, l *  16.0f);
+            Set3DPosTexure(wlm, &de, 0x16, sscl[eneno] *  90.0f * fw, sscl[eneno] *  90.0f * fw, 0x50, 0x60, 0xff, l *  24.0f);
+            Set3DPosTexure(wlm, &de, 0x16, sscl[eneno] *  50.0f * fw, sscl[eneno] *  50.0f * fw, 0x50, 0x60, 0xff, l * 110.0f);
 
             return r[eneno] > 70.0f ? 3 : 2;
         }
         else
         {
-            if (clip == 0)
-            {
-                fw = r[eneno] < 45.0f ? 0.0f : ((r[eneno] - 45.0f) * 1.2f) / 45.0f;
-                l = 0.9f < alp ? (1.0f - alp) / 0.1f : 1.0f;
+            fw = r[eneno] < 45.0f ? 0.0f : ((r[eneno] - 45.0f) * 1.2f) / 45.0f;
+            l = 0.9f < alp ? (1.0f - alp) / 0.1f : 1.0f;
 
-                Set3DPosTexure(wlm, &de, 0x16, fw * 250.0f, fw * 250.0f, 0x50, 0x60, 0xff, l *  16.0f);
-                Set3DPosTexure(wlm, &de, 0x16, fw *  90.0f, fw *  90.0f, 0x50, 0x60, 0xff, l *  24.0f);
-                Set3DPosTexure(wlm, &de, 0x16, fw *  50.0f, fw *  50.0f, 0x50, 0x60, 0xff, l * 110.0f);
-            }
+            Set3DPosTexure(wlm, &de, 0x16, fw * 250.0f, fw * 250.0f, 0x50, 0x60, 0xff, l *  16.0f);
+            Set3DPosTexure(wlm, &de, 0x16, fw *  90.0f, fw *  90.0f, 0x50, 0x60, 0xff, l *  24.0f);
+            Set3DPosTexure(wlm, &de, 0x16, fw *  50.0f, fw *  50.0f, 0x50, 0x60, 0xff, l * 110.0f);
 
             return r[eneno] > 88.0f ? 3 : 2;
         }
@@ -4454,6 +4524,7 @@ void SetEneDmgEffect1_Sub2(int num)
     sceVu0FMATRIX slm_ndc;
     int mono;
     int clip[4];
+    int gl_visible[2];
     u_int tw[4];
     u_int th[4];
     u_long tex0[4];
@@ -4671,6 +4742,7 @@ void SetEneDmgEffect1_Sub2(int num)
         /* NDC projection for the MikuPan GL render path below. */
         sceVu0MulMatrix(slm_ndc, *(sceVu0FMATRIX *)MikuPan_GetWorldClipView(), wlm);
         sceVu0RotTransPersNF(fvec[j], slm_ndc, ppos[j], 4, 1);
+        gl_visible[j] = EffectEneCircleWorldVisible(fvec[j], 4);
 
         if (j == 0)
         {
@@ -4804,7 +4876,7 @@ void SetEneDmgEffect1_Sub2(int num)
      * + ring overlay). The pbuf packet above is legacy scratch. */
     for (j = st; j < 2; j++)
     {
-        if (clip[j] != 0)
+        if (gl_visible[j] != 0)
         {
             float verts[4][12];
             float umax = (float)tw[j] / szw[j];

@@ -287,7 +287,7 @@ static void MikuPan_ConfigurationValidateRenderer(
         renderer->aspect_custom = 16.0f / 9.0f;
     }
     renderer->aspect_custom =
-        MikuPan_ClampFloat(renderer->aspect_custom, 1.0f, 4.0f);
+        MikuPan_ClampFloat(renderer->aspect_custom, 1.0f, 6.0f);
 }
 
 static void MikuPan_ConfigurationValidateCrt(MikuPan_ConfigCrt* crt)

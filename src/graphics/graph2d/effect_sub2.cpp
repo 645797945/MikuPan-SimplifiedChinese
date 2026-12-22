@@ -120,6 +120,25 @@ static u_char EffectSub2ClampColor(int value)
     return (u_char)value;
 }
 
+static int EffectSub2NdcQuadVisible(const sceVu0FVECTOR *vertices, int count)
+{
+    int i;
+
+    for (i = 0; i < count; i++)
+    {
+        if (!(vertices[i][3] > 0.00001f) ||
+            !MikuPan_IsFiniteFloat(vertices[i][0]) ||
+            !MikuPan_IsFiniteFloat(vertices[i][1]) ||
+            !MikuPan_IsFiniteFloat(vertices[i][2]) ||
+            !MikuPan_IsFiniteFloat(vertices[i][3]))
+        {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
 static void EffectSub2WriteTexturedVertex(
     float *dst,
     float u,
@@ -166,7 +185,7 @@ static int EffectSub2AppendTexturedQuad(
     {
         int v = tri[i];
         EffectSub2WriteTexturedVertex(
-            buffer + (vertex_count * 12),
+            buffer + ((vertex_count + i) * 12),
             (v & 1) ? 1.0f : 0.0f,
             (v / 2) ? 1.0f : 0.0f,
             r,
@@ -174,10 +193,9 @@ static int EffectSub2AppendTexturedQuad(
             b,
             a,
             pos[v]);
-        vertex_count++;
     }
 
-    return vertex_count;
+    return vertex_count + 6;
 }
 
 static void EffectSub2CopyDepthBiasedQuad(
@@ -732,13 +750,16 @@ void FallObjDraw(sceVu0FVECTOR mpos, sceVu0FVECTOR rotation, short int *rgba, in
 {
 	int i;
 	int w;
+	int gl_visible;
 	int th;
 	int tw;
 	int bak;
 	sceVu0FMATRIX wlm;
 	sceVu0FMATRIX slm;
+	sceVu0FMATRIX gs_slm;
 	//sceVu0IVECTOR ivec[4];
 	sceVu0FVECTOR ivec[4];
+	sceVu0IVECTOR gs_ivec[4];
 	sceVu0FVECTOR render_pos[4];
 	sceVu0FVECTOR wpos;
 	sceVu0FVECTOR ppos[4] = {
@@ -775,53 +796,55 @@ void FallObjDraw(sceVu0FVECTOR mpos, sceVu0FVECTOR rotation, short int *rgba, in
     sceVu0RotMatrixZ(wlm, wlm, rotation[2]);
     sceVu0TransMatrix(wlm, wlm, wpos);
 
-    //sceVu0MulMatrix(slm, SgWSMtx, wlm);
-    //sceVu0RotTransPersN(ivec, slm, ppos, 4, 0);
-
     sceVu0MulMatrix(slm, *(sceVu0FMATRIX*)MikuPan_GetWorldClipView(), wlm);
     sceVu0RotTransPersNF(ivec, slm, ppos, 4, 0);
-    
+
+    sceVu0MulMatrix(gs_slm, SgWSMtx, wlm);
+    sceVu0RotTransPersN(gs_ivec, gs_slm, ppos, 4, 0);
+
+    gl_visible = EffectSub2NdcQuadVisible(ivec, 4);
+
     w = 0;
 
-    w = MikuPan_IsVisibleOnScreen(ivec);
+    for (i = 0; i < 4; i++)
+    {
+        if (gs_ivec[i][0] < 0x4000 || gs_ivec[i][0] > 0xc000)
+        {
+            w = 1;
+        }
 
-    //for (i = 0; i < 4; i++)
-    //{
-    //    if (ivec[i][0] < 0x4000 || ivec[i][0] > 0xc000)
-    //    {
-    //        w = 1;
-    //    }
-    //    if (ivec[i][1] < 0x4000 || ivec[i][1] > 0xc000)
-    //    {
-    //        w = 1;
-    //    }
-    //    if (ivec[i][2] < 0xff || ivec[i][2] > 0xffffff)
-    //    {
-    //        w = 1;
-    //    }
-    //}
-    
+        if (gs_ivec[i][1] < 0x4000 || gs_ivec[i][1] > 0xc000)
+        {
+            w = 1;
+        }
+
+        if (gs_ivec[i][2] < 0xff || gs_ivec[i][2] > 0xffffff)
+        {
+            w = 1;
+        }
+    }
+
     i = 4;
-    
+
+    if (fall_mode == 0)
+    {
+        i = monochrome_mode + 58;
+    }
+    else if (fall_mode == 1)
+    {
+        i = monochrome_mode + 48;
+    }
+    else if (fall_mode == 2)
+    {
+        i = monochrome_mode + 20;
+    }
+
+    th = effdat[i].h * 16;
+    tw = effdat[i].w * 16;
+    tex0 = effdat[i].tex0;
+
     if (!w)
     {
-        if (fall_mode == 0)
-        {
-            i = monochrome_mode + 58;
-        }
-        else if (fall_mode == 1)
-        {
-            i = monochrome_mode + 48;
-        }
-        else if (fall_mode == 2)
-        {
-            i = monochrome_mode + 20;
-        }
-        
-        th = effdat[i].h * 16;
-        tw = effdat[i].w * 16;
-        tex0 = effdat[i].tex0;
-        
         Reserve2DPacket(0x1000);
         
         bak = ndpkt;
@@ -873,19 +896,6 @@ void FallObjDraw(sceVu0FVECTOR mpos, sceVu0FVECTOR rotation, short int *rgba, in
             pbuf[ndpkt++].fl32[3] = 1.0f;
         }
 
-        EffectSub2CopyDepthBiasedQuad(render_pos, ivec, EFFECT_SUB2_FALL_DEPTH_BIAS);
-
-        fall_render_tex0 = tex0;
-        fall_render_vertices = EffectSub2AppendTexturedQuad(
-            &fall_render_buffer[0][0],
-            fall_render_vertices,
-            EFFECT_SUB2_MAX_FALL_VERTICES,
-            render_pos,
-            MikuPan_ConvertScaleColor(mr),
-            MikuPan_ConvertScaleColor(mg),
-            MikuPan_ConvertScaleColor(mb),
-            MikuPan_ConvertScaleColor(EffectSub2ClampColor(rgba[3])));
-
         //for (i = 0; i < 4; i++)
         //{
         //    pbuf[ndpkt].ui32[0] = mr;
@@ -903,6 +913,22 @@ void FallObjDraw(sceVu0FVECTOR mpos, sceVu0FVECTOR rotation, short int *rgba, in
         //}
 
         pbuf[bak].ui32[0] = ndpkt + DMAend - bak - 1;
+    }
+
+    if (gl_visible)
+    {
+        EffectSub2CopyDepthBiasedQuad(render_pos, ivec, EFFECT_SUB2_FALL_DEPTH_BIAS);
+
+        fall_render_tex0 = tex0;
+        fall_render_vertices = EffectSub2AppendTexturedQuad(
+            &fall_render_buffer[0][0],
+            fall_render_vertices,
+            EFFECT_SUB2_MAX_FALL_VERTICES,
+            render_pos,
+            MikuPan_ConvertScaleColor(mr),
+            MikuPan_ConvertScaleColor(mg),
+            MikuPan_ConvertScaleColor(mb),
+            MikuPan_ConvertScaleColor(EffectSub2ClampColor(rgba[3])));
     }
 }
 
@@ -1334,7 +1360,7 @@ void GusObjDraw(/* a0 4 */ int leaf_num, /* a1 5 */ int area, /* a2 6 */ int fal
                 }
             }
 
-            if (!MikuPan_IsVisibleOnScreen(gl_pos))
+            if (EffectSub2NdcQuadVisible(gl_pos, 4))
             {
                 render_vertices = EffectSub2AppendTexturedQuad(
                     &render_buffer[0][0],
@@ -1597,7 +1623,7 @@ void HoleGusDraw(/* s5 21 */ int leaf_no)
     
     sceVu0RotTransPersN(ivec, slm, ppos, 4, 0);
     sceVu0RotTransPersNF(gl_pos, gl_slm, ppos, 4, 0);
-    gl_visible = !MikuPan_IsVisibleOnScreen(gl_pos);
+    gl_visible = EffectSub2NdcQuadVisible(gl_pos, 4);
 
     w = 0;
     
@@ -2247,7 +2273,7 @@ void LineGusDraw(/* s6 22 */ int leaf_no, /* s5 21 */ int line_num)
     
     sceVu0RotTransPersN(ivec, slm, ppos, 4, 0);
     sceVu0RotTransPersNF(gl_pos, gl_slm, ppos, 4, 0);
-    gl_visible = !MikuPan_IsVisibleOnScreen(gl_pos);
+    gl_visible = EffectSub2NdcQuadVisible(gl_pos, 4);
 
     w = 0;
     

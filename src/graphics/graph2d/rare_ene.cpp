@@ -89,6 +89,25 @@ static RARE_ENE_DAT *GetRareEneDat(int tblno)
     return &pazz_ene[tblno];
 }
 
+static int RareEneWorldQuadVisible(const sceVu0FVECTOR *vertices, int count)
+{
+    int i;
+
+    for (i = 0; i < count; i++)
+    {
+        if (!(vertices[i][3] > 0.00001f) ||
+            !MikuPan_IsFiniteFloat(vertices[i][0]) ||
+            !MikuPan_IsFiniteFloat(vertices[i][1]) ||
+            !MikuPan_IsFiniteFloat(vertices[i][2]) ||
+            !MikuPan_IsFiniteFloat(vertices[i][3]))
+        {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
 void LoadRareEneTex()
 {
     return;
@@ -104,6 +123,8 @@ void DrawRareEne_Sub(int mno, int dno, sceVu0FVECTOR pos, int tblno, int ani, in
     int k;
     int m;
     int n;
+    int gs_root_visible;
+    int gs_sprite_visible;
     int tx[4];
     int ty[4];
     int offset;
@@ -132,6 +153,7 @@ void DrawRareEne_Sub(int mno, int dno, sceVu0FVECTOR pos, int tblno, int ani, in
     int one;
 
     one = 1;
+    n = 0;
     alp = al;
 
     Vu0CopyVector(bpos, pos);
@@ -191,18 +213,21 @@ void DrawRareEne_Sub(int mno, int dno, sceVu0FVECTOR pos, int tblno, int ani, in
         k = 1;
     }
 
-    if (!k)
+    gs_root_visible = (k == 0);
+
+    if (gs_root_visible)
     {
         Reserve2DPacket(0x1000);
 
         n = ndpkt;
 
         pbuf[ndpkt++].ul128 = u_long128_from_u64(0);
+    }
 
-        Get2PosRot(camera.p, bpos, &rot_x, &rot_y);
+    Get2PosRot(camera.p, bpos, &rot_x, &rot_y);
 
-        for (i = 0; i < re1dp->num; i++)
-        {
+    for (i = 0; i < re1dp->num; i++)
+    {
             sceVu0UnitMatrix(wlm);
 
             wlm[0][0] = redp->sclw * 25.0f;
@@ -282,7 +307,9 @@ void DrawRareEne_Sub(int mno, int dno, sceVu0FVECTOR pos, int tblno, int ani, in
                 }
             }
 
-            if (!k)
+            gs_sprite_visible = gs_root_visible && (k == 0);
+
+            if (gs_sprite_visible)
             {
                 tx[0] = spr->u * 16;
                 ty[0] = spr->v * 16;
@@ -355,38 +382,6 @@ void DrawRareEne_Sub(int mno, int dno, sceVu0FVECTOR pos, int tblno, int ani, in
                     fvec[3][3] = 1.0f;
 
                     sceVu0RotTransPersN(ivec, slm, fvec, 4, 0);
-                    sceVu0RotTransPersNF(glvec, gl_slm, fvec, 4, 0);
-
-                    {
-                        float tex_w = (float)(1 << tx0.TW);
-                        float tex_h = (float)(1 << tx0.TH);
-                        float render_buffer[4][12];
-                        float u0 = (float)spr->u / tex_w;
-                        float v0 = (float)spr->v / tex_h;
-                        float u1 = (float)(spr->u + spr->w) / tex_w;
-                        float v1 = (float)(spr->v + spr->h) / tex_h;
-                        float u[4] = { u0, u1, u0, u1 };
-                        float v[4] = { v0, v0, v1, v1 };
-                        u_char draw_alp = alp / (b * 2 + 1);
-
-                        for (j = 0; j < 4; j++)
-                        {
-                            render_buffer[j][0] = u[j];
-                            render_buffer[j][1] = v[j];
-                            render_buffer[j][2] = 0.0f;
-                            render_buffer[j][3] = 0.0f;
-                            render_buffer[j][4] = MikuPan_ConvertScaleColor(0x80);
-                            render_buffer[j][5] = MikuPan_ConvertScaleColor(0x80);
-                            render_buffer[j][6] = MikuPan_ConvertScaleColor(0x80);
-                            render_buffer[j][7] = MikuPan_ConvertScaleColor(draw_alp);
-                            render_buffer[j][8] = glvec[j][0];
-                            render_buffer[j][9] = glvec[j][1];
-                            render_buffer[j][10] = glvec[j][2];
-                            render_buffer[j][11] = 1.0f;
-                        }
-
-                        MikuPan_RenderSprite3D(&tx0, &render_buffer[0][0]);
-                    }
 
                     for (j = 0; j < 4; j++)
                     {
@@ -409,16 +404,82 @@ void DrawRareEne_Sub(int mno, int dno, sceVu0FVECTOR pos, int tblno, int ani, in
                     }
                 }
             }
+
+            for (k = 0; k < one; k++)
+            {
+                a = (k+1) % 2;
+
+                b = (k+1); // need to split this into two lines
+                b /= 2;    // to fix a stack diff
+
+                fm = k != 0 ? (a ? (float)b : -(float)b) * 3.0f : 0.0f;
+
+                fvec[0][0] = spr->x + fm;
+                fvec[0][1] = spr->y;
+                fvec[0][2] = 0.0f;
+                fvec[0][3] = 1.0f;
+
+                fvec[1][0] = spr->x + spr->w + fm;
+                fvec[1][1] = spr->y;
+                fvec[1][2] = 0.0f;
+                fvec[1][3] = 1.0f;
+
+                fvec[2][0] = spr->x + fm;
+                fvec[2][1] = spr->y + spr->h;
+                fvec[2][2] = 0.0f;
+                fvec[2][3] = 1.0f;
+
+                fvec[3][0] = spr->x + spr->w + fm;
+                fvec[3][1] = spr->y + spr->h;
+                fvec[3][2] = 0.0f;
+                fvec[3][3] = 1.0f;
+
+                sceVu0RotTransPersNF(glvec, gl_slm, fvec, 4, 0);
+
+                if (RareEneWorldQuadVisible(glvec, 4))
+                {
+                    float tex_w = (float)(1 << tx0.TW);
+                    float tex_h = (float)(1 << tx0.TH);
+                    float render_buffer[4][12];
+                    float u0 = (float)spr->u / tex_w;
+                    float v0 = (float)spr->v / tex_h;
+                    float u1 = (float)(spr->u + spr->w) / tex_w;
+                    float v1 = (float)(spr->v + spr->h) / tex_h;
+                    float u[4] = { u0, u1, u0, u1 };
+                    float v[4] = { v0, v0, v1, v1 };
+                    u_char draw_alp = alp / (b * 2 + 1);
+
+                    for (j = 0; j < 4; j++)
+                    {
+                        render_buffer[j][0] = u[j];
+                        render_buffer[j][1] = v[j];
+                        render_buffer[j][2] = 0.0f;
+                        render_buffer[j][3] = 0.0f;
+                        render_buffer[j][4] = MikuPan_ConvertScaleColor(0x80);
+                        render_buffer[j][5] = MikuPan_ConvertScaleColor(0x80);
+                        render_buffer[j][6] = MikuPan_ConvertScaleColor(0x80);
+                        render_buffer[j][7] = MikuPan_ConvertScaleColor(draw_alp);
+                        render_buffer[j][8] = glvec[j][0];
+                        render_buffer[j][9] = glvec[j][1];
+                        render_buffer[j][10] = glvec[j][2];
+                        render_buffer[j][11] = 1.0f;
+                    }
+
+                    MikuPan_RenderSprite3D(&tx0, &render_buffer[0][0]);
+                }
+            }
         }
 
-        pbuf[ndpkt].ul64[0] = SCE_GIF_SET_TAG(1, SCE_GS_TRUE, SCE_GS_FALSE, 0, SCE_GIF_PACKED, 1);
-        pbuf[ndpkt++].ul64[1] = SCE_GIF_PACKED_AD;
+        if (gs_root_visible)
+        {
+            pbuf[ndpkt].ul64[0] = SCE_GIF_SET_TAG(1, SCE_GS_TRUE, SCE_GS_FALSE, 0, SCE_GIF_PACKED, 1);
+            pbuf[ndpkt++].ul64[1] = SCE_GIF_PACKED_AD;
 
-        pbuf[ndpkt].ul64[0] = 0;
-        pbuf[ndpkt++].ul64[1] = SCE_GS_TEXFLUSH;
+            pbuf[ndpkt].ul64[0] = 0;
+            pbuf[ndpkt++].ul64[1] = SCE_GS_TEXFLUSH;
 
-        pbuf[n].ui32[0] = DMAend + ndpkt - n - 1;
-    }
+            pbuf[n].ui32[0] = DMAend + ndpkt - n - 1;
+        }
 }
 
 void DrawRareEne()

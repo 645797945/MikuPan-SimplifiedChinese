@@ -215,13 +215,6 @@ static int EffectScrClipToNDC(float *ndc, const sceVu0FVECTOR clip)
         return 0;
     }
 
-    if (clip[0] < -clip[3] || clip[0] > clip[3] ||
-        clip[1] < -clip[3] || clip[1] > clip[3] ||
-        clip[2] < -clip[3] || clip[2] > clip[3])
-    {
-        return 0;
-    }
-
     inv_w = 1.0f / clip[3];
     ndc[0] = clip[0] * inv_w;
     ndc[1] = clip[1] * inv_w;

@@ -1074,7 +1074,7 @@ void MikuPan_UiSettingsRender(void)
             if (aspect_mode == MIKUPAN_ASPECT_CUSTOM)
             {
                 float aspect_custom = MikuPan_GetAspectCustom();
-                if (igSliderFloat(MikuPan_Translate("Custom Ratio"), &aspect_custom, 1.0f, 4.0f,
+                if (igSliderFloat(MikuPan_Translate("Custom Ratio"), &aspect_custom, 1.0f, 6.0f,
                                   "%.2f : 1", 0))
                 {
                     MikuPan_SetAspectCustom(aspect_custom);
@@ -1677,7 +1677,7 @@ float MikuPan_GetAspectCustom(void)
 void MikuPan_SetAspectCustom(float ratio)
 {
     mikupan_configuration.renderer.aspect_custom =
-        MikuPan_ClampFloat(ratio, 1.0f, 4.0f);
+        MikuPan_ClampFloat(ratio, 1.0f, 6.0f);
     MikuPan_RefreshWindowBackedRenderResolution();
     MikuPan_ApplyRenderResolutionLabels();
 }

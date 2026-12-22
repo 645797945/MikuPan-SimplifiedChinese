@@ -1275,7 +1275,7 @@ Page DisplayPage(void)
         [](int mode) { MikuPan_SetAspectMode(mode); }));
     rows.push_back(When(
         Slider("Custom Ratio", Fixed("Width over height, for Custom."), 1.0f,
-               4.0f, 0.01f, [] { return MikuPan_GetAspectCustom(); },
+               6.0f, 0.01f, [] { return MikuPan_GetAspectCustom(); },
                [](float ratio) { MikuPan_SetAspectCustom(ratio); },
                Format("%.2f : 1")),
         [] { return MikuPan_GetAspectMode() == MIKUPAN_ASPECT_CUSTOM; }));
