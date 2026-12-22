@@ -463,46 +463,57 @@ static bool EffectSubRenderNativeScreenCopyQuadGSAlpha(
         refresh_copy, use_previous_blur_frame);
 }
 
-static void EffectSubConvertGSPointToNDC(const sceVu0IVECTOR ivec, float ndc[2])
+static int EffectSubProjectWorldPointNDC(const float *pos, float ndc[3])
 {
-    float z;
+    sceVu0FVECTOR world = { pos[0], pos[1], pos[2], 1.0f };
+    sceVu0FVECTOR clip;
 
-    MikuPan_GSToNDC(
-        ivec[0],
-        ivec[1],
-        ivec[2],
-        &ndc[0],
-        &ndc[1],
-        &z,
-        (float)MikuPan_GetWindowWidth(),
-        (float)MikuPan_GetWindowHeight());
+    sceVu0ApplyMatrix(clip, *(sceVu0FMATRIX *)MikuPan_GetWorldClipView(), world);
+
+    if (!(clip[3] > 0.00001f) || !MikuPan_IsFiniteFloat(clip[3]))
+    {
+        return 0;
+    }
+
+    const float inv_w = 1.0f / clip[3];
+    ndc[0] = clip[0] * inv_w;
+    ndc[1] = clip[1] * inv_w;
+    ndc[2] = clip[2] * inv_w;
+
+    return MikuPan_IsFiniteFloat(ndc[0]) &&
+           MikuPan_IsFiniteFloat(ndc[1]) &&
+           MikuPan_IsFiniteFloat(ndc[2]);
 }
 
-static void EffectSubRenderPointGS(const sceVu0IVECTOR ivec, int r, int g, int b, int a, int depth_always)
+static int EffectSubNDCOnScreen(const float ndc[3])
 {
-    float center[2];
+    return ndc[0] >= -1.0f && ndc[0] <= 1.0f &&
+           ndc[1] >= -1.0f && ndc[1] <= 1.0f &&
+           ndc[2] >= -1.0f && ndc[2] <= 1.0f;
+}
+
+static void EffectSubRenderPointNDC(const float center[3], int r, int g, int b, int a, int depth_always)
+{
     float px;
     float py;
     float vertices[6][8];
 
-    EffectSubConvertGSPointToNDC(ivec, center);
-
     px = 2.0f / (float)MikuPan_GetWindowWidth();
     py = 2.0f / (float)MikuPan_GetWindowHeight();
 
-    EffectSubWriteUntexturedNDCVertex(vertices[0], center[0] - px, center[1] - py, 0.0f, r, g, b, a);
-    EffectSubWriteUntexturedNDCVertex(vertices[1], center[0] - px, center[1] + py, 0.0f, r, g, b, a);
-    EffectSubWriteUntexturedNDCVertex(vertices[2], center[0] + px, center[1] - py, 0.0f, r, g, b, a);
-    EffectSubWriteUntexturedNDCVertex(vertices[3], center[0] + px, center[1] - py, 0.0f, r, g, b, a);
-    EffectSubWriteUntexturedNDCVertex(vertices[4], center[0] - px, center[1] + py, 0.0f, r, g, b, a);
-    EffectSubWriteUntexturedNDCVertex(vertices[5], center[0] + px, center[1] + py, 0.0f, r, g, b, a);
+    EffectSubWriteUntexturedNDCVertex(vertices[0], center[0] - px, center[1] - py, center[2], r, g, b, a);
+    EffectSubWriteUntexturedNDCVertex(vertices[1], center[0] - px, center[1] + py, center[2], r, g, b, a);
+    EffectSubWriteUntexturedNDCVertex(vertices[2], center[0] + px, center[1] - py, center[2], r, g, b, a);
+    EffectSubWriteUntexturedNDCVertex(vertices[3], center[0] + px, center[1] - py, center[2], r, g, b, a);
+    EffectSubWriteUntexturedNDCVertex(vertices[4], center[0] - px, center[1] + py, center[2], r, g, b, a);
+    EffectSubWriteUntexturedNDCVertex(vertices[5], center[0] + px, center[1] + py, center[2], r, g, b, a);
 
     MikuPan_RenderUntexturedTriangles3D(&vertices[0][0], 6, depth_always, MIKUPAN_GPU_BLEND_NORMAL);
 }
 
-static void EffectSubRenderLineGS(
-    const sceVu0IVECTOR ivec0,
-    const sceVu0IVECTOR ivec1,
+static void EffectSubRenderLineNDC(
+    const float point0[3],
+    const float point1[3],
     int r0,
     int g0,
     int b0,
@@ -512,8 +523,6 @@ static void EffectSubRenderLineGS(
     int b1,
     int a1)
 {
-    float p0[2];
-    float p1[2];
     float dx;
     float dy;
     float len;
@@ -521,28 +530,25 @@ static void EffectSubRenderLineGS(
     float oy;
     float vertices[6][8];
 
-    EffectSubConvertGSPointToNDC(ivec0, p0);
-    EffectSubConvertGSPointToNDC(ivec1, p1);
-
-    dx = p1[0] - p0[0];
-    dy = p1[1] - p0[1];
+    dx = point1[0] - point0[0];
+    dy = point1[1] - point0[1];
     len = SgSqrtf(dx * dx + dy * dy);
 
     if (len <= 0.00001f)
     {
-        EffectSubRenderPointGS(ivec0, r0, g0, b0, a0, 0);
+        EffectSubRenderPointNDC(point0, r0, g0, b0, a0, 0);
         return;
     }
 
     ox = (-dy / len) * (1.0f / (float)MikuPan_GetWindowWidth());
     oy = ( dx / len) * (1.0f / (float)MikuPan_GetWindowHeight());
 
-    EffectSubWriteUntexturedNDCVertex(vertices[0], p0[0] - ox, p0[1] - oy, 0.0f, r0, g0, b0, a0);
-    EffectSubWriteUntexturedNDCVertex(vertices[1], p0[0] + ox, p0[1] + oy, 0.0f, r0, g0, b0, a0);
-    EffectSubWriteUntexturedNDCVertex(vertices[2], p1[0] - ox, p1[1] - oy, 0.0f, r1, g1, b1, a1);
-    EffectSubWriteUntexturedNDCVertex(vertices[3], p1[0] - ox, p1[1] - oy, 0.0f, r1, g1, b1, a1);
-    EffectSubWriteUntexturedNDCVertex(vertices[4], p0[0] + ox, p0[1] + oy, 0.0f, r0, g0, b0, a0);
-    EffectSubWriteUntexturedNDCVertex(vertices[5], p1[0] + ox, p1[1] + oy, 0.0f, r1, g1, b1, a1);
+    EffectSubWriteUntexturedNDCVertex(vertices[0], point0[0] - ox, point0[1] - oy, point0[2], r0, g0, b0, a0);
+    EffectSubWriteUntexturedNDCVertex(vertices[1], point0[0] + ox, point0[1] + oy, point0[2], r0, g0, b0, a0);
+    EffectSubWriteUntexturedNDCVertex(vertices[2], point1[0] - ox, point1[1] - oy, point1[2], r1, g1, b1, a1);
+    EffectSubWriteUntexturedNDCVertex(vertices[3], point1[0] - ox, point1[1] - oy, point1[2], r1, g1, b1, a1);
+    EffectSubWriteUntexturedNDCVertex(vertices[4], point0[0] + ox, point0[1] + oy, point0[2], r0, g0, b0, a0);
+    EffectSubWriteUntexturedNDCVertex(vertices[5], point1[0] + ox, point1[1] + oy, point1[2], r1, g1, b1, a1);
 
     MikuPan_RenderUntexturedTriangles3D(&vertices[0][0], 6, 0, MIKUPAN_GPU_BLEND_NORMAL);
 }
@@ -1328,8 +1334,15 @@ void DrawPoint(float *mpos, int no)
         ndpkt++;
         
         pbuf[n].ui32[0] = ndpkt + DMAend - n - 1;
+    }
 
-        EffectSubRenderPointGS(ivec, 0xff, no * 0xff, no * 0xff, 0x80, 1);
+    {
+        float ndc[3];
+
+        if (EffectSubProjectWorldPointNDC(mpos, ndc) && EffectSubNDCOnScreen(ndc))
+        {
+            EffectSubRenderPointNDC(ndc, 0xff, no * 0xff, no * 0xff, 0x80, 1);
+        }
     }
 }
 
@@ -1410,8 +1423,15 @@ void DrawPoint2(float *mpos, u_char r, u_char g, u_char b, u_char a) {
         ndpkt++;
         
         pbuf[n].ui32[0] = ndpkt + DMAend - n - 1;
+    }
 
-        EffectSubRenderPointGS(ivec, r, g, b, a, 0);
+    {
+        float ndc[3];
+
+        if (EffectSubProjectWorldPointNDC(mpos, ndc) && EffectSubNDCOnScreen(ndc))
+        {
+            EffectSubRenderPointNDC(ndc, r, g, b, a, 0);
+        }
     }
 }
 
@@ -1513,8 +1533,17 @@ void DrawLine(float *mpos1, u_char r1, u_char g1, u_char b1, u_char a1, float *m
         pbuf[ndpkt++].iv[3] = 0;
         
         pbuf[n].ui32[0] = ndpkt + DMAend - n - 1;
+    }
 
-        EffectSubRenderLineGS(ivec[0], ivec[1], r1, g1, b1, a1, r2, g2, b2, a2);
+    {
+        float p0[3];
+        float p1[3];
+
+        if (EffectSubProjectWorldPointNDC(mpos1, p0) &&
+            EffectSubProjectWorldPointNDC(mpos2, p1))
+        {
+            EffectSubRenderLineNDC(p0, p1, r1, g1, b1, a1, r2, g2, b2, a2);
+        }
     }
 }
 
@@ -1563,25 +1592,15 @@ void Set3DPosTexure(sceVu0FMATRIX wlm, DRAW_ENV *de, int texno, float w, float h
     th = effdat[texno + monochrome_mode].h;
     
     w = 0.0f;
-    
+
     for (i = 0; i < 4; i++)
     {
-        if (ivec[i][3] == 0.0f)
-        {
-            w = 1.0f;
-        }
-
-        if (ivec[i][0] < -ivec[i][3] || ivec[i][0] > ivec[i][3])
-        {
-            w = 1.0f;
-        }
-
-        if (ivec[i][1] < -ivec[i][3] || ivec[i][1] > ivec[i][3])
-        {
-            w = 1.0f;
-        }
-
-        if (ivec[i][2] <= 0.0f || ivec[i][2] > ivec[i][3])
+        if (!(ivec[i][3] > 0.00001f) ||
+            !MikuPan_IsFiniteFloat(ivec[i][0]) ||
+            !MikuPan_IsFiniteFloat(ivec[i][1]) ||
+            !MikuPan_IsFiniteFloat(ivec[i][2]) ||
+            !MikuPan_IsFiniteFloat(ivec[i][3]) ||
+            !EffectSubNDCOnScreen(&ivec[i][0]))
         {
             w = 1.0f;
         }
@@ -1615,9 +1634,18 @@ void Set3DPosTexure(sceVu0FMATRIX wlm, DRAW_ENV *de, int texno, float w, float h
         //    ivec[i][3] = 1.0f;
         //}
 
-        tq[i].fl32 = 1.0f / ivec[i][3];
-        ts[i].fl32 = (tw * stq[i % 2] * tq[i].fl32) / twoby[log_2(tw)];
-        tt[i].fl32 = (th * stq[i / 2] * tq[i].fl32) / twoby[log_2(th)];
+        if (w == 0.0f)
+        {
+            tq[i].fl32 = 1.0f / ivec[i][3];
+            ts[i].fl32 = (tw * stq[i % 2] * tq[i].fl32) / twoby[log_2(tw)];
+            tt[i].fl32 = (th * stq[i / 2] * tq[i].fl32) / twoby[log_2(th)];
+        }
+        else
+        {
+            tq[i].fl32 = 0.0f;
+            ts[i].fl32 = 0.0f;
+            tt[i].fl32 = 0.0f;
+        }
     }
     
     if (w == 0.0f)

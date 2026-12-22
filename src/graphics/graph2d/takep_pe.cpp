@@ -4,11 +4,13 @@
 #include "mikupan/mikupan_rng.h"
 
 #include <stdlib.h>
+#include <math.h>
 
 #include "sce/libvu0.h"
 #include "ee/eestruct.h"
 
 #include "graphics/graph3d/sglib.h"
+#include "main/glob.h"
 #include "graphics/graph2d/effect.h"
 #include "graphics/graph2d/tim2.h"
 #include "graphics/graph2d/tim2_new.h"
@@ -381,11 +383,14 @@ Q_WORDDATA* SetPESpritePacket(Q_WORDDATA *qd, sceVu0IVECTOR col, sceVu0IVECTOR c
     return qd;
 }
 
-static void RenderEyeLightSprite(sceGsTex0 *tex, sceVu0IVECTOR col, sceVu0IVECTOR centervec, int pe_width, int albl)
+static void RenderEyeLightSprite(sceGsTex0 *tex, sceVu0IVECTOR col,
+                                 const float center_ndc[3],
+                                 float half_width, float half_height,
+                                 int albl)
 {
     int i;
-    int x[4];
-    int y[4];
+    float x[4];
+    float y[4];
     float u0;
     float v0;
     float u1;
@@ -396,14 +401,14 @@ static void RenderEyeLightSprite(sceGsTex0 *tex, sceVu0IVECTOR col, sceVu0IVECTO
     float tex_w = (float)(1 << tex->TW);
     float tex_h = (float)(1 << tex->TH);
 
-    x[0] = centervec[0] - pe_width;
-    y[0] = centervec[1] - (pe_width >> 1);
-    x[1] = centervec[0] + pe_width;
-    y[1] = centervec[1] - (pe_width >> 1);
-    x[2] = centervec[0] - pe_width;
-    y[2] = centervec[1] + (pe_width >> 1);
-    x[3] = centervec[0] + pe_width;
-    y[3] = centervec[1] + (pe_width >> 1);
+    x[0] = center_ndc[0] - half_width;
+    y[0] = center_ndc[1] + half_height;
+    x[1] = center_ndc[0] + half_width;
+    y[1] = center_ndc[1] + half_height;
+    x[2] = center_ndc[0] - half_width;
+    y[2] = center_ndc[1] - half_height;
+    x[3] = center_ndc[0] + half_width;
+    y[3] = center_ndc[1] - half_height;
 
     u0 = (float)effdat[46].u / tex_w;
     v0 = (float)effdat[46].v / tex_h;
@@ -421,8 +426,6 @@ static void RenderEyeLightSprite(sceGsTex0 *tex, sceVu0IVECTOR col, sceVu0IVECTO
 
     for (i = 0; i < 4; i++)
     {
-        float ndc_z;
-
         vertices[i][0] = u[i];
         vertices[i][1] = v[i];
         vertices[i][2] = 0.0f;
@@ -431,18 +434,9 @@ static void RenderEyeLightSprite(sceGsTex0 *tex, sceVu0IVECTOR col, sceVu0IVECTO
         vertices[i][5] = MikuPan_ConvertScaleColor(col[1]);
         vertices[i][6] = MikuPan_ConvertScaleColor(col[2]);
         vertices[i][7] = MikuPan_ConvertScaleColor(albl);
-
-        MikuPan_GSToNDC(
-            x[i],
-            y[i],
-            centervec[2],
-            &vertices[i][8],
-            &vertices[i][9],
-            &ndc_z,
-            (float)MikuPan_GetWindowWidth(),
-            (float)MikuPan_GetWindowHeight());
-
-        vertices[i][10] = ndc_z;
+        vertices[i][8] = x[i];
+        vertices[i][9] = y[i];
+        vertices[i][10] = center_ndc[2];
         vertices[i][11] = 1.0f;
     }
 
@@ -635,7 +629,6 @@ void EyeLightCtrl() {
             int pe_width = (scr[i][2] * 300.0f) / 4000.0f;
 
             qd = SetPESpritePacket(qd, col, scr[i], pe_width, 0x50);
-            RenderEyeLightSprite(&tex, col, scr[i], pe_width, 0x50);
         }
 
         end_pktaddr = ((uint64_t)qd - start_pktaddr) >> 4;
@@ -643,5 +636,64 @@ void EyeLightCtrl() {
         pbuf[n].ui32[0] = DMAend + end_pktaddr;
 
         ndpkt = n + end_pktaddr + 1;
+    }
+
+    {
+        sceVu0FMATRIX *world_clip =
+            reinterpret_cast<sceVu0FMATRIX *>(MikuPan_GetWorldClipView());
+        sceVu0FVECTOR eye_pos[2];
+        sceGsTex0 gl_tex = *(sceGsTex0 *)&effdat[46].tex0;
+        float half_w;
+        float half_h;
+        MikuPan_GetFullScreenHalfExtent(&half_w, &half_h);
+
+        eye_pos[0][0] = l_eye_pos[0];
+        eye_pos[0][1] = l_eye_pos[1];
+        eye_pos[0][2] = l_eye_pos[2];
+        eye_pos[0][3] = 1.0f;
+        eye_pos[1][0] = r_eye_pos[0];
+        eye_pos[1][1] = r_eye_pos[1];
+        eye_pos[1][2] = r_eye_pos[2];
+        eye_pos[1][3] = 1.0f;
+
+        for (i = 0; i < 2; i++)
+        {
+            sceVu0FVECTOR clip;
+            sceVu0ApplyMatrix(clip, *world_clip, eye_pos[i]);
+
+            if (!(clip[3] > 0.00001f) || !MikuPan_IsFiniteFloat(clip[3]))
+            {
+                continue;
+            }
+
+            const float inv_w = 1.0f / clip[3];
+            const float ndc_x = clip[0] * inv_w;
+            const float ndc_y = clip[1] * inv_w;
+            const float ndc_z = clip[2] * inv_w;
+
+            if (!MikuPan_IsFiniteFloat(ndc_x) ||
+                !MikuPan_IsFiniteFloat(ndc_y) ||
+                !MikuPan_IsFiniteFloat(ndc_z) ||
+                ndc_z < -1.0f || ndc_z > 1.0f)
+            {
+                continue;
+            }
+
+            const float screen_focal = camera.fov > 0.0f
+                ? ((PS2_CENTER_Y * 0.5f) / tanf(camera.fov * 0.5f)) * 2.0f
+                : 0.0f;
+            const float pe_width = clip[3] > 0.0f
+                ? (screen_focal * 300.0f) / (4000.0f * clip[3])
+                : 0.0f;
+
+            const float half_width =
+                half_w > 0.0f ? pe_width / half_w : 0.0f;
+            const float half_height =
+                half_h > 0.0f ? pe_width / half_h : 0.0f;
+            const float center_ndc[3] = { ndc_x, ndc_y, ndc_z };
+
+            RenderEyeLightSprite(&gl_tex, col, center_ndc,
+                                 half_width, half_height, 0x50);
+        }
     }
 }

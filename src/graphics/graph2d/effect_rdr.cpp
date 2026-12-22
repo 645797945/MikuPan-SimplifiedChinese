@@ -4,6 +4,7 @@
 
 #include "enums.h"
 
+#include <math.h>
 #include <string.h>
 
 #include "sce/libvu0.h"
@@ -103,6 +104,27 @@ static void EffectRdrWriteTexturedVertex(
     dst[9] = pos[1];
     dst[10] = pos[2];
     dst[11] = 1.0f;
+}
+
+static int EffectRdrClipVisible(const sceVu0FVECTOR v)
+{
+    return v[3] > 0.0f &&
+           MikuPan_IsFiniteFloat(v[0]) &&
+           MikuPan_IsFiniteFloat(v[1]) &&
+           MikuPan_IsFiniteFloat(v[2]) &&
+           MikuPan_IsFiniteFloat(v[3]) &&
+           v[0] >= -1.0f && v[0] <= 1.0f &&
+           v[1] >= -1.0f && v[1] <= 1.0f &&
+           v[2] >= -1.0f && v[2] <= 1.0f;
+}
+
+static void EffectRdrNDCToGSSubPixel(int *out, float ndc_x, float ndc_y,
+                                     float half_w, float half_h)
+{
+    out[0] = (int)((2048.0f + ndc_x * half_w) * 16.0f);
+    out[1] = (int)((2048.0f - ndc_y * half_h * 0.5f) * 16.0f);
+    out[2] = 0;
+    out[3] = 0;
 }
 
 void InitEffectRdr()
@@ -245,7 +267,6 @@ void SubRDFire(EFFECT_CONT *ec)
 	u_char mbh;
 	int bak;
 	int i;
-	int n;
 	int rn;
 	int tw;
 	int th;
@@ -298,7 +319,6 @@ void SubRDFire(EFFECT_CONT *ec)
            .prim = SCE_GIF_SET_TAG(4, SCE_GS_TRUE, SCE_GS_TRUE, 84, SCE_GIF_PACKED, 3),
     };
     int mm; // not in STAB!
-    int *ivec47; // not in STAB!
     float *fvec47; // not in STAB!
     float ss; // not in STAB!
 
@@ -504,39 +524,51 @@ void SubRDFire(EFFECT_CONT *ec)
         }
     }
 
-    if (!w)
+    int gl_visible = 1;
+    for (i = 0; i < 48; i++)
     {
-        ivec47 = ivec[47];
+        if (!EffectRdrClipVisible(fvec[i]))
+        {
+            gl_visible = 0;
+            break;
+        }
+    }
+
+    if (stop_effects == 0)
+    {
+        rnbk = rn = (int)(vu0Rand() * 8.0f);
+    }
+    else
+    {
+        rn = rnbk;
+    }
+
+    fire7 = (int)(rn / 2 + 5);
+    bf->ligpow = (fire7 * 2 + ligpow) * arate;
+
+    if (gl_visible)
+    {
         fvec47 = fvec[47];
-
-        ipos[0] = (ivec[0][0] + ivec47[0]) / 2;
-        ipos[1] = ((ivec[0][1] - ivec47[1]) * 0.3f) + ivec47[1];
-        ipos[2] = ec->z;
-        ipos[3] = 0;
-
         fpos[0] = (fvec[0][0] + fvec47[0]) / 2;
         fpos[1] = ((fvec[0][1] - fvec47[1]) * 0.3f) + fvec47[1];
         fpos[2] = fvec47[2];
         fpos[3] = 0;
 
-        n = ((((ivec47[1] - ivec[0][1]) / 2) < ((ivec47[0] - ivec[0][0]) / 2)) ? ((ivec47[0] - ivec[0][0]) / 2) : ((ivec47[1] - ivec[0][1]) / 2));
-        f = n * 0.0625f;
+        float half_w;
+        float half_h;
+        float gl_w;
+        float gl_h;
+        MikuPan_GetFullScreenHalfExtent(&half_w, &half_h);
+        EffectRdrNDCToGSSubPixel(ipos, fpos[0], fpos[1], half_w, half_h);
+        gl_w = fabsf(fvec47[0] - fvec[0][0]) * 0.5f * half_w;
+        gl_h = fabsf(fvec47[1] - fvec[0][1]) * 0.5f * half_h;
 
-        if (stop_effects == 0)
-        {
-            rnbk = rn = (int)(vu0Rand() * 8.0f);
-        }
-        else
-        {
-            rn = rnbk;
-        }
+        SetEffSQITex(monochrome_mode + 0x16, ipos, fpos[2], 3, gl_w * msch, gl_h * msch, mrh, mgh, mbh, (fire7 * arate));
+        SetEffSQITex(monochrome_mode + 0x16, ipos, fpos[2], 3, gl_w * msch * 0.5f, gl_h * msch * 0.5f, mrh, mgh, mbh, (rn + 2) * arate);
+    }
 
-        fire7 = (int)(rn / 2 + 5);
-        bf->ligpow = (fire7 * 2 + ligpow) * arate;
-
-        SetEffSQITex(monochrome_mode + 0x16, ipos, fpos[2], 3, f * msch, f * msch, mrh, mgh, mbh, (fire7 * arate));
-        SetEffSQITex(monochrome_mode + 0x16, ipos, fpos[2], 3, f * msch * 0.5f, f * msch * 0.5f, mrh, mgh, mbh, (rn + 2) * arate);
-
+    if (!w)
+    {
         Reserve2DPacket(0x1000);
 
         bak = ndpkt;
@@ -606,37 +638,38 @@ void SubRDFire(EFFECT_CONT *ec)
             pbuf[ndpkt++].ui32[3] = 0;
         }
 
+        pbuf[bak].ui32[0] = ndpkt + DMAend - bak - 1;
+    }
+
+    if (gl_visible)
+    {
+        float render_buffer[23 * 6][12];
+        int out = 0;
+        float cr = MikuPan_ConvertScaleColor(mr);
+        float cg = MikuPan_ConvertScaleColor(mg);
+        float cb = MikuPan_ConvertScaleColor(mb);
+        float ca = MikuPan_ConvertScaleColor(EffectRdrClampColor((int)(arate * 96.0f)));
+        float inv_th = th != 0 ? 1.0f / (float)th : 0.0f;
+
+        for (i = 0; i < 23; i++)
         {
-            float render_buffer[23 * 6][12];
-            int out = 0;
-            float cr = MikuPan_ConvertScaleColor(mr);
-            float cg = MikuPan_ConvertScaleColor(mg);
-            float cb = MikuPan_ConvertScaleColor(mb);
-            float ca = MikuPan_ConvertScaleColor(EffectRdrClampColor((int)(arate * 96.0f)));
-            float inv_th = th != 0 ? 1.0f / (float)th : 0.0f;
+            int l0 = i * 2;
+            int r0 = l0 + 1;
+            int l1 = l0 + 2;
+            int r1 = l0 + 3;
+            float v0 = (float)vv[i] * inv_th;
+            float v1 = (float)vv[i + 1] * inv_th;
 
-            for (i = 0; i < 23; i++)
-            {
-                int l0 = i * 2;
-                int r0 = l0 + 1;
-                int l1 = l0 + 2;
-                int r1 = l0 + 3;
-                float v0 = (float)vv[i] * inv_th;
-                float v1 = (float)vv[i + 1] * inv_th;
+            EffectRdrWriteTexturedVertex(&render_buffer[out++][0], 0.0f, v0, cr, cg, cb, ca, fvec[l0]);
+            EffectRdrWriteTexturedVertex(&render_buffer[out++][0], 1.0f, v0, cr, cg, cb, ca, fvec[r0]);
+            EffectRdrWriteTexturedVertex(&render_buffer[out++][0], 0.0f, v1, cr, cg, cb, ca, fvec[l1]);
 
-                EffectRdrWriteTexturedVertex(&render_buffer[out++][0], 0.0f, v0, cr, cg, cb, ca, fvec[l0]);
-                EffectRdrWriteTexturedVertex(&render_buffer[out++][0], 1.0f, v0, cr, cg, cb, ca, fvec[r0]);
-                EffectRdrWriteTexturedVertex(&render_buffer[out++][0], 0.0f, v1, cr, cg, cb, ca, fvec[l1]);
-
-                EffectRdrWriteTexturedVertex(&render_buffer[out++][0], 1.0f, v0, cr, cg, cb, ca, fvec[r0]);
-                EffectRdrWriteTexturedVertex(&render_buffer[out++][0], 1.0f, v1, cr, cg, cb, ca, fvec[r1]);
-                EffectRdrWriteTexturedVertex(&render_buffer[out++][0], 0.0f, v1, cr, cg, cb, ca, fvec[l1]);
-            }
-
-            MikuPan_RenderTexturedTriangles3DWithState((sceGsTex0 *)&tx0, &render_buffer[0][0], out, 0, MIKUPAN_GPU_BLEND_ADDITIVE);
+            EffectRdrWriteTexturedVertex(&render_buffer[out++][0], 1.0f, v0, cr, cg, cb, ca, fvec[r0]);
+            EffectRdrWriteTexturedVertex(&render_buffer[out++][0], 1.0f, v1, cr, cg, cb, ca, fvec[r1]);
+            EffectRdrWriteTexturedVertex(&render_buffer[out++][0], 0.0f, v1, cr, cg, cb, ca, fvec[l1]);
         }
 
-        pbuf[bak].ui32[0] = ndpkt + DMAend - bak - 1;
+        MikuPan_RenderTexturedTriangles3DWithState((sceGsTex0 *)&tx0, &render_buffer[0][0], out, 0, MIKUPAN_GPU_BLEND_ADDITIVE);
     }
 
     ec->cnt = wpat;

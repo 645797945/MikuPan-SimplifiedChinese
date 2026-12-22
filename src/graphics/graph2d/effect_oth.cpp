@@ -259,6 +259,34 @@ static void EffectWriteScreenTexturedVertex(
     dst[11] = 1.0f;
 }
 
+static void EffectWriteScreenTexturedVertexNDC(
+    float *dst,
+    u_int u,
+    u_int v,
+    float tex_w,
+    float tex_h,
+    float ndc_x,
+    float ndc_y,
+    float z,
+    u_char r,
+    u_char g,
+    u_char b,
+    int a)
+{
+    dst[0] = ((float)u / 16.0f) / tex_w;
+    dst[1] = ((float)v / 16.0f) / tex_h;
+    dst[2] = 0.0f;
+    dst[3] = 0.0f;
+    dst[4] = MikuPan_ConvertScaleColor(r);
+    dst[5] = MikuPan_ConvertScaleColor(g);
+    dst[6] = MikuPan_ConvertScaleColor(b);
+    dst[7] = MikuPan_ConvertScaleColor(EffectClampColor(a));
+    dst[8] = ndc_x;
+    dst[9] = ndc_y;
+    dst[10] = z;
+    dst[11] = 1.0f;
+}
+
 static void EffectWriteDistortionTexturedVertex(
     float *dst,
     float window_w,
@@ -334,6 +362,18 @@ static void EffectTransformPoint(sceVu0FVECTOR out,
 static unsigned int EffectGetClipFlags(const sceVu0FVECTOR v)
 {
     unsigned int flags = 0;
+
+    if (!MikuPan_IsFiniteFloat(v[0]) ||
+        !MikuPan_IsFiniteFloat(v[1]) ||
+        !MikuPan_IsFiniteFloat(v[2]) ||
+        !MikuPan_IsFiniteFloat(v[3]) ||
+        !(v[3] > 0.0f))
+    {
+        return VU0_CLIP_X_POS | VU0_CLIP_X_NEG |
+               VU0_CLIP_Y_POS | VU0_CLIP_Y_NEG |
+               VU0_CLIP_Z_POS | VU0_CLIP_Z_NEG;
+    }
+
     float w = fabsf(v[3]);
 
     if (v[0] > +w)
@@ -362,6 +402,45 @@ static unsigned int EffectGetClipFlags(const sceVu0FVECTOR v)
     }
 
     return flags;
+}
+
+static int EffectWorldQuadClipped(const sceVu0FVECTOR *vertices, int count)
+{
+    int i;
+
+    for (i = 0; i < count; i++)
+    {
+        if (!(vertices[i][3] > 0.0f) ||
+            !MikuPan_IsFiniteFloat(vertices[i][0]) ||
+            !MikuPan_IsFiniteFloat(vertices[i][1]) ||
+            !MikuPan_IsFiniteFloat(vertices[i][2]) ||
+            !MikuPan_IsFiniteFloat(vertices[i][3]) ||
+            vertices[i][0] < -1.0f || vertices[i][0] > 1.0f ||
+            vertices[i][1] < -1.0f || vertices[i][1] > 1.0f ||
+            vertices[i][2] < -1.0f || vertices[i][2] > 1.0f)
+        {
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+static void EffectNDCToGSSubPixel(int *out, float ndc_x, float ndc_y,
+                                  float half_w, float half_h)
+{
+    out[0] = (int)((2048.0f + ndc_x * half_w) * 16.0f);
+    out[1] = (int)((2048.0f - ndc_y * half_h * 0.5f) * 16.0f);
+    out[2] = 0;
+    out[3] = 0;
+}
+
+static void EffectNDCQuadSize(const sceVu0FVECTOR a, const sceVu0FVECTOR b,
+                              float half_w, float half_h,
+                              float *out_w, float *out_h)
+{
+    *out_w = fabsf(b[0] - a[0]) * 0.5f * half_w;
+    *out_h = fabsf(b[1] - a[1]) * 0.5f * half_h;
 }
 
 void InitEffectOth()
@@ -525,7 +604,8 @@ void RunRipple2()
     int j;
     int n;
     int bak;
-    u_int clip[48];
+    u_int clip[48] = {0};
+    u_int gl_clip[48] = {0};
     u_int clpx2;
     u_int clpy2;
     u_int clpz2;
@@ -584,6 +664,7 @@ void RunRipple2()
                 sceVu0MulMatrix(fslm, *(sceVu0FMATRIX*)MikuPan_GetWorldClipView(), wlm);
                 sceVu0RotTransPersN(vtiw[j], slm, vtw, 4, 1);
                 sceVu0RotTransPersNF(fvec[j], fslm, vtw, 4, 0);
+                gl_clip[j] = EffectWorldQuadClipped(fvec[j], 4);
 
                 clip[j] = 0;
 
@@ -628,6 +709,53 @@ void RunRipple2()
             }
         }
 
+        for (j = 0; j < 48; j++)
+        {
+            if (rs[j].alp != 0x0 && gl_clip[j] == 0)
+            {
+                if (rs[j].rot[3] > 1.0f)
+                {
+                    tx0 = effdat[monochrome_mode + 0x2e].tex0;
+                }
+                else if (rs[j].rot[3] > 0.0f)
+                {
+                    tx0 = effdat[monochrome_mode + 4].tex0;
+                }
+                else
+                {
+                    tx0 = effdat[monochrome_mode + 2].tex0;
+                }
+
+                static const int fan[6] = {0, 1, 2, 1, 3, 2};
+                float render_buffer[6][12];
+                float cr = MikuPan_ConvertScaleColor(rs[j].r);
+                float cg = MikuPan_ConvertScaleColor(rs[j].g);
+                float cb = MikuPan_ConvertScaleColor(rs[j].b);
+                float ca = MikuPan_ConvertScaleColor(rs[j].alp);
+
+                for (i = 0; i < 6; i++)
+                {
+                    int v = fan[i];
+
+                    render_buffer[i][0] = v % 2 ? 0.98f : 0.02f;
+                    render_buffer[i][1] = v / 2 ? 0.98f : 0.02f;
+                    render_buffer[i][2] = 0.0f;
+                    render_buffer[i][3] = 0.0f;
+                    render_buffer[i][4] = cr;
+                    render_buffer[i][5] = cg;
+                    render_buffer[i][6] = cb;
+                    render_buffer[i][7] = ca;
+                    render_buffer[i][8] = fvec[j][v][0];
+                    render_buffer[i][9] = fvec[j][v][1];
+                    render_buffer[i][10] = fvec[j][v][2];
+                    render_buffer[i][11] = 1.0f;
+                }
+
+                MikuPan_RenderTexturedTriangles3DWithState(
+                    (sceGsTex0 *)&tx0, &render_buffer[0][0], 6, 0, MIKUPAN_GPU_BLEND_NORMAL);
+            }
+        }
+
         if (n != 0)
         {
             Reserve2DPacket(0x1000);
@@ -656,84 +784,51 @@ void RunRipple2()
 
             for (j = 0; j < 48; j++)
             {
-                if (clip[j] == 0)
+                if (rs[j].alp != 0x0 && clip[j] == 0)
                 {
-                    if (rs[j].alp != 0x0)
+                    pbuf[ndpkt].ul64[0] = SCE_GIF_SET_TAG(1, SCE_GS_TRUE, SCE_GS_FALSE, 0, SCE_GIF_PACKED, 1);
+                    pbuf[ndpkt++].ul64[1] = SCE_GIF_PACKED_AD;
+
+                    if (rs[j].rot[3] > 1.0f)
                     {
-                        pbuf[ndpkt].ul64[0] = SCE_GIF_SET_TAG(1, SCE_GS_TRUE, SCE_GS_FALSE, 0, SCE_GIF_PACKED, 1);
-                        pbuf[ndpkt++].ul64[1] = SCE_GIF_PACKED_AD;
+                        tx0 = effdat[monochrome_mode + 0x2e].tex0;
+                    }
+                    else if (rs[j].rot[3] > 0.0f)
+                    {
+                        tx0 = effdat[monochrome_mode + 4].tex0;
+                    }
+                    else
+                    {
+                        tx0 = effdat[monochrome_mode + 2].tex0;
+                    }
 
-                        if (rs[j].rot[3] > 1.0f)
-                        {
-                            tx0 = effdat[monochrome_mode + 0x2e].tex0;
-                        }
-                        else if (rs[j].rot[3] > 0.0f)
-                        {
-                            tx0 = effdat[monochrome_mode + 4].tex0;
-                        }
-                        else
-                        {
-                            tx0 = effdat[monochrome_mode + 2].tex0;
-                        }
+                    pbuf[ndpkt].ul64[0] = tx0;
+                    pbuf[ndpkt++].ul64[1] = SCE_GS_TEX0_1;
 
-                        pbuf[ndpkt].ul64[0] = tx0;
-                        pbuf[ndpkt++].ul64[1] = SCE_GS_TEX0_1;
+                    pbuf[ndpkt].ul64[0] = SCE_GIF_SET_TAG(4, SCE_GS_TRUE, SCE_GS_TRUE, 92, SCE_GIF_PACKED, 3);
+                    pbuf[ndpkt++].ul64[1] = 0 \
+                        | SCE_GS_ST    << (4 * 0)
+                        | SCE_GS_RGBAQ << (4 * 1)
+                        | SCE_GS_XYZF2 << (4 * 2);
 
-                        pbuf[ndpkt].ul64[0] = SCE_GIF_SET_TAG(4, SCE_GS_TRUE, SCE_GS_TRUE, 92, SCE_GIF_PACKED, 3);
-                        pbuf[ndpkt++].ul64[1] = 0 \
-                            | SCE_GS_ST    << (4 * 0)
-                            | SCE_GS_RGBAQ << (4 * 1)
-                            | SCE_GS_XYZF2 << (4 * 2);
+                    for (i = 0;  i < 4; i++)
+                    {
+                        q = (1.0f / vtiw[j][i][3]);
 
-                        {
-                            static const int fan[6] = {0, 1, 2, 1, 3, 2};
-                            float render_buffer[6][12];
-                            float cr = MikuPan_ConvertScaleColor(rs[j].r);
-                            float cg = MikuPan_ConvertScaleColor(rs[j].g);
-                            float cb = MikuPan_ConvertScaleColor(rs[j].b);
-                            float ca = MikuPan_ConvertScaleColor(rs[j].alp);
+                        pbuf[ndpkt].fl32[0] = q * (i % 2 ? 0.98f : 0.02f);
+                        pbuf[ndpkt].fl32[1] = q * (i / 2 ? 0.98f : 0.02f);
+                        pbuf[ndpkt].fl32[2] = q;
+                        pbuf[ndpkt++].fl32[3] = 0;
 
-                            for (i = 0; i < 6; i++)
-                            {
-                                int v = fan[i];
+                        pbuf[ndpkt].ui32[0] = rs[j].r;
+                        pbuf[ndpkt].ui32[1] = rs[j].g;
+                        pbuf[ndpkt].ui32[2] = rs[j].b;
+                        pbuf[ndpkt++].ui32[3] = rs[j].alp;
 
-                                render_buffer[i][0] = v % 2 ? 0.98f : 0.02f;
-                                render_buffer[i][1] = v / 2 ? 0.98f : 0.02f;
-                                render_buffer[i][2] = 0.0f;
-                                render_buffer[i][3] = 0.0f;
-                                render_buffer[i][4] = cr;
-                                render_buffer[i][5] = cg;
-                                render_buffer[i][6] = cb;
-                                render_buffer[i][7] = ca;
-                                render_buffer[i][8] = fvec[j][v][0];
-                                render_buffer[i][9] = fvec[j][v][1];
-                                render_buffer[i][10] = fvec[j][v][2];
-                                render_buffer[i][11] = 1.0f;
-                            }
-
-                            MikuPan_RenderTexturedTriangles3DWithState(
-                                (sceGsTex0 *)&tx0, &render_buffer[0][0], 6, 0, MIKUPAN_GPU_BLEND_NORMAL);
-                        }
-
-                        for (i = 0;  i < 4; i++)
-                        {
-                            q = (1.0f / vtiw[j][i][3]);
-
-                            pbuf[ndpkt].fl32[0] = q * (i % 2 ? 0.98f : 0.02f);
-                            pbuf[ndpkt].fl32[1] = q * (i / 2 ? 0.98f : 0.02f);
-                            pbuf[ndpkt].fl32[2] = q;
-                            pbuf[ndpkt++].fl32[3] = 0;
-
-                            pbuf[ndpkt].ui32[0] = rs[j].r;
-                            pbuf[ndpkt].ui32[1] = rs[j].g;
-                            pbuf[ndpkt].ui32[2] = rs[j].b;
-                            pbuf[ndpkt++].ui32[3] = rs[j].alp;
-
-                            pbuf[ndpkt].ui32[0] = vtiw[j][i][0];
-                            pbuf[ndpkt].ui32[1] = vtiw[j][i][1];
-                            pbuf[ndpkt].ui32[2] = vtiw[j][i][2] * 16;
-                            pbuf[ndpkt++].ui32[3] = i > 1 ? 0 : 0x8000;
-                        }
+                        pbuf[ndpkt].ui32[0] = vtiw[j][i][0];
+                        pbuf[ndpkt].ui32[1] = vtiw[j][i][1];
+                        pbuf[ndpkt].ui32[2] = vtiw[j][i][2] * 16;
+                        pbuf[ndpkt++].ui32[3] = i > 1 ? 0 : 0x8000;
                     }
                 }
             }
@@ -868,11 +963,9 @@ void* CallFire3(void *pos, int type, u_char r, u_char g, u_char b, float scl, u_
 void SubFire1(EFFECT_CONT *ec)
 {
     sceVu0FMATRIX wlm;
-    sceVu0FMATRIX slm;
     sceVu0FMATRIX fslm;
     sceVu0IVECTOR ipos;
     sceVu0FVECTOR fpos;
-    sceVu0IVECTOR ivec[4];
     sceVu0FVECTOR fvec[4];
     sceVu0FVECTOR vpos;
     sceVu0FVECTOR vtw[4];
@@ -1014,46 +1107,28 @@ void SubFire1(EFFECT_CONT *ec)
     sceVu0TransMatrix(wlm, wlm, vpos);
 
     sceVu0MulMatrix(fslm, *(sceVu0FMATRIX*)MikuPan_GetWorldClipView(), wlm);
-    sceVu0MulMatrix(slm, SgWSMtx, wlm);
-
-    w = 0;
 
     for (i = 0; i < 4; i++)
     {
         sceVu0RotTransPersF(fvec[i], fslm, wpos[i], 0);
-        sceVu0RotTransPers(ivec[i], slm, wpos[i], 0);
-
-        if (0x8000 < ivec[i][0] - 0x4000U)
-        {
-            w = 1;
-        }
-
-        if (0x8000 < ivec[i][1] - 0x4000U)
-        {
-            w = 1;
-        }
-
-        if (0xfffff00 < ivec[i][2] - 0xffU)
-        {
-            w = 1;
-        }
     }
 
-    w = MikuPan_IsVisibleOnScreen(fvec);
+    w = EffectWorldQuadClipped(fvec, 4);
 
     if (w == 0)
     {
-        ipos[0] = (ivec[0][0] + ivec[3][0]) / 2;
-        ipos[1] = (ivec[0][1] - ivec[3][1]) * 0.3f + ivec[3][1];
-        ipos[2] = ec->z;
-        ipos[3] = 0;
-
         fpos[0] = (fvec[0][0] + fvec[3][0]) / 2;
         fpos[1] = (fvec[0][1] - fvec[3][1]) * 0.3f + fvec[3][1];
         fpos[2] = fvec[3][2];
         fpos[3] = 0;
 
-        f = (((ivec[3][1] - ivec[0][1]) / 2) < ((ivec[3][0] - ivec[0][0]) / 2) ? ((ivec[3][0] - ivec[0][0]) / 2) : ((ivec[3][1] - ivec[0][1]) / 2)) * 0.0625f;
+        float half_w;
+        float half_h;
+        float gl_w;
+        float gl_h;
+        MikuPan_GetFullScreenHalfExtent(&half_w, &half_h);
+        EffectNDCToGSSubPixel(ipos, fpos[0], fpos[1], half_w, half_h);
+        EffectNDCQuadSize(fvec[0], fvec[3], half_w, half_h, &gl_w, &gl_h);
 
         if (stop_effects == 0)
         {
@@ -1064,8 +1139,8 @@ void SubFire1(EFFECT_CONT *ec)
             rn = rnbk;
         }
 
-        SetEffSQITex(monochrome_mode + 0x16, ipos, fpos[2], 3, f * msch, f * msch, mrh, mgh, mbh, ((int)(rn / 2) + 5) * arate);
-        SetEffSQITex(monochrome_mode + 0x16, ipos, fpos[2], 3, f * msch * 0.5f, f * msch * 0.5f, mrh, mgh, mbh, (rn + 2) * arate);
+        SetEffSQITex(monochrome_mode + 0x16, ipos, fpos[2], 3, gl_w * msch, gl_h * msch, mrh, mgh, mbh, ((int)(rn / 2) + 5) * arate);
+        SetEffSQITex(monochrome_mode + 0x16, ipos, fpos[2], 3, gl_w * msch * 0.5f, gl_h * msch * 0.5f, mrh, mgh, mbh, (rn + 2) * arate);
 
         Reserve2DPacket(0x1000);
 
@@ -1188,11 +1263,9 @@ void SetHalo(EFFECT_CONT *ec)
 void SubHalo(float *p, int type, int textp, u_int z, u_char r, u_char g, u_char b, u_char alp, float sc)
 {
     sceVu0FMATRIX wlm;
-    sceVu0FMATRIX slm;
     sceVu0FMATRIX fslm;
     sceVu0IVECTOR ipos;
     sceVu0FVECTOR fpos;
-    sceVu0IVECTOR ivec[4];
     sceVu0FVECTOR fvec[4];
     sceVu0FVECTOR vpos;
     sceVu0FVECTOR vtw[4];
@@ -1205,7 +1278,6 @@ void SubHalo(float *p, int type, int textp, u_int z, u_char r, u_char g, u_char 
     static int rnbk = 0;
     static float scw = 25.0f;
     static float sch = 25.0f;
-    float f;
     float rot_x;
     float rot_y;
     int i;
@@ -1223,47 +1295,30 @@ void SubHalo(float *p, int type, int textp, u_int z, u_char r, u_char g, u_char 
     sceVu0RotMatrixX(wlm, wlm, rot_x);
     sceVu0RotMatrixY(wlm, wlm, rot_y);
     sceVu0TransMatrix(wlm, wlm, vpos);
-    sceVu0MulMatrix(slm, SgWSMtx, wlm);
 
     sceVu0MulMatrix(fslm, *(sceVu0FMATRIX*)MikuPan_GetWorldClipView(), wlm);
 
-    w = 0;
-
     for (i = 0; i < 4; i++)
     {
-        sceVu0RotTransPers(ivec[i], slm, wpos[i], 0);
         sceVu0RotTransPersF(fvec[i], fslm, wpos[i], 0);
-
-        if (0x5000 < ivec[i][0] - 0x5800U)
-        {
-            w = 1;
-        }
-
-        if (0x1c00 < ivec[i][1] - 0x7200U)
-        {
-            w = 1;
-        }
-
-        if (0xffff00 < ivec[i][2] - 0xffU)
-        {
-            w = 1;
-        }
     }
+
+    w = EffectWorldQuadClipped(fvec, 4);
 
     if (!w)
     {
-        ipos[0] = (ivec[0][0] + ivec[3][0]) / 2;
-        ipos[1] = (ivec[0][1] + ivec[3][1]) / 2;
-        ipos[2] = (ivec[0][2] + ivec[3][2]) / 2;
-        ipos[3] = 0;
-
         fpos[0] = (fvec[0][0] + fvec[3][0]) / 2;
         fpos[1] = (fvec[0][1] + fvec[3][1]) / 2;
         fpos[2] = (fvec[0][2] + fvec[3][2]) / 2;
         fpos[3] = 0;
 
-        n = (((ivec[3][1] - ivec[0][1]) / 2) < ((ivec[3][0] - ivec[0][0]) / 2) ? ((ivec[3][0] - ivec[0][0]) / 2) : ((ivec[3][1] - ivec[0][1]) / 2));
-        f = n * 0.0625f;
+        float half_w;
+        float half_h;
+        float gl_w;
+        float gl_h;
+        MikuPan_GetFullScreenHalfExtent(&half_w, &half_h);
+        EffectNDCToGSSubPixel(ipos, fpos[0], fpos[1], half_w, half_h);
+        EffectNDCQuadSize(fvec[0], fvec[3], half_w, half_h, &gl_w, &gl_h);
 
         if (stop_effects == 0)
         {
@@ -1283,8 +1338,8 @@ void SubHalo(float *p, int type, int textp, u_int z, u_char r, u_char g, u_char 
             rn = rnbk;
         }
 
-        SetEffSQITex((textp * 2 + 0x16) + monochrome_mode, ipos, fpos[2], 1, f * 2, f * 2, r, g, b, ((int)((rn / 2 + 7) * alp) / 100));
-        SetEffSQITex((textp * 2 + 0x16) + monochrome_mode, ipos, fpos[2], 1, f, f, r, g, b, ((int)((rn + 3) * alp) / 100));
+        SetEffSQITex((textp * 2 + 0x16) + monochrome_mode, ipos, fpos[2], 1, gl_w * 2, gl_h * 2, r, g, b, ((int)((rn / 2 + 7) * alp) / 100));
+        SetEffSQITex((textp * 2 + 0x16) + monochrome_mode, ipos, fpos[2], 1, gl_w, gl_h, r, g, b, ((int)((rn + 3) * alp) / 100));
     }
 }
 
@@ -1378,11 +1433,26 @@ int draw_distortion_particles(sceVu0FMATRIX *local_screen,
     p = (sceVu0FVECTOR *)particles;
     window_w = (float)MikuPan_GetWindowWidth();
     window_h = (float)MikuPan_GetWindowHeight();
+    float half_w = 0.0f;
+    float half_h = 0.0f;
     render_vertices = 0;
     depth_mode = MIKUPAN_DEPTH_LEQUAL;
     blend_mode = type != 13 ? MIKUPAN_GPU_BLEND_ADDITIVE
                             : MIKUPAN_GPU_BLEND_NORMAL;
-    can_render_gl = window_w > 0.0f && window_h > 0.0f;
+    const int gl_offsets_valid =
+        MikuPan_IsFiniteFloat(y_correction) &&
+        MikuPan_IsFiniteFloat(psize) &&
+        MikuPan_IsFiniteFloat(particle_size[0]) &&
+        MikuPan_IsFiniteFloat(particle_size[1]) &&
+        MikuPan_IsFiniteFloat(distortion_amount) &&
+        MikuPan_IsFiniteFloat(warp_add[0]) &&
+        MikuPan_IsFiniteFloat(warp_add[1]) &&
+        MikuPan_IsFiniteFloat(warp_add[2]);
+    can_render_gl = window_w > 0.0f && window_h > 0.0f && gl_offsets_valid;
+    if (can_render_gl)
+    {
+        MikuPan_GetFullScreenHalfExtent(&half_w, &half_h);
+    }
     distortion_tex0 = SCE_GS_SET_TEX0_1(0x1a40, 10, SCE_GS_PSMCT32, 10, 8, 0, SCE_GS_MODULATE, 0, SCE_GS_PSMCT32, 0, 0, 0);
 
     switch (type)
@@ -1511,7 +1581,8 @@ int draw_distortion_particles(sceVu0FMATRIX *local_screen,
             {
                 EffectTransformPoint(gl_clip_pos, gl_local_clip, p[0]);
 
-                gl_visible = (EffectGetClipFlags(gl_clip_pos) & 0x3f) == 0;
+                gl_visible = gl_clip_pos[3] > 0.0f &&
+                             (EffectGetClipFlags(gl_clip_pos) & 0x3f) == 0;
                 gl_z = gl_clip_pos[3] != 0.0f ? gl_clip_pos[2] / gl_clip_pos[3]
                                               : 0.0f;
             }
@@ -1551,8 +1622,20 @@ int draw_distortion_particles(sceVu0FMATRIX *local_screen,
                         0, 3, 4,
                         0, 4, 1,
                     };
-                    float dst_x[5] = { tmp[0], tmp[0], tmp[0] + vf9[0], tmp[0], tmp[0] - vf9[0] };
-                    float dst_y[5] = { tmp[1], tmp[1] - vf9[1], tmp[1], tmp[1] + vf9[1], tmp[1] };
+                    float gl_center_x = 2048.0f;
+                    float gl_center_y = 2048.0f;
+                    float gl_radius_x = 0.0f;
+                    float gl_radius_y = 0.0f;
+                    if (gl_clip_pos[3] > 0.0f)
+                    {
+                        const float inv_w = 1.0f / gl_clip_pos[3];
+                        gl_center_x = 2048.0f + gl_clip_pos[0] * inv_w * half_w;
+                        gl_center_y = 2048.0f - gl_clip_pos[1] * inv_w * half_h * 0.5f;
+                        gl_radius_x = fabsf(particle_size[0] * inv_w);
+                        gl_radius_y = fabsf(particle_size[1] * inv_w);
+                    }
+                    float dst_x[5] = { gl_center_x, gl_center_x, gl_center_x + gl_radius_x, gl_center_x, gl_center_x - gl_radius_x };
+                    float dst_y[5] = { gl_center_y, gl_center_y - gl_radius_y, gl_center_y, gl_center_y + gl_radius_y, gl_center_y };
                     float src_x[5] = {
                         dst_x[0] + warp_add[0],
                         dst_x[1] + warp_add[0],
@@ -1567,6 +1650,21 @@ int draw_distortion_particles(sceVu0FMATRIX *local_screen,
                         dst_y[3] + warp_add[1],
                         dst_y[4] + warp_add[1],
                     };
+                    int gl_particle_valid =
+                        MikuPan_IsFiniteFloat(gl_center_x) &&
+                        MikuPan_IsFiniteFloat(gl_center_y) &&
+                        MikuPan_IsFiniteFloat(gl_radius_x) &&
+                        MikuPan_IsFiniteFloat(gl_radius_y);
+                    for (int v = 0; v < 5; v++)
+                    {
+                        if (!MikuPan_IsFiniteFloat(dst_x[v]) ||
+                            !MikuPan_IsFiniteFloat(dst_y[v]) ||
+                            !MikuPan_IsFiniteFloat(src_x[v]) ||
+                            !MikuPan_IsFiniteFloat(src_y[v]))
+                        {
+                            gl_particle_valid = 0;
+                        }
+                    }
                     float cr;
                     float cg;
                     float cb;
@@ -1585,32 +1683,35 @@ int draw_distortion_particles(sceVu0FMATRIX *local_screen,
                     }
                     int k;
 
-                    for (k = 0; k < DISTORTION_PARTICLE_VERTICES; k++)
+                    if (gl_particle_valid)
                     {
-                        int v = fan[k];
-                        float alpha = v == 0 ? ca : 0.0f;
-
-                        if (dtex != 0)
+                        for (k = 0; k < DISTORTION_PARTICLE_VERTICES; k++)
                         {
-                            EffectWriteDistortionTexturedVertex(
-                                &textured_render_buffer[render_vertices][0],
-                                window_w, window_h,
-                                dst_x[v], dst_y[v],
-                                src_x[v], src_y[v],
-                                gl_z,
-                                cr, cg, cb, alpha);
-                        }
-                        else
-                        {
-                            EffectWriteDistortionUntexturedVertex(
-                                &untextured_render_buffer[render_vertices][0],
-                                window_w, window_h,
-                                dst_x[v], dst_y[v],
-                                gl_z,
-                                cr, cg, cb, alpha);
-                        }
+                            int v = fan[k];
+                            float alpha = v == 0 ? ca : 0.0f;
 
-                        render_vertices++;
+                            if (dtex != 0)
+                            {
+                                EffectWriteDistortionTexturedVertex(
+                                    &textured_render_buffer[render_vertices][0],
+                                    window_w, window_h,
+                                    dst_x[v], dst_y[v],
+                                    src_x[v], src_y[v],
+                                    gl_z,
+                                    cr, cg, cb, alpha);
+                            }
+                            else
+                            {
+                                EffectWriteDistortionUntexturedVertex(
+                                    &untextured_render_buffer[render_vertices][0],
+                                    window_w, window_h,
+                                    dst_x[v], dst_y[v],
+                                    gl_z,
+                                    cr, cg, cb, alpha);
+                            }
+
+                            render_vertices++;
+                        }
                     }
 
                 }
@@ -1937,15 +2038,17 @@ static void HeatHazeWorldMatrix(sceVu0FMATRIX world, float *pos, float *pos2)
 void SampleEnemyFire(const EFFECT_CONT *fire, const float (*uv)[2], float (*light)[3], int count)
 {
     const auto *haze = static_cast<const HEAT_HAZE *>(fire->pnt[3]);
-    if (!haze || !fire->pnt[0] || !fire->pnt[2] || camera.fov <= 0.0f ||
+    if (!haze || !fire->pnt[0] || !fire->pnt[2] ||
+        !MikuPan_IsFiniteFloat(camera.fov) || camera.fov <= 0.0f ||
         ingame_wrk.mode == INGAME_MODE_MENU || (ingame_wrk.stts & INGAME_STTS_DSP3D_OFF))
         return;
 
-    sceVu0FMATRIX world, local_clip, local_screen;
+    sceVu0FMATRIX world, local_clip;
     HeatHazeWorldMatrix(world, (float *)fire->pnt[0], (float *)fire->pnt[4]);
     sceVu0MulMatrix(local_clip, *(sceVu0FMATRIX*)MikuPan_GetWorldClipView(), world);
-    sceVu0MulMatrix(local_screen, SgWSMtx, world);
     const float size = *(const float *)fire->pnt[2] * enemy_fire_scale / camera.fov;
+    if (!MikuPan_IsFiniteFloat(size) || size <= 0.0f)
+        return;
     float half_w, half_h;
     MikuPan_GetFullScreenHalfExtent(&half_w, &half_h);
 
@@ -1954,18 +2057,16 @@ void SampleEnemyFire(const EFFECT_CONT *fire, const float (*uv)[2], float (*ligh
         if (particle.color[3] < 1.0f)
             continue;
 
-        sceVu0FVECTOR clip, projected;
+        sceVu0FVECTOR clip;
         EffectTransformPoint(clip, &local_clip, particle.position);
         if (clip[3] <= 0.0f || EffectGetClipFlags(clip))
             continue;
-        EffectTransformPoint(projected, &local_screen, particle.position);
-        if (projected[3] <= 0.0f || size <= 0.0f)
-            continue;
 
-        // GS Y is in fields. The half-height fan becomes square in frame pixels.
-        const float x = projected[0] / projected[3] - 2048.0f;
-        const float y = (projected[1] / projected[3] - 2048.0f) * 2.0f;
-        const float inv_radius = projected[3] / size;
+        // Sample the full-screen fan with the corrected WorldClipView NDC center.
+        const float inv_w = 1.0f / clip[3];
+        const float x = clip[0] * inv_w * half_w;
+        const float y = -clip[1] * inv_w * half_h;
+        const float inv_radius = clip[3] / size;
         const float alpha = EffectClampColor((int)particle.color[3]) / 128.0f;
         float rgb[3];
         const float gray = (particle.color[0] + particle.color[1] + particle.color[2]) / 3.0f;
@@ -1974,6 +2075,10 @@ void SampleEnemyFire(const EFFECT_CONT *fire, const float (*uv)[2], float (*ligh
 
         for (int i = 0; i < count; ++i)
         {
+            if (!MikuPan_IsFiniteFloat(uv[i][0]) ||
+                !MikuPan_IsFiniteFloat(uv[i][1]))
+                continue;
+
             const float dx = (2.0f * uv[i][0] - 1.0f) * half_w - x;
             const float dy = (2.0f * uv[i][1] - 1.0f) * half_h - y;
             // Barycentric weight of the centre in the four GS fan triangles.
@@ -2772,37 +2877,43 @@ void CheckItemEffect()
     if (1) // preprocessor variable? or just a new context to define and initialize variables?
     {
         int w;
-        sceVu0IVECTOR ivec;
-        sceVu0FVECTOR fvec;
-        sceVu0FMATRIX local_world;
-        sceVu0FMATRIX local_screen;
-        sceVu0FVECTOR itm_pos = { 0.0f, 0.0f, 0.0f, 1.0f };
+        sceVu0FVECTOR clip;
 
         for (i = 0; i < 24; i++)
         {
             if (item_heat_use[i] != -1)
             {
-                sceVu0UnitMatrix(local_world);
-
-                local_world[0][0] = local_world[1][1] = local_world[2][2] = 25.0f;
-
-                sceVu0TransMatrix(local_world, local_world, item_heat_pos[i]);
-                sceVu0MulMatrix(local_screen, SgWSMtx, local_world);
-                sceVu0RotTransPers(ivec, local_screen, itm_pos, 0);
+                sceVu0FVECTOR point = {
+                    item_heat_pos[i][0],
+                    item_heat_pos[i][1],
+                    item_heat_pos[i][2],
+                    1.0f,
+                };
+                sceVu0ApplyMatrix(
+                    clip,
+                    *(sceVu0FMATRIX *)MikuPan_GetWorldClipView(),
+                    point);
 
                 w = 0;
 
-                if (ivec[0] < 0x6800 || ivec[0] > 0x9800)
+                if (!(clip[3] > 0.00001f) || !MikuPan_IsFiniteFloat(clip[3]))
                 {
                     w = 1;
                 }
 
-                if (ivec[1] < 0x7500 || ivec[1] > 0x8b00)
-                {
-                    w = 1;
-                }
-
-                if (ivec[2] < 0xff || ivec[2] > 0xffffff)
+                const float inv_w = w ? 0.0f : 1.0f / clip[3];
+                const float ndc_x = clip[0] * inv_w;
+                const float ndc_y = clip[1] * inv_w;
+                const float ndc_z = clip[2] * inv_w;
+                if (!w && (!MikuPan_IsFiniteFloat(clip[0]) ||
+                           !MikuPan_IsFiniteFloat(clip[1]) ||
+                           !MikuPan_IsFiniteFloat(clip[2]) ||
+                           !MikuPan_IsFiniteFloat(ndc_x) ||
+                           !MikuPan_IsFiniteFloat(ndc_y) ||
+                           !MikuPan_IsFiniteFloat(ndc_z) ||
+                           ndc_x < -1.0f || ndc_x > 1.0f ||
+                           ndc_y < -1.0f || ndc_y > 1.0f ||
+                           ndc_z < -1.0f || ndc_z > 1.0f))
                 {
                     w = 1;
                 }
@@ -3694,6 +3805,7 @@ void SetSunshine(EFFECT_CONT *ec)
     };
 
     EFF_SUNSHINE eff_ray[6];
+    int gl_clip[6][8] = {};
     Q_WORDDATA pbh[1024];
 #ifdef MATCHING_DECOMP
     u_int *cnt_ptr;
@@ -3795,6 +3907,7 @@ void SetSunshine(EFFECT_CONT *ec)
 
     sceVu0RotTransPers(eff_ray[0].ipos[0], slm, eff_ray[0].fpos[0], 0);
     sceVu0RotTransPersF(gl_ray[0][0], gl_slm, eff_ray[0].fpos[0], 0);
+    gl_clip[0][0] = EffectWorldQuadClipped(&gl_ray[0][0], 1) == 0;
 
     n = 0;
 
@@ -3826,6 +3939,7 @@ void SetSunshine(EFFECT_CONT *ec)
         {
             sceVu0RotTransPers(eff_ray[i].ipos[j], slm, eff_ray[i].fpos[j], 1);
             sceVu0RotTransPersF(gl_ray[i][j], gl_slm, eff_ray[i].fpos[j], 0);
+            gl_clip[i][j] = EffectWorldQuadClipped(&gl_ray[i][j], 1) == 0;
 
             eff_ray[i].tq[j].fl32 = 1.0f / (eff_ray[i].ipos[j][3] == 0 ? 1.0f : (float)eff_ray[i].ipos[j][3]);
             eff_ray[i].ts[j].fl32 = eff_ray[i].ts[j].fl32 * eff_ray[i].tq[j].fl32;
@@ -3960,8 +4074,8 @@ void SetSunshine(EFFECT_CONT *ec)
         {
             for (j = 0; j < num; j++)
             {
-                int a = eff_ray[i].clip[j] && eff_ray[i + 1].clip[j] && eff_ray[i].clip[j + 1];
-                int b = eff_ray[i + 1].clip[j] && eff_ray[i].clip[j + 1] && eff_ray[i + 1].clip[j + 1];
+                int a = gl_clip[i][j] && gl_clip[i + 1][j] && gl_clip[i][j + 1];
+                int b = gl_clip[i + 1][j] && gl_clip[i][j + 1] && gl_clip[i + 1][j + 1];
 
                 if (a)
                 {
@@ -4146,28 +4260,12 @@ void SetDust(EFFECT_CONT *ec)
         sceVu0MulMatrix(slm, *(sceVu0FMATRIX*)MikuPan_GetWorldClipView(), wlm);
         //sceVu0MulMatrix(slm, SgWSMtx, wlm);
 
-        w = 0;
-
         for (i = 0; i < 4; i++)
         {
-            //sceVu0RotTransPers(eff_dust[n].ivec[i], slm, ppos[i], 0);
             sceVu0RotTransPersF(eff_dust[n].ivec[i], slm, ppos[i], 0);
-
-            if (eff_dust[n].ivec[i][0] < 0x4000 || eff_dust[n].ivec[i][0] > 0xc000)
-            {
-                //w = 1;
-            }
-
-            if (eff_dust[n].ivec[i][1] < 0x4000 || eff_dust[n].ivec[i][1] > 0xc000)
-            {
-                //w = 1;
-            }
-
-            if (eff_dust[n].ivec[i][2] < 0xff || eff_dust[n].ivec[i][2] > 0x00ffffff)
-            {
-                //w = 1;
-            }
         }
+
+        w = EffectWorldQuadClipped(eff_dust[n].ivec, 4);
 
         if (!w)
         {
@@ -4214,28 +4312,12 @@ void SetDust(EFFECT_CONT *ec)
         sceVu0MulMatrix(slm, *(sceVu0FMATRIX*)MikuPan_GetWorldClipView(), wlm);
         //sceVu0MulMatrix(slm, SgWSMtx, wlm);
 
-        w = 0;
-
         for (i = 0; i < 4; i++)
         {
-            //sceVu0RotTransPers(eff_dust[n].ivec[i], slm, ppos[i], 0);
             sceVu0RotTransPersF(eff_dust[n].ivec[i], slm, ppos[i], 0);
-
-            if (eff_dust[n].ivec[i][0] < 0x4000 || eff_dust[n].ivec[i][0] > 0xc000)
-            {
-                //w = 1;
-            }
-
-            if (eff_dust[n].ivec[i][1] < 0x4000 || eff_dust[n].ivec[i][1] > 0xc000)
-            {
-                //w = 1;
-            }
-
-            if (eff_dust[n].ivec[i][2] < 0xff || eff_dust[n].ivec[i][2] > 0x00ffffff)
-            {
-                //w = 1;
-            }
         }
+
+        w = EffectWorldQuadClipped(eff_dust[n].ivec, 4);
 
         if (!w)
         {
@@ -4548,51 +4630,69 @@ void SetWaterdrop(EFFECT_CONT *ec)
         }
     }
 
-    if (w)
-    {
-        ec->cnt = wdnwait;
-        ec->dat.fl32[3] = wdcnt;
-
-        return;
-    }
+    int gl_clip = EffectWorldQuadClipped(fvec, 4);
 
     th = effdat[monochrome_mode + 52].h * 16;
     tw = effdat[monochrome_mode + 52].w * 16;
     tx0 = effdat[monochrome_mode + 52].tex0;
 
-    Reserve2DPacket(0x1000);
+    if (!w)
+    {
+        Reserve2DPacket(0x1000);
 
-    c = ndpkt;
+        c = ndpkt;
 
-    pbuf[ndpkt++].ul128 = u_long128_from_u64(0);
+        pbuf[ndpkt++].ul128 = u_long128_from_u64(0);
 
-    pbuf[ndpkt].ul64[0] = SCE_GIF_SET_TAG(6, SCE_GS_TRUE, SCE_GS_FALSE, 0, SCE_GIF_PACKED, 1);
-    pbuf[ndpkt++].ul64[1] = SCE_GIF_PACKED_AD;
+        pbuf[ndpkt].ul64[0] = SCE_GIF_SET_TAG(6, SCE_GS_TRUE, SCE_GS_FALSE, 0, SCE_GIF_PACKED, 1);
+        pbuf[ndpkt++].ul64[1] = SCE_GIF_PACKED_AD;
 
-    pbuf[ndpkt].ul64[0] = 0;
-    pbuf[ndpkt++].ul64[1] = SCE_GS_TEXFLUSH;
+        pbuf[ndpkt].ul64[0] = 0;
+        pbuf[ndpkt++].ul64[1] = SCE_GS_TEXFLUSH;
 
-    pbuf[ndpkt].ul64[0] = tx0;
-    pbuf[ndpkt++].ul64[1] = SCE_GS_TEX0_1;
+        pbuf[ndpkt].ul64[0] = tx0;
+        pbuf[ndpkt++].ul64[1] = SCE_GS_TEX0_1;
 
-    pbuf[ndpkt].ul64[0] = SCE_GS_SET_TEX1_1(1, 0, SCE_GS_LINEAR, SCE_GS_LINEAR_MIPMAP_LINEAR, 0, 0, 0);
-    pbuf[ndpkt++].ul64[1] = SCE_GS_TEX1_1;
+        pbuf[ndpkt].ul64[0] = SCE_GS_SET_TEX1_1(1, 0, SCE_GS_LINEAR, SCE_GS_LINEAR_MIPMAP_LINEAR, 0, 0, 0);
+        pbuf[ndpkt++].ul64[1] = SCE_GS_TEX1_1;
 
-    pbuf[ndpkt].ul64[0] = SCE_GS_SET_ZBUF_1(0x8c, SCE_GS_PSMCT24, 0);
-    pbuf[ndpkt++].ul64[1] = SCE_GS_ZBUF_1;
+        pbuf[ndpkt].ul64[0] = SCE_GS_SET_ZBUF_1(0x8c, SCE_GS_PSMCT24, 0);
+        pbuf[ndpkt++].ul64[1] = SCE_GS_ZBUF_1;
 
-    pbuf[ndpkt].ul64[0] = SCE_GS_SET_ALPHA_1(SCE_GS_ALPHA_CS, SCE_GS_ALPHA_ZERO, SCE_GS_ALPHA_AS, SCE_GS_ALPHA_CD, 0);
-    pbuf[ndpkt++].ul64[1] = SCE_GS_ALPHA_1;
+        pbuf[ndpkt].ul64[0] = SCE_GS_SET_ALPHA_1(SCE_GS_ALPHA_CS, SCE_GS_ALPHA_ZERO, SCE_GS_ALPHA_AS, SCE_GS_ALPHA_CD, 0);
+        pbuf[ndpkt++].ul64[1] = SCE_GS_ALPHA_1;
 
-    pbuf[ndpkt].ul64[0] = SCE_GS_SET_TEST_1(1, SCE_GS_ALPHA_GREATER, 0, SCE_GS_AFAIL_KEEP, 0, 0, 1, SCE_GS_DEPTH_GEQUAL);
-    pbuf[ndpkt++].ul64[1] = SCE_GS_TEST_1;
+        pbuf[ndpkt].ul64[0] = SCE_GS_SET_TEST_1(1, SCE_GS_ALPHA_GREATER, 0, SCE_GS_AFAIL_KEEP, 0, 0, 1, SCE_GS_DEPTH_GEQUAL);
+        pbuf[ndpkt++].ul64[1] = SCE_GS_TEST_1;
 
-    pbuf[ndpkt].ul64[0] = SCE_GIF_SET_TAG(4, SCE_GS_TRUE, SCE_GS_TRUE, 348, SCE_GIF_PACKED, 3);
-    pbuf[ndpkt++].ul64[1] = 0 \
-                    | SCE_GS_RGBAQ << (4 * 0)
-                    | SCE_GS_UV    << (4 * 1)
-                    | SCE_GS_XYZF2 << (4 * 2);
+        pbuf[ndpkt].ul64[0] = SCE_GIF_SET_TAG(4, SCE_GS_TRUE, SCE_GS_TRUE, 348, SCE_GIF_PACKED, 3);
+        pbuf[ndpkt++].ul64[1] = 0 \
+                        | SCE_GS_RGBAQ << (4 * 0)
+                        | SCE_GS_UV    << (4 * 1)
+                        | SCE_GS_XYZF2 << (4 * 2);
 
+        for (i = 0; i < 4; i++)
+        {
+            pbuf[ndpkt].ui32[0] = r;
+            pbuf[ndpkt].ui32[1] = g;
+            pbuf[ndpkt].ui32[2] = b;
+            pbuf[ndpkt++].ui32[3] = 0x20;
+
+            pbuf[ndpkt].ui32[0] = (i & 1) != 0 ? tw - 8 : 8;
+            pbuf[ndpkt].ui32[1] = (i / 2) == 0 ? th - 8 : 8;
+            pbuf[ndpkt].ui32[2] = 0;
+            pbuf[ndpkt++].ui32[3] = 0;
+
+            pbuf[ndpkt].ui32[0] = ivec[i][0];
+            pbuf[ndpkt].ui32[1] = ivec[i][1];
+            pbuf[ndpkt].ui32[2] = ivec[i][2];
+            pbuf[ndpkt++].ui32[3] = i > 1 ? 0 : 0x8000;
+        }
+
+        pbuf[c].ui32[0] = ndpkt + DMAend - c - 1;
+    }
+
+    if (gl_clip == 0)
     {
         float render_buffer[4][12];
 
@@ -4616,26 +4716,6 @@ void SetWaterdrop(EFFECT_CONT *ec)
 
         MikuPan_RenderSprite3D((sceGsTex0 *)&tx0, &render_buffer[0][0]);
     }
-
-    for (i = 0; i < 4; i++)
-    {
-        pbuf[ndpkt].ui32[0] = r;
-        pbuf[ndpkt].ui32[1] = g;
-        pbuf[ndpkt].ui32[2] = b;
-        pbuf[ndpkt++].ui32[3] = 0x20;
-
-        pbuf[ndpkt].ui32[0] = (i & 1) != 0 ? tw - 8 : 8;
-        pbuf[ndpkt].ui32[1] = (i / 2) == 0 ? th - 8 : 8;
-        pbuf[ndpkt].ui32[2] = 0;
-        pbuf[ndpkt++].ui32[3] = 0;
-
-        pbuf[ndpkt].ui32[0] = ivec[i][0];
-        pbuf[ndpkt].ui32[1] = ivec[i][1];
-        pbuf[ndpkt].ui32[2] = ivec[i][2];
-        pbuf[ndpkt++].ui32[3] = i > 1 ? 0 : 0x8000;
-    }
-
-    pbuf[c].ui32[0] = ndpkt + DMAend - c - 1;
 
     ec->cnt = wdnwait;
     ec->dat.fl32[3] = wdcnt;
@@ -4839,6 +4919,7 @@ void RunLeafSub(EFF_LEAF *lep)
     int so[16];
     int leaf_num;
     int disp[32];
+    int gl_disp[32];
     float grv1y = 3.0f;
     float mphs = 0.3f;
     u_char rr;
@@ -4972,6 +5053,7 @@ void RunLeafSub(EFF_LEAF *lep)
         }
 
         disp[i] = !w;
+        gl_disp[i] = EffectWorldQuadClipped(gl_pos[i], 4) == 0;
     }
 
     j = 0;
@@ -5050,43 +5132,29 @@ void RunLeafSub(EFF_LEAF *lep)
         {
             k = so[j];
 
+            if (monochrome_mode != 0)
+            {
+                gg = (elo[k].r + elo[k].g + elo[k].b) / 3;
+                bb = gg;
+                rr = gg;
+            }
+            else
+            {
+                rr = elo[k].r;
+                gg = elo[k].g;
+                bb = elo[k].b;
+            }
+
             if (disp[k] != 0)
             {
-                float render_buffer[4][12];
-                float cr;
-                float cg;
-                float cb;
-                float ca;
-
                 pbuf[ndpkt].ul64[0] = SCE_GIF_SET_TAG(4, SCE_GS_TRUE, SCE_GS_TRUE, SCE_GS_SET_PRIM(SCE_GS_PRIM_TRISTRIP, 1, 1, 0, 1, 0, 1, 0, 0), SCE_GIF_PACKED, 3);
                 pbuf[ndpkt++].ul64[1] = 0 \
                     | SCE_GS_RGBAQ << (4 * 0)
                     | SCE_GS_UV    << (4 * 1)
                     | SCE_GS_XYZF2 << (4 * 2);
 
-                if (monochrome_mode != 0)
-                {
-                    gg = (elo[k].r + elo[k].g + elo[k].b) / 3;
-                    bb = gg;
-                    rr = gg;
-                }
-                else
-                {
-                    rr = elo[k].r;
-                    gg = elo[k].g;
-                    bb = elo[k].b;
-                }
-
-                cr = MikuPan_ConvertScaleColor(rr);
-                cg = MikuPan_ConvertScaleColor(gg);
-                cb = MikuPan_ConvertScaleColor(bb);
-                ca = MikuPan_ConvertScaleColor(elo[k].a);
-
                 for (i = 0; i < 4; i++)
                 {
-                    float u = (float)(i & 1 ? tw - 8 : 8) / (float)tw;
-                    float v = (float)(i / 2 ? th - 8 : 8) / (float)th;
-
                     pbuf[ndpkt].ui32[0] = rr;
                     pbuf[ndpkt].ui32[1] = gg;
                     pbuf[ndpkt].ui32[2] = bb;
@@ -5101,6 +5169,21 @@ void RunLeafSub(EFF_LEAF *lep)
                     pbuf[ndpkt].ui32[1] = ivec[k][i][1];
                     pbuf[ndpkt].ui32[2] = ivec[k][i][2];
                     pbuf[ndpkt++].ui32[3] = i > 1 ? 0 : 0x8000;
+                }
+            }
+
+            if (gl_disp[k] != 0)
+            {
+                float render_buffer[4][12];
+                float cr = MikuPan_ConvertScaleColor(rr);
+                float cg = MikuPan_ConvertScaleColor(gg);
+                float cb = MikuPan_ConvertScaleColor(bb);
+                float ca = MikuPan_ConvertScaleColor(elo[k].a);
+
+                for (i = 0; i < 4; i++)
+                {
+                    float u = (float)(i & 1 ? tw - 8 : 8) / (float)tw;
+                    float v = (float)(i / 2 ? th - 8 : 8) / (float)th;
 
                     EffectWriteTexturedVertex(&render_buffer[i][0],
                         u, v, cr, cg, cb, ca, gl_pos[k][i]);
@@ -5180,6 +5263,8 @@ u_char SetCanalSub(int no, float *mpos)
     sceVu0FMATRIX gl_slm;
     sceVu0FVECTOR rw1_gl[275];
     sceVu0FVECTOR rw2_gl[15];
+    u_char rw1_gl_clip[275];
+    u_char rw2_gl_clip[15];
     sceVu0IVECTOR c0;
     sceVu0FVECTOR c1;
     sceVu0FVECTOR sufcol;
@@ -5335,6 +5420,10 @@ u_char SetCanalSub(int no, float *mpos)
 
     sceVu0RotTransPersN(rw1.vtiw, rw1.slm, rw1.vt, rw1.vnumw * rw1.vnumh, 1);
     sceVu0RotTransPersNF(rw1_gl, gl_slm, rw1.vt, rw1.vnumw * rw1.vnumh, 0);
+    for (i = 0; i < rw1.vnumw * rw1.vnumh; i++)
+    {
+        rw1_gl_clip[i] = EffectWorldQuadClipped(&rw1_gl[i], 1) == 0;
+    }
 
     j = rw1.pnumw + 1;
     m = rw1.vnumw * rw1.vnumh;
@@ -5435,6 +5524,10 @@ u_char SetCanalSub(int no, float *mpos)
 
     sceVu0RotTransPersN(rw2.vtiw, rw2.slm, rw2.vt, rw2.vnumw * rw2.vnumh, 1);
     sceVu0RotTransPersNF(rw2_gl, gl_slm, rw2.vt, rw2.vnumw * rw2.vnumh, 0);
+    for (i = 0; i < rw2.vnumw * rw2.vnumh; i++)
+    {
+        rw2_gl_clip[i] = EffectWorldQuadClipped(&rw2_gl[i], 1) == 0;
+    }
 
     for (i = 0; i < rw2.vnumw * rw2.vnumh; i++)
     {
@@ -5478,14 +5571,14 @@ u_char SetCanalSub(int no, float *mpos)
                 int v01 = v00 + rw1.vnumw;
                 int v11 = v01 + 1;
 
-                if (rw1.clip[v00] && rw1.clip[v01] && rw1.clip[v10])
+                if (rw1_gl_clip[v00] && rw1_gl_clip[v01] && rw1_gl_clip[v10])
                 {
                     EffectWriteWaterVertex(&water_buffer[out++][0], rw1.tx[v00], rw1.ty[v00], tex_w, tex_h, rw1.col[v00][0], rw1.col[v00][1], rw1.col[v00][2], 0x38, rw1.fg[v00], 0x13, 0x13, 0x14, rw1_gl[v00]);
                     EffectWriteWaterVertex(&water_buffer[out++][0], rw1.tx[v01], rw1.ty[v01], tex_w, tex_h, rw1.col[v01][0], rw1.col[v01][1], rw1.col[v01][2], 0x38, rw1.fg[v01], 0x13, 0x13, 0x14, rw1_gl[v01]);
                     EffectWriteWaterVertex(&water_buffer[out++][0], rw1.tx[v10], rw1.ty[v10], tex_w, tex_h, rw1.col[v10][0], rw1.col[v10][1], rw1.col[v10][2], 0x38, rw1.fg[v10], 0x13, 0x13, 0x14, rw1_gl[v10]);
                 }
 
-                if (rw1.clip[v01] && rw1.clip[v10] && rw1.clip[v11])
+                if (rw1_gl_clip[v01] && rw1_gl_clip[v10] && rw1_gl_clip[v11])
                 {
                     EffectWriteWaterVertex(&water_buffer[out++][0], rw1.tx[v01], rw1.ty[v01], tex_w, tex_h, rw1.col[v01][0], rw1.col[v01][1], rw1.col[v01][2], 0x38, rw1.fg[v01], 0x13, 0x13, 0x14, rw1_gl[v01]);
                     EffectWriteWaterVertex(&water_buffer[out++][0], rw1.tx[v10], rw1.ty[v10], tex_w, tex_h, rw1.col[v10][0], rw1.col[v10][1], rw1.col[v10][2], 0x38, rw1.fg[v10], 0x13, 0x13, 0x14, rw1_gl[v10]);
@@ -5509,14 +5602,14 @@ u_char SetCanalSub(int no, float *mpos)
                     int v01 = v00 + rw2.vnumw;
                     int v11 = v01 + 1;
 
-                    if (rw2.clip[v00] && rw2.clip[v01] && rw2.clip[v10])
+                    if (rw2_gl_clip[v00] && rw2_gl_clip[v01] && rw2_gl_clip[v10])
                     {
                         EffectWriteWaterVertex(&water_buffer[out++][0], rw2.tx[v00], rw2.ty[v00], tex_w, tex_h, 0x80, 0x80, 0x80, 0x30, rw2.fg[v00], 0x13, 0x13, 0x14, rw2_gl[v00]);
                         EffectWriteWaterVertex(&water_buffer[out++][0], rw2.tx[v01], rw2.ty[v01], tex_w, tex_h, 0x80, 0x80, 0x80, 0x30, rw2.fg[v01], 0x13, 0x13, 0x14, rw2_gl[v01]);
                         EffectWriteWaterVertex(&water_buffer[out++][0], rw2.tx[v10], rw2.ty[v10], tex_w, tex_h, 0x80, 0x80, 0x80, 0x30, rw2.fg[v10], 0x13, 0x13, 0x14, rw2_gl[v10]);
                     }
 
-                    if (rw2.clip[v01] && rw2.clip[v10] && rw2.clip[v11])
+                    if (rw2_gl_clip[v01] && rw2_gl_clip[v10] && rw2_gl_clip[v11])
                     {
                         EffectWriteWaterVertex(&water_buffer[out++][0], rw2.tx[v01], rw2.ty[v01], tex_w, tex_h, 0x80, 0x80, 0x80, 0x30, rw2.fg[v01], 0x13, 0x13, 0x14, rw2_gl[v01]);
                         EffectWriteWaterVertex(&water_buffer[out++][0], rw2.tx[v10], rw2.ty[v10], tex_w, tex_h, 0x80, 0x80, 0x80, 0x30, rw2.fg[v10], 0x13, 0x13, 0x14, rw2_gl[v10]);
@@ -5906,11 +5999,9 @@ void SetCanal()
 void SetGlowOfAFirefly(float *p, float sc, u_char r1, u_char g1, u_char b1, u_char r2, u_char g2, u_char b2, u_char alp)
 {
     sceVu0FMATRIX wlm;
-    sceVu0FMATRIX slm;
     sceVu0FMATRIX fslm;
     sceVu0IVECTOR ipos;
     sceVu0FVECTOR fpos;
-    sceVu0IVECTOR ivec[4];
     sceVu0FVECTOR fvec[4];
     sceVu0FVECTOR vpos;
     sceVu0FVECTOR vtw[4];
@@ -5920,7 +6011,6 @@ void SetGlowOfAFirefly(float *p, float sc, u_char r1, u_char g1, u_char b1, u_ch
         {-1.0f, -1.0f, 0.0f, 1.0f},
         {+1.0f, -1.0f, 0.0f, 1.0f},
     };
-    float f;
     float rot_x;
     float rot_y;
     int i;
@@ -5936,52 +6026,34 @@ void SetGlowOfAFirefly(float *p, float sc, u_char r1, u_char g1, u_char b1, u_ch
     sceVu0RotMatrixX(wlm, wlm, rot_x);
     sceVu0RotMatrixY(wlm, wlm, rot_y);
     sceVu0TransMatrix(wlm, wlm, vpos);
-    sceVu0MulMatrix(slm, SgWSMtx, wlm);
     sceVu0MulMatrix(fslm, *(sceVu0FMATRIX*)MikuPan_GetWorldClipView(), wlm);
-
-    w = 0;
 
     for (i = 0; i < 4; i++)
     {
-        sceVu0RotTransPers(ivec[i], slm, wpos[i], 0);
         sceVu0RotTransPersF(fvec[i], fslm, wpos[i], 0);
-
-        if (0x5000 < ivec[i][0] - 0x5800U)
-        {
-            w = 1;
-        }
-
-        if (0x1c00 < ivec[i][1] - 0x7200U)
-        {
-            w = 1;
-        }
-
-        if (0xffff00 < ivec[i][2] - 0xffU)
-        {
-            w = 1;
-        }
     }
+
+    w = EffectWorldQuadClipped(fvec, 4);
 
     if (!w)
     {
-
-        ipos[0] = (ivec[0][0] + ivec[3][0]) / 2;
-        ipos[1] = (ivec[0][1] + ivec[3][1]) / 2;
-        ipos[2] = (ivec[0][2] + ivec[3][2]) / 2;
-        ipos[3] = 0;
-
         fpos[0] = (fvec[0][0] + fvec[3][0]) / 2;
         fpos[1] = (fvec[0][1] + fvec[3][1]) / 2;
         fpos[2] = (fvec[0][2] + fvec[3][2]) / 2;
         fpos[3] = 0.0f;
 
-        n = (((ivec[3][1] - ivec[0][1]) / 2) < ((ivec[3][0] - ivec[0][0]) / 2) ? ((ivec[3][0] - ivec[0][0]) / 2) : ((ivec[3][1] - ivec[0][1]) / 2));
-        f = n * 0.0625f;
+        float half_w;
+        float half_h;
+        float gl_w;
+        float gl_h;
+        MikuPan_GetFullScreenHalfExtent(&half_w, &half_h);
+        EffectNDCToGSSubPixel(ipos, fpos[0], fpos[1], half_w, half_h);
+        EffectNDCQuadSize(fvec[0], fvec[3], half_w, half_h, &gl_w, &gl_h);
 
         n = alp;
 
-        SetEffSQITex(24, ipos, fpos[2], 1, f * 7.0f, f * 7.0f, r1, g1, b1, n / 4);
-        SetEffSQITex(24, ipos, fpos[2], 1, f, f, r2, g2, b2, n);
+        SetEffSQITex(24, ipos, fpos[2], 1, gl_w * 7.0f, gl_h * 7.0f, r1, g1, b1, n / 4);
+        SetEffSQITex(24, ipos, fpos[2], 1, gl_w, gl_h, r2, g2, b2, n);
     }
 }
 
@@ -6155,12 +6227,14 @@ void SetSky()
     float l;
     sceVu0FVECTOR ivec;
     //sceVu0IVECTOR ivec;
+    sceVu0IVECTOR gs_ivec;
     sceVu0FVECTOR cpos;
     sceVu0FVECTOR rot;
     float length;
     float height;
     float sc_speed;
-    int clip;
+    int gl_visible;
+    int gs_visible;
     int clpx2;
     int clpy2;
     u_int clpz2;
@@ -6195,6 +6269,8 @@ void SetSky()
     float ndc_2[2];
     float ndc_clamp[2];
     float color;
+    float half_w;
+    float half_h;
     const float win_w = (float)MikuPan_GetWindowWidth();
     const float win_h = (float)MikuPan_GetWindowHeight();
 
@@ -6223,48 +6299,38 @@ void SetSky()
         cpos[3] = 1.0f;
 
         sceVu0RotTransPersF(ivec, *(sceVu0FMATRIX*)MikuPan_GetWorldClipView(), cpos, 0);
-        //sceVu0RotTransPers(ivec, SgWSMtx, cpos, 0);
+        gl_visible = EffectWorldQuadClipped(&ivec, 1) == 0;
 
-        clip = 0;
-
-        if (ivec[0] < 0x4000 || clpx2 < ivec[0])
+        sceVu0RotTransPers(gs_ivec, SgWSMtx, cpos, 0);
+        gs_visible = 1;
+        if (gs_ivec[0] < 0x4000 || gs_ivec[0] > clpx2)
         {
-            clip = 1;
+            gs_visible = 0;
+        }
+        if (gs_ivec[1] < 0x7800 || gs_ivec[1] > clpy2)
+        {
+            gs_visible = 0;
+        }
+        if ((gs_ivec[2] >= 0 && gs_ivec[2] < 0xf) || gs_ivec[2] > clpz2)
+        {
+            gs_visible = 0;
         }
 
-        if (ivec[1] < 0x7800 || clpy2 < ivec[1])
-        {
-            clip = 1;
-        }
-        if ((ivec[2] >= 0 && ivec[2] < 0xf) || ivec[2] > clpz2)
-        {
-            clip = 1;
-        }
-
-        if (!clip)
+        if (gl_visible || gs_visible)
         {
             GetTrgtRot(camera.p, camera.i, rot, 2);
-
-            hori = (int)((1.0f - ivec[1]) * (PS2_CENTER_Y * 0.5f));
-            hline = hori < 128 ? 128 : (352 < hori ? 352 : hori);
 
             height = (rot[1] * 256.0f) * sc_speed / PI;
             while (height <    0.0f) height += 256.0f;
             while (height >= 256.0f) height -= 256.0f;
 
-            x1 = 0x6c00;
-            x2 = 0x9400;
-
-            y1 = (u_int)((1936.0f + (float)hori) * 16.0f);
-            y2 = (u_int)((1936.0f + (float)(hori - hline)) * 16.0f);
-
-            { // MACRO ?
-            sceVu0IVECTOR ivec = {0};
-            ((float *)ivec)[0] = height;
-            ((float *)ivec)[1] = height + 639.0f;
-            _ftoi4(ivec, (float *)ivec);
-            u1 = ivec[0];
-            u2 = ivec[1];
+            {
+                sceVu0IVECTOR stq = {0};
+                ((float *)stq)[0] = height;
+                ((float *)stq)[1] = height + 639.0f;
+                _ftoi4(stq, (float *)stq);
+                u1 = stq[0];
+                u2 = stq[1];
             }
 
             sky_tex = monochrome_mode + 50;
@@ -6284,116 +6350,136 @@ void SetSky()
             uv_pad = viewport_scale > 0.0f ? ((viewport_x / viewport_scale) * ((uv_u2 - uv_u1) / PS2_RESOLUTION_X_FLOAT)) : 0.0f;
             uv_u_left = uv_u1 - uv_pad;
             uv_u_right = uv_u2 + uv_pad;
-            sky_v_pixels = hline < (int)tex_h ? hline : (int)tex_h;
             uv_v_edge = (tex_h - 0.5f) / tex_h;
-            uv_v_clamp = (float)sky_v_pixels / tex_h;
+            MikuPan_GetFullScreenHalfExtent(&half_w, &half_h);
+            (void)half_w;
+            color = (float)0x40 / 128.0f;
 
-            if (uv_v_clamp >= 1.0f)
+            if (gs_visible)
             {
-                uv_v_clamp = uv_v_edge;
+                int gs_hori = (int)((float)gs_ivec[1] / 16.0f - (2048.0f - PS2_CENTER_Y * 0.5f));
+                int gs_hline = gs_hori < 128 ? 128 : (352 < gs_hori ? 352 : gs_hori);
+                int gs_v_pixels = gs_hline < (int)tex_h ? gs_hline : (int)tex_h;
+
+                x1 = 0x6c00;
+                x2 = 0x9400;
+                y1 = (u_int)gs_ivec[1];
+                y2 = (u_int)(gs_ivec[1] - gs_hline * 16);
+                y_clamp = (u_int)(gs_ivec[1] - gs_v_pixels * 16);
+
+                Reserve2DPacket(0x1000);
+
+                c = ndpkt;
+
+                pbuf[ndpkt].ul128 = u_long128_from_u64(0);
+
+                pbuf[ndpkt++].ui32[0] = DMAend;
+
+                pbuf[ndpkt].ul64[0] = SCE_GIF_SET_TAG(7, SCE_GS_TRUE, SCE_GS_FALSE, 0, SCE_GIF_PACKED, 1);
+                pbuf[ndpkt++].ul64[1] = SCE_GIF_PACKED_AD;
+
+                pbuf[ndpkt].ul64[0] = 0;
+                pbuf[ndpkt++].ul64[1] = SCE_GS_TEXFLUSH;
+
+                pbuf[ndpkt].ul64[0] = effdat[sky_tex].tex0;
+                pbuf[ndpkt++].ul64[1] = SCE_GS_TEX0_1;
+
+                pbuf[ndpkt].ul64[0] = SCE_GS_SET_TEX1_1(1, 0, SCE_GS_LINEAR, SCE_GS_LINEAR_MIPMAP_LINEAR, 0, 0, 0);
+                pbuf[ndpkt++].ul64[1] = SCE_GS_TEX1_1;
+
+                pbuf[ndpkt].ul64[0] = SCE_GS_SET_ZBUF_1(0x8c, SCE_GS_PSMCT24, 0);
+                pbuf[ndpkt++].ul64[1] = SCE_GS_ZBUF_1;
+
+                pbuf[ndpkt].ul64[0] = SCE_GS_SET_ALPHA_1(SCE_GS_ALPHA_CS, SCE_GS_ALPHA_CD, SCE_GS_ALPHA_AS, SCE_GS_ALPHA_CD, 0);
+                pbuf[ndpkt++].ul64[1] = SCE_GS_ALPHA_1;
+
+                pbuf[ndpkt].ul64[0] = SCE_GS_SET_TEST_1(1, SCE_GS_ALPHA_GREATER, 0, SCE_GS_AFAIL_KEEP, 0, 0, 1, SCE_GS_DEPTH_GEQUAL);
+                pbuf[ndpkt++].ul64[1] = SCE_GS_TEST_1;
+
+                pbuf[ndpkt].ul64[0] = SCE_GS_SET_CLAMP_1(SCE_GS_REPEAT, SCE_GS_CLAMP, 0, 0, 0, 0);
+                pbuf[ndpkt++].ul64[1] = SCE_GS_CLAMP_1;
+
+                pbuf[ndpkt].ul64[0] = SCE_GIF_SET_TAG(1, SCE_GS_TRUE, SCE_GS_TRUE, 342, SCE_GIF_PACKED, 5);
+                pbuf[ndpkt++].ul64[1] = 0 \
+                    | SCE_GS_RGBAQ << (4 * 0)
+                    | SCE_GS_UV    << (4 * 1)
+                    | SCE_GS_XYZF2 << (4 * 2)
+                    | SCE_GS_UV    << (4 * 3)
+                    | SCE_GS_XYZF2 << (4 * 4);
+
+                /// RGBA
+                pbuf[ndpkt].ui32[0] = 0x40;
+                pbuf[ndpkt].ui32[1] = 0x40;
+                pbuf[ndpkt].ui32[2] = 0x40;
+                pbuf[ndpkt++].ui32[3] = 0x80;
+
+                /// UV
+                pbuf[ndpkt].ui32[0] = u1;
+                pbuf[ndpkt].ui32[1] = 0;
+                pbuf[ndpkt].ui32[2] = 0;
+                pbuf[ndpkt++].ui32[3] = 0;
+
+                /// XYZF2
+                pbuf[ndpkt].ui32[0] = x1;
+                pbuf[ndpkt].ui32[1] = y1;
+                pbuf[ndpkt].ui32[2] = 0;
+                pbuf[ndpkt++].ui32[3] = 0x8000;
+
+                /// UV
+                pbuf[ndpkt].ui32[0] = u2;
+                pbuf[ndpkt].ui32[1] = gs_hline * 16;
+                pbuf[ndpkt].ui32[2] = 0;
+                pbuf[ndpkt++].ui32[3] = 0;
+
+                /// XYZF2
+                pbuf[ndpkt].ui32[0] = x2;
+                pbuf[ndpkt].ui32[1] = y2;
+                pbuf[ndpkt].ui32[2] = 0;
+                pbuf[ndpkt++].ui32[3] = 0;
+
+                pbuf[c].ui32[0] = ndpkt + DMAend - c - 1;
             }
 
-            y_clamp = (u_int)((1936.0f + (float)(hori - sky_v_pixels)) * 16.0f);
-
-            MikuPan_ConvertPs2GSSubPixelToNDC(ndc_1, win_w, win_h, x1, y1);
-            MikuPan_ConvertPs2GSSubPixelToNDC(ndc_2, win_w, win_h, x2, y2);
-            MikuPan_ConvertPs2GSSubPixelToNDC(ndc_clamp, win_w, win_h, x2, y_clamp);
-            ndc_1[0] = -1.0f;
-            ndc_2[0] =  1.0f;
-
-            Reserve2DPacket(0x1000);
-
-            c = ndpkt;
-
-            pbuf[ndpkt].ul128 = u_long128_from_u64(0);
-
-            pbuf[ndpkt++].ui32[0] = DMAend;
-
-            pbuf[ndpkt].ul64[0] = SCE_GIF_SET_TAG(7, SCE_GS_TRUE, SCE_GS_FALSE, 0, SCE_GIF_PACKED, 1);
-            pbuf[ndpkt++].ul64[1] = SCE_GIF_PACKED_AD;
-
-            pbuf[ndpkt].ul64[0] = 0;
-            pbuf[ndpkt++].ul64[1] = SCE_GS_TEXFLUSH;
-
-            pbuf[ndpkt].ul64[0] = effdat[sky_tex].tex0;
-            pbuf[ndpkt++].ul64[1] = SCE_GS_TEX0_1;
-
-            pbuf[ndpkt].ul64[0] = SCE_GS_SET_TEX1_1(1, 0, SCE_GS_LINEAR, SCE_GS_LINEAR_MIPMAP_LINEAR, 0, 0, 0);
-            pbuf[ndpkt++].ul64[1] = SCE_GS_TEX1_1;
-
-            pbuf[ndpkt].ul64[0] = SCE_GS_SET_ZBUF_1(0x8c, SCE_GS_PSMCT24, 0);
-            pbuf[ndpkt++].ul64[1] = SCE_GS_ZBUF_1;
-
-            pbuf[ndpkt].ul64[0] = SCE_GS_SET_ALPHA_1(SCE_GS_ALPHA_CS, SCE_GS_ALPHA_CD, SCE_GS_ALPHA_AS, SCE_GS_ALPHA_CD, 0);
-            pbuf[ndpkt++].ul64[1] = SCE_GS_ALPHA_1;
-
-            pbuf[ndpkt].ul64[0] = SCE_GS_SET_TEST_1(1, SCE_GS_ALPHA_GREATER, 0, SCE_GS_AFAIL_KEEP, 0, 0, 1, SCE_GS_DEPTH_GEQUAL);
-            pbuf[ndpkt++].ul64[1] = SCE_GS_TEST_1;
-
-            pbuf[ndpkt].ul64[0] = SCE_GS_SET_CLAMP_1(SCE_GS_REPEAT, SCE_GS_CLAMP, 0, 0, 0, 0);
-            pbuf[ndpkt++].ul64[1] = SCE_GS_CLAMP_1;
-
-            pbuf[ndpkt].ul64[0] = SCE_GIF_SET_TAG(1, SCE_GS_TRUE, SCE_GS_TRUE, 342, SCE_GIF_PACKED, 5);
-            pbuf[ndpkt++].ul64[1] = 0 \
-                | SCE_GS_RGBAQ << (4 * 0)
-                | SCE_GS_UV    << (4 * 1)
-                | SCE_GS_XYZF2 << (4 * 2)
-                | SCE_GS_UV    << (4 * 3)
-                | SCE_GS_XYZF2 << (4 * 4);
-
-            color = (float)0x40 / 128.0f;
-            float buffer[4][12] = {
-                {uv_u_left, 0.0f, 0.0f, 0.0f, color, color, color, MikuPan_ConvertScaleColor(0x80), ndc_1[0], ndc_1[1], 1.0f, 1.0f},
-                {uv_u_right, 0.0f, 0.0f, 0.0f, color, color, color, MikuPan_ConvertScaleColor(0x80), ndc_2[0], ndc_1[1], 1.0f, 1.0f},
-                {uv_u_left, uv_v_clamp, 0.0f, 0.0f, color, color, color, MikuPan_ConvertScaleColor(0x80), ndc_1[0], ndc_clamp[1], 1.0f, 1.0f},
-                {uv_u_right, uv_v_clamp, 0.0f, 0.0f, color, color, color, MikuPan_ConvertScaleColor(0x80), ndc_2[0], ndc_clamp[1], 1.0f, 1.0f},
-            };
-
-            MikuPan_RenderSprite3D((sceGsTex0 *)&effdat[sky_tex].tex0, &buffer[0][0]);
-
-            if (sky_v_pixels < hline)
+            if (gl_visible)
             {
-                float clamp_buffer[4][12] = {
-                    {uv_u_left, uv_v_edge, 0.0f, 0.0f, color, color, color, MikuPan_ConvertScaleColor(0x80), ndc_1[0], ndc_clamp[1], 1.0f, 1.0f},
-                    {uv_u_right, uv_v_edge, 0.0f, 0.0f, color, color, color, MikuPan_ConvertScaleColor(0x80), ndc_2[0], ndc_clamp[1], 1.0f, 1.0f},
-                    {uv_u_left, uv_v_edge, 0.0f, 0.0f, color, color, color, MikuPan_ConvertScaleColor(0x80), ndc_1[0], ndc_2[1], 1.0f, 1.0f},
-                    {uv_u_right, uv_v_edge, 0.0f, 0.0f, color, color, color, MikuPan_ConvertScaleColor(0x80), ndc_2[0], ndc_2[1], 1.0f, 1.0f},
+                hori = (int)((PS2_CENTER_Y * 0.5f) - ivec[1] * (half_h * 0.5f));
+                hline = hori < 128 ? 128 : (352 < hori ? 352 : hori);
+                sky_v_pixels = hline < (int)tex_h ? hline : (int)tex_h;
+                uv_v_clamp = (float)sky_v_pixels / tex_h;
+
+                if (uv_v_clamp >= 1.0f)
+                {
+                    uv_v_clamp = uv_v_edge;
+                }
+
+                const float ndc_per_gs_y = half_h > 0.0f ? (2.0f / half_h) : 0.0f;
+                ndc_1[0] = -1.0f;
+                ndc_2[0] =  1.0f;
+                ndc_1[1] = ivec[1];
+                ndc_2[1] = ndc_1[1] + (float)hline * ndc_per_gs_y;
+                ndc_clamp[1] = ndc_1[1] + (float)sky_v_pixels * ndc_per_gs_y;
+
+                float buffer[4][12] = {
+                    {uv_u_left, 0.0f, 0.0f, 0.0f, color, color, color, MikuPan_ConvertScaleColor(0x80), ndc_1[0], ndc_1[1], 1.0f, 1.0f},
+                    {uv_u_right, 0.0f, 0.0f, 0.0f, color, color, color, MikuPan_ConvertScaleColor(0x80), ndc_2[0], ndc_1[1], 1.0f, 1.0f},
+                    {uv_u_left, uv_v_clamp, 0.0f, 0.0f, color, color, color, MikuPan_ConvertScaleColor(0x80), ndc_1[0], ndc_clamp[1], 1.0f, 1.0f},
+                    {uv_u_right, uv_v_clamp, 0.0f, 0.0f, color, color, color, MikuPan_ConvertScaleColor(0x80), ndc_2[0], ndc_clamp[1], 1.0f, 1.0f},
                 };
 
-                MikuPan_RenderSprite3D((sceGsTex0 *)&effdat[sky_tex].tex0, &clamp_buffer[0][0]);
+                MikuPan_RenderSprite3D((sceGsTex0 *)&effdat[sky_tex].tex0, &buffer[0][0]);
+
+                if (sky_v_pixels < hline)
+                {
+                    float clamp_buffer[4][12] = {
+                        {uv_u_left, uv_v_edge, 0.0f, 0.0f, color, color, color, MikuPan_ConvertScaleColor(0x80), ndc_1[0], ndc_clamp[1], 1.0f, 1.0f},
+                        {uv_u_right, uv_v_edge, 0.0f, 0.0f, color, color, color, MikuPan_ConvertScaleColor(0x80), ndc_2[0], ndc_clamp[1], 1.0f, 1.0f},
+                        {uv_u_left, uv_v_edge, 0.0f, 0.0f, color, color, color, MikuPan_ConvertScaleColor(0x80), ndc_1[0], ndc_2[1], 1.0f, 1.0f},
+                        {uv_u_right, uv_v_edge, 0.0f, 0.0f, color, color, color, MikuPan_ConvertScaleColor(0x80), ndc_2[0], ndc_2[1], 1.0f, 1.0f},
+                    };
+
+                    MikuPan_RenderSprite3D((sceGsTex0 *)&effdat[sky_tex].tex0, &clamp_buffer[0][0]);
+                }
             }
-
-            /// RGBA
-            pbuf[ndpkt].ui32[0] = 0x40;
-            pbuf[ndpkt].ui32[1] = 0x40;
-            pbuf[ndpkt].ui32[2] = 0x40;
-            pbuf[ndpkt++].ui32[3] = 0x80;
-
-            /// UV
-            pbuf[ndpkt].ui32[0] = u1;
-            pbuf[ndpkt].ui32[1] = 0;
-            pbuf[ndpkt].ui32[2] = 0;
-            pbuf[ndpkt++].ui32[3] = 0;
-
-            /// XYZF2
-            pbuf[ndpkt].ui32[0] = x1;
-            pbuf[ndpkt].ui32[1] = y1;
-            pbuf[ndpkt].ui32[2] = 0;
-            pbuf[ndpkt++].ui32[3] = 0x8000;
-
-            /// UV
-            pbuf[ndpkt].ui32[0] = u2;
-            pbuf[ndpkt].ui32[1] = hline * 16;
-            pbuf[ndpkt].ui32[2] = 0;
-            pbuf[ndpkt++].ui32[3] = 0;
-
-            /// XYZF2
-            pbuf[ndpkt].ui32[0] = x2;
-            pbuf[ndpkt].ui32[1] = y2;
-            pbuf[ndpkt].ui32[2] = 0;
-            pbuf[ndpkt++].ui32[3] = 0;
-
-            pbuf[c].ui32[0] = ndpkt + DMAend - c - 1;
         }
     }
 }
@@ -6712,6 +6798,9 @@ void SetHaze_Pond()
     float fz;
     float l;
     float ll;
+    float half_w;
+    float half_h;
+    float haze_ndc_height;
     sceVu0IVECTOR ivec;
     sceVu0FVECTOR cpos;
     sceVu0FVECTOR gl_cpos;
@@ -6720,6 +6809,9 @@ void SetHaze_Pond()
     sceVu0FVECTOR rw2;
     HAZE_WORK hw[10];
     float gl_z[10];
+    float gl_y1[10];
+    float gl_y2[10];
+    u_char gl_visible[10];
     static HAZE_NUMS hn[10];
     long long v2;
 
@@ -6772,12 +6864,12 @@ void SetHaze_Pond()
     }
 
     {
-        float eff_hw_val, eff_hh_val;
-        MikuPan_GetFullScreenHalfExtent(&eff_hw_val, &eff_hh_val);
+        MikuPan_GetFullScreenHalfExtent(&half_w, &half_h);
+        haze_ndc_height = half_h > 0.0f ? (96.0f / half_h) : 0.0f;
         for (i = 0; i < 10; i++)
         {
-            hw[i].x1 = (int)((-eff_hw_val + 2048.0f) * 16.0f);
-            hw[i].x2 = (int)((eff_hw_val + 2048.0f) * 16.0f);
+            hw[i].x1 = (int)((-half_w + 2048.0f) * 16.0f);
+            hw[i].x2 = (int)((half_w + 2048.0f) * 16.0f);
         }
     }
 
@@ -6838,7 +6930,19 @@ void SetHaze_Pond()
 
         sceVu0RotTransPers(ivec, SgWSMtx, cpos, 0);
         sceVu0RotTransPersF(gl_cpos, *(sceVu0FMATRIX*)MikuPan_GetWorldClipView(), cpos, 0);
-        gl_z[i] = gl_cpos[2];
+        gl_visible[i] = EffectWorldQuadClipped(&gl_cpos, 1) == 0;
+        if (gl_visible[i])
+        {
+            gl_z[i] = gl_cpos[2];
+            gl_y1[i] = gl_cpos[1];
+            gl_y2[i] = gl_cpos[1] + haze_ndc_height;
+        }
+        else
+        {
+            gl_z[i] = 0.0f;
+            gl_y1[i] = 0.0f;
+            gl_y2[i] = 0.0f;
+        }
         GetTrgtRot(camera.p, camera.i, rot, 2);
 
         wline = (rot[1] * 128.0f) / PI;
@@ -7030,39 +7134,47 @@ void SetHaze_Pond()
 
         for (i = 0; i < 10; i++)
         {
-            EffectWriteScreenTexturedVertex(&render_buffer[out++][0],
+            if (!gl_visible[i])
+            {
+                continue;
+            }
+
+            EffectWriteScreenTexturedVertexNDC(&render_buffer[out++][0],
                 hw[i].u1, hw[i].v1, tex_w, tex_h,
-                hw[i].x1, hw[i].y1, gl_z[i],
+                -1.0f, gl_y1[i], gl_z[i],
                 0x44, 0x44, 0x44, (int)(hw[i].alp * lft));
-            EffectWriteScreenTexturedVertex(&render_buffer[out++][0],
+            EffectWriteScreenTexturedVertexNDC(&render_buffer[out++][0],
                 hw[i].u1, hw[i].v2, tex_w, tex_h,
-                hw[i].x1, hw[i].y2, gl_z[i],
+                -1.0f, gl_y2[i], gl_z[i],
                 0x44, 0x44, 0x44, (int)(hw[i].alp * lft));
-            EffectWriteScreenTexturedVertex(&render_buffer[out++][0],
+            EffectWriteScreenTexturedVertexNDC(&render_buffer[out++][0],
                 hw[i].u2, hw[i].v1, tex_w, tex_h,
-                hw[i].x2, hw[i].y1, gl_z[i],
+                1.0f, gl_y1[i], gl_z[i],
                 0x44, 0x44, 0x44, (int)(hw[i].alp * rht));
 
-            EffectWriteScreenTexturedVertex(&render_buffer[out++][0],
+            EffectWriteScreenTexturedVertexNDC(&render_buffer[out++][0],
                 hw[i].u1, hw[i].v2, tex_w, tex_h,
-                hw[i].x1, hw[i].y2, gl_z[i],
+                -1.0f, gl_y2[i], gl_z[i],
                 0x44, 0x44, 0x44, (int)(hw[i].alp * lft));
-            EffectWriteScreenTexturedVertex(&render_buffer[out++][0],
+            EffectWriteScreenTexturedVertexNDC(&render_buffer[out++][0],
                 hw[i].u2, hw[i].v2, tex_w, tex_h,
-                hw[i].x2, hw[i].y2, gl_z[i],
+                1.0f, gl_y2[i], gl_z[i],
                 0x44, 0x44, 0x44, (int)(hw[i].alp * rht));
-            EffectWriteScreenTexturedVertex(&render_buffer[out++][0],
+            EffectWriteScreenTexturedVertexNDC(&render_buffer[out++][0],
                 hw[i].u2, hw[i].v1, tex_w, tex_h,
-                hw[i].x2, hw[i].y1, gl_z[i],
+                1.0f, gl_y1[i], gl_z[i],
                 0x44, 0x44, 0x44, (int)(hw[i].alp * rht));
         }
 
-        MikuPan_RenderTexturedTriangles3DWithState(
-            (sceGsTex0 *)&effdat[haze_tex].tex0,
-            &render_buffer[0][0],
-            out,
-            0,
-            MIKUPAN_GPU_BLEND_NORMAL);
+        if (out > 0)
+        {
+            MikuPan_RenderTexturedTriangles3DWithState(
+                (sceGsTex0 *)&effdat[haze_tex].tex0,
+                &render_buffer[0][0],
+                out,
+                0,
+                MIKUPAN_GPU_BLEND_NORMAL);
+        }
     }
 
     pbuf[c].ui32[0] = ndpkt + DMAend - c - 1;
@@ -7093,6 +7205,7 @@ void DrawNewPerticleSub(int num, sceVu0FVECTOR *pos, u_char r1, u_char g1, u_cha
     int tagnum;
     int cnt;
     int clip[192];
+    int gl_clip[192] = {};
     sceVu0IVECTOR ivec[192];
     sceVu0FVECTOR fvec[192];
     u_long xyzf[192];
@@ -7134,6 +7247,11 @@ void DrawNewPerticleSub(int num, sceVu0FVECTOR *pos, u_char r1, u_char g1, u_cha
     if (render_num > 0)
     {
         sceVu0RotTransPersNF(fvec, *(sceVu0FMATRIX*)MikuPan_GetWorldClipView(), pos, render_num * 3, 1);
+
+        for (i = 0; i < render_num * 3; i++)
+        {
+            gl_clip[i] = EffectWorldQuadClipped(&fvec[i], 1) == 0;
+        }
     }
 
     for (i = 0; i < num * 3; i++)
@@ -7352,14 +7470,14 @@ void DrawNewPerticleSub(int num, sceVu0FVECTOR *pos, u_char r1, u_char g1, u_cha
                     a3f = 0.0f;
                 }
 
-                if (clip[k0] && clip[k1] && clip[k2])
+                if (gl_clip[k0] && gl_clip[k1] && gl_clip[k2])
                 {
                     EffectWriteUntexturedVertex(&render_buffer[out++][0], r0, g0, b0, a0, fvec[k0]);
                     EffectWriteUntexturedVertex(&render_buffer[out++][0], r1f, g1f, b1f, a1f, fvec[k1]);
                     EffectWriteUntexturedVertex(&render_buffer[out++][0], r2f, g2f, b2f, a2f, fvec[k2]);
                 }
 
-                if (clip[k1] && clip[k3] && clip[k2])
+                if (gl_clip[k1] && gl_clip[k3] && gl_clip[k2])
                 {
                     EffectWriteUntexturedVertex(&render_buffer[out++][0], r1f, g1f, b1f, a1f, fvec[k1]);
                     EffectWriteUntexturedVertex(&render_buffer[out++][0], r3f, g3f, b3f, a3f, fvec[k3]);
@@ -7388,6 +7506,7 @@ void SetEneFace(EFFECT_CONT *ec)
     int bak;
     int num;
     u_int clip[16][4];
+    u_char gl_clip[16];
     u_int clpx2;
     u_int clpy2;
     u_int clpz2;
@@ -7476,6 +7595,7 @@ void SetEneFace(EFFECT_CONT *ec)
 
         sceVu0RotTransPersN(ivec[j], slm, ppos, 4, 1);
         sceVu0RotTransPersNF(gl_pos[j], gl_slm, ppos, 4, 1);
+        gl_clip[j] = EffectWorldQuadClipped(gl_pos[j], 4) == 0;
 
 
         for (i = 0; i < 4; i++)
@@ -7570,7 +7690,7 @@ void SetEneFace(EFFECT_CONT *ec)
 
         for (j = 15; j >= 0; j--)
         {
-            if (clip[j][0] + clip[j][1] + clip[j][2] + clip[j][3] == 0)
+            if (gl_clip[j] != 0)
             {
                 float ca = MikuPan_ConvertScaleColor(EffectClampColor(alp - (j * alp / 16)));
 
@@ -7711,7 +7831,9 @@ void SetFaceSpirit(EFFECT_CONT *ec)
     int num;
     int top;
     int clip[24];
+    u_char gl_clip[24];
     int bclip;
+    u_char gl_bclip;
     u_int clpx2 = 0xc000;
     u_int clpy2 = 0xc000;
     u_int clpz1 = 1; // ???
@@ -7874,6 +7996,7 @@ void SetFaceSpirit(EFFECT_CONT *ec)
         sceVu0MulMatrix(gl_slm, *(sceVu0FMATRIX*)MikuPan_GetWorldClipView(), wlm);
         sceVu0RotTransPersN(ivec[n], slm, ppos, 4, 0);
         sceVu0RotTransPersNF(gl_pos[n], gl_slm, ppos, 4, 0);
+        gl_clip[n] = EffectWorldQuadClipped(gl_pos[n], 4) == 0;
 
         clip[n] = 0;
 
@@ -7914,6 +8037,7 @@ void SetFaceSpirit(EFFECT_CONT *ec)
     sceVu0MulMatrix(gl_slm, *(sceVu0FMATRIX*)MikuPan_GetWorldClipView(), wlm);
     sceVu0RotTransPersN(ivecb, slm, ppos, 4, 0);
     sceVu0RotTransPersNF(gl_posb, gl_slm, ppos, 4, 0);
+    gl_bclip = EffectWorldQuadClipped(gl_posb, 4) == 0;
     sceVu0RotTransPers(ivclip, slm, zero, 0);
 
     bclip = 0;
@@ -8036,7 +8160,7 @@ void SetFaceSpirit(EFFECT_CONT *ec)
             int fn = fs->tbl[j];
             float fade = num != 0 ? (float)j / (float)num : 0.0f;
 
-            if (clip[fn] == 0)
+            if (gl_clip[fn] != 0)
             {
                 sc = (float)(num - j) / (num + 1);
 
@@ -8057,7 +8181,7 @@ void SetFaceSpirit(EFFECT_CONT *ec)
             }
         }
 
-        if (bclip == 0)
+        if (gl_bclip != 0)
         {
             for (i = 0; i < 6; i++)
             {
