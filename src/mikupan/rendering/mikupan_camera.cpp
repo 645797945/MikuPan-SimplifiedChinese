@@ -135,22 +135,25 @@ void MikuPan_SetupCamera(MikuPan_Camera *mikupan_camera)
     //glm_perspective(mikupan_camera->fov, (float)MikuPan_GetWindowWidth() / (float)MikuPan_GetWindowHeight(), 10.0f, mikupan_camera->farz, projection);
     float nearz = 10.0f;
     float farz  = mikupan_camera->farz;
-    /* Keep the original PS2 vertical screen scale, then derive the horizontal
-     * scale from the square-pixel render-target aspect. The PS2 ay value is
-     * part of the original vertical projection. Dropping it makes the whole
-     * real-time scene about 22.9 percent larger. Applying the same resulting
-     * scale to both desktop axes removes the old horizontal stretch while
-     * keeping the original vertical size. */
-    const float aspect =
-        (float)MikuPan_GetWindowWidth() / (float)MikuPan_GetWindowHeight();
-    const float halfH = PS2_CENTER_Y;
-    const float halfW = halfH * aspect;
-    const float ps2_vertical_scale = 2.0f * mikupan_camera->ay;
+    /* Preserve the original PS2 visible projection at a 4:3 output aspect.
+     * The original horizontal and vertical terms are independent. Keep the
+     * vertical term fixed and add only horizontal view for wider targets. */
+    const float base_aspect = 4.0f / 3.0f;
+    const int render_width = MikuPan_GetWindowWidth();
+    const int render_height = MikuPan_GetWindowHeight();
+    const float safe_aspect =
+        (render_width > 0 && render_height > 0)
+            ? (float)render_width / (float)render_height
+            : base_aspect;
     float focalHalfH = PS2_CENTER_Y * 0.5f;
     float scrz = focalHalfH / tanf(mikupan_camera->fov * 0.5f) * 2.0f;
     float rscrz = nearz / scrz;
-    float gsxv = halfW * rscrz;
-    float gsyv = halfH * rscrz;
+    const float original_half_width = 320.0f;
+    const float original_half_height = 112.0f;
+    const float half_h = original_half_height * rscrz;
+    const float half_w = original_half_width * rscrz * safe_aspect / base_aspect;
+    float gsxv = half_w;
+    float gsyv = half_h;
     float l = -gsxv;
     float r =  gsxv;
     float b = -gsyv;
@@ -164,8 +167,8 @@ void MikuPan_SetupCamera(MikuPan_Camera *mikupan_camera)
     projection[2][3] = -1.0f;
     projection[3][2] = -(2.0f * farz * nearz) / (farz - nearz);
     projection[3][3] = 0.0f;
-    projection[0][0] *= ps2_vertical_scale;
-    projection[1][1] *= ps2_vertical_scale;
+    projection[0][0] *= mikupan_camera->ax;
+    projection[1][1] *= mikupan_camera->ay;
     glm_mat4_mul(projection, WorldView, WorldClipView);
     MikuPan_SetUniformMatrix4fvToAllShaders((float*)WorldView, "view");
     MikuPan_SetUniformMatrix4fvToAllShaders((float*)projection, "projection");

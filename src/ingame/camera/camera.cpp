@@ -306,14 +306,22 @@ static bool ShoulderTargetInFrame(const CameraPose& pose, const float* target)
     if (depth < 10.0f) return false;
     const float x = (offset[0] * view[2] - offset[2] * view[0]) / flat;
     const float y = (offset[1] * flat - forward * view[1]) / length;
-    const float aspect =
-        (float)MikuPan_GetWindowWidth() / (float)MikuPan_GetWindowHeight();
-    const float ps2_vertical_scale = 2.0f * camera.ay;
-    const float half_h = PS2_CENTER_Y / ps2_vertical_scale;
-    const float half_w = half_h * aspect;
-    const float scale = depth * std::tan(pose.fov * 0.5f) / PS2_CENTER_Y;
-    return std::abs(x) <= scale * half_w
-        && std::abs(y) <= scale * half_h;
+    const int render_width = MikuPan_GetWindowWidth();
+    const int render_height = MikuPan_GetWindowHeight();
+    const float safe_aspect =
+        (render_width > 0 && render_height > 0)
+            ? (float)render_width / (float)render_height
+            : 4.0f / 3.0f;
+    const float tangent = std::tan(pose.fov * 0.5f);
+    const float p00 = (0.7f * camera.ax * (4.0f / 3.0f))
+                    / (safe_aspect * tangent);
+    const float p11 = (2.0f * camera.ay) / tangent;
+    if (p00 <= 0.0f || p11 <= 0.0f)
+    {
+        return false;
+    }
+    return std::abs(x) <= depth / p00
+        && std::abs(y) <= depth / p11;
 }
 
 static bool ShoulderGuideAngles(const float* player, const float* target, float& yaw, float& pitch)
