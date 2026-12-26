@@ -154,9 +154,9 @@ jobs:
       - name: Zip OSX App
         if: ${{ matrix.sys.os == 'macos-latest' }}
         working-directory: build/
-        shell: pwsh
+        shell: bash
         run: |
-          Get-ChildItem -Path MikuPan/* | Compress-Archive -DestinationPath "MikuPan_NTSC-J_macos_v$env:RELEASE_VERSION.zip"
+          zip -r "MikuPan_NTSC-J_macos_v$RELEASE_VERSION.zip" MikuPan/*
 
       - name: Zip Ubuntu App
         if: ${{ matrix.sys.os == 'ubuntu-latest' }}

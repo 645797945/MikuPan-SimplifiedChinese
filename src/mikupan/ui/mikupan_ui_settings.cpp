@@ -971,6 +971,26 @@ static void MikuPan_UiDitherModeCombo(void)
     }
 }
 
+static void MikuPan_UiNoiseModeCombo(void)
+{
+    const char* labels[MIKUPAN_NOISE_MODE_COUNT];
+    int selected = MikuPan_GetSelectedNoiseModeOption();
+
+    for (int i = 0; i < MIKUPAN_NOISE_MODE_COUNT; i++)
+    {
+        const char* label = MikuPan_GetNoiseModeOptionLabel(i);
+        labels[i] = label != NULL ? MikuPan_Translate(label)
+                                  : MikuPan_Translate("Unknown");
+    }
+
+    if (igCombo_Str_arr(MikuPan_Translate("Screen Noise"), &selected, labels,
+                        MIKUPAN_NOISE_MODE_COUNT, -1))
+    {
+        MikuPan_SelectNoiseModeOption(selected);
+        MikuPan_ConfigurationValidate();
+    }
+}
+
 #ifndef _WIN32
 static void MikuPan_DataFolderSelected(void* userdata,
                                        const char* const * filelist, int filter)
@@ -1148,8 +1168,13 @@ void MikuPan_UiSettingsRender(void)
             igCombo_Str_arr(MikuPan_Translate("Lighting Mode"), &mikupan_configuration.renderer.lighting_mode,
                             display_lighting_modes, 2, -1);
 
-            MikuPan_UiDitherModeCombo();
-            igTextDisabled(MikuPan_Translate("Save Configuration to keep Dither Filtering after restart."));
+            MikuPan_UiNoiseModeCombo();
+            if (MikuPan_GetSelectedNoiseModeOption() != MIKUPAN_NOISE_OFF)
+            {
+                MikuPan_UiDitherModeCombo();
+            }
+            igTextDisabled(MikuPan_Translate(
+                "Save Configuration to keep Dither Filtering and Screen Noise after restart."));
 
             const char* finder_mask_modes[] = {MikuPan_Translate("Black"), MikuPan_Translate("Blur")};
             int finder_mask_mode =
@@ -2356,6 +2381,39 @@ int MikuPan_SelectDitherModeOption(int index)
     }
 
     mikupan_configuration.renderer.dither_mode = index;
+    return 1;
+}
+
+int MikuPan_GetNoiseModeOptionCount(void)
+{
+    return MIKUPAN_NOISE_MODE_COUNT;
+}
+
+int MikuPan_GetSelectedNoiseModeOption(void)
+{
+    return mikupan_configuration.renderer.noise_mode;
+}
+
+const char* MikuPan_GetNoiseModeOptionLabel(int index)
+{
+    static const char* const labels[MIKUPAN_NOISE_MODE_COUNT] = {
+        "Original (PS2)", "Render Resolution", "Off"};
+    if (index < 0 || index >= MIKUPAN_NOISE_MODE_COUNT)
+    {
+        return NULL;
+    }
+
+    return MikuPan_Translate(labels[index]);
+}
+
+int MikuPan_SelectNoiseModeOption(int index)
+{
+    if (index < 0 || index >= MIKUPAN_NOISE_MODE_COUNT)
+    {
+        return 0;
+    }
+
+    mikupan_configuration.renderer.noise_mode = index;
     return 1;
 }
 

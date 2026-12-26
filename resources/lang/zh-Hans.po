@@ -913,6 +913,12 @@ msgstr "光照模式"
 msgid "Modern pixel lighting or PS2-style vertex lighting."
 msgstr "使用现代逐像素光照或 PS2 风格的逐顶点光照。"
 
+msgid "Screen Noise"
+msgstr "画面噪点"
+
+msgid "Grain of the noise over the picture. Original keeps the PS2's coarse grain; Render Resolution draws it one pixel fine; Off removes it."
+msgstr "画面噪点的颗粒大小。原版保留 PS2 的粗颗粒；渲染分辨率按每个像素一颗噪点绘制；关闭则移除噪点。"
+
 msgid "Dither Filtering"
 msgstr "抖动纹理过滤"
 
@@ -2680,8 +2686,8 @@ msgstr "超采样时禁用 MSAA。"
 msgid "Scene samples: %dx"
 msgstr "场景采样数：%d 倍"
 
-msgid "Save Configuration to keep Dither Filtering after restart."
-msgstr "保存设置后，重启时会保留抖动过滤选项。"
+msgid "Save Configuration to keep Dither Filtering and Screen Noise after restart."
+msgstr "保存设置后，重启时会保留抖动过滤和画面噪点选项。"
 
 msgid "Atmosphere Test"
 msgstr "环境效果测试"
